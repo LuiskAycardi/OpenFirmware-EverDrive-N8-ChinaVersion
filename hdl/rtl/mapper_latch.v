@@ -50,6 +50,7 @@
 //       en $C000-$FFFF ($8000-$BFFF graba la flash, que aquí no se emula).
 //   31  NSF (INL): $5000-$5FFF, A2-A0 = ventana de 4 KB de $8000-$FFFF (al encender, la de $F000 = $FF).
 //   51  BMC 11-in-1: banco (4 bits) en $8000-$FFFF, modo en $6000-$7FFF (D4, D1) y $C000-$DFFF (D4); ROM en $6000.
+//       Al encender, modo 1 (32 KB, como Mesen2): r[1][0] guarda D1 invertido para que el reset (0) dé modo 1.
 //   60  4-in-1 por reset: cada reset de la consola (M2 parado > 2,56 us sin volver al menú, modo de reset largo del
 //       OS) pasa al juego siguiente: PRG 16 KB repetido y CHR 8 KB = contador.
 //   77  Irem LROG017: D3-D0 = PRG 32 KB, D7-D4 = CHR-ROM 2 KB en $0000; $0800-$1FFF = 6 KB de CHR-RAM (zona libre de la
@@ -173,7 +174,7 @@ module mapper_latch (
                 end
                 8'd31: if (wr45 && cpu_a[12]) r246[cpu_a[2:0]] <= cpu_d;                   // $5000-$5FFF
                 8'd51: begin
-                    if (wr6) r[1] <= {6'd0, cpu_d[4], cpu_d[1]};                            // modo
+                    if (wr6) r[1] <= {6'd0, cpu_d[4], ~cpu_d[1]};                           // modo (D1 invertido)
                     if (wr8) begin
                         r[0] <= {4'd0, cpu_d[3:0]};                                       // banco
                         if (cpu_a[14:13] == 2'b10) r[1] <= {6'd0, cpu_d[4], r[1][0]};       // $C000-$DFFF
@@ -403,9 +404,9 @@ module mapper_latch (
                 if (cfg[3] && !cfg[0]) mir = {1'b1, d[7]};                        // pantalla única A/B
             end
             8'd51: begin
-                b8 = r[1][0] ? {1'b0, r[0][3:0], w} :
+                b8 = !r[1][0] ? {1'b0, r[0][3:0], w} :                           // r[1][0] = D1 invertido
                      w[1] ? {1'b0, r[0][3:2], 3'b111, w[0]} : {1'b0, r[0][3:0], r[1][1], w[0]};
-                mir = {1'b0, r[1][1:0] == 2'b11};
+                mir = {1'b0, r[1][1:0] == 2'b10};                                // modo 3: horizontal
             end
             8'd60: begin b8 = {4'd0, cnt60, w[0]}; c1 = {4'd0, cnt60, s}; end
             8'd77: begin b8 = {1'b0, d[3:0], w}; c1 = {4'd0, d[7:4], s[0]}; end
@@ -448,7 +449,7 @@ module mapper_latch (
     always @(*) begin
         rom6 = 1'b0; b6 = 6'd0;
         case (map_id)
-            8'd51:  begin rom6 = 1'b1; b6 = r[1][0] ? {1'b1, r[0][2:0], 2'b11} : {1'b1, r[0][2], 4'b1111}; end
+            8'd51:  begin rom6 = 1'b1; b6 = !r[1][0] ? {1'b1, r[0][2:0], 2'b11} : {1'b1, r[0][2], 4'b1111}; end
             8'd108: begin rom6 = 1'b1; b6 = p108[5:0]; end
             8'd103: begin rom6 = r[1][0]; b6 = {2'd0, r[0][3:0]}; end
             default: ;

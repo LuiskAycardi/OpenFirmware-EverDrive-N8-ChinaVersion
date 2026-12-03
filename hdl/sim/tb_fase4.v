@@ -100,6 +100,12 @@ module tb_fase4;
 
         // 51 BMC 11-in-1: modo 32 KB y ROM en $6000
         start_game(8'd51, P512, CHR_RAM, 8'd0);
+        expect_prg(16'h8000, 19'h00000, "51: al encender, modo 32 KB (banco 0)");
+        expect_prg(16'hE000, 19'h06000, "51: al encender, $E000 = pagina 3 del banco 0");
+        expect_prg(16'h6000, 19'h46000, "51: al encender, ROM de $6000 = pagina $23");
+        cpu_write(16'h6000, 8'h00);
+        expect_prg(16'h8000, 19'h00000, "51: modo 0, $8000 = pagina 0");
+        expect_prg(16'hC000, 19'h1C000, "51: modo 0, $C000 = pagina $0E");
         cpu_write(16'h6000, 8'h12);
         cpu_write(16'h8000, 8'h03);
         expect_prg(16'h8000, 19'h18000, "51: modo 32 KB");
