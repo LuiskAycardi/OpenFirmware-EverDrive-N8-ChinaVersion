@@ -405,7 +405,7 @@ module n8_top (
             8'd59,8'd83,8'd253:                g = bus_559;
             8'd116:                            g = bus_116;
             8'd114,8'd121,8'd165,8'd192,8'd194,
-            8'd195,8'd215,8'd219,8'd248:       g = bus_504;
+            8'd195,8'd208,8'd215,8'd219,8'd248: g = bus_504;
 `endif
 `ifdef N8_RBF_106
             8'd85:                             g = bus_085;
@@ -446,7 +446,7 @@ module n8_top (
 `endif
 `ifdef N8_RBF_105
             8'd90,8'd209,8'd211: begin g_dout=do_590; g_doe=doe_590; end
-            8'd121,8'd165,8'd219,8'd248: begin g_dout=do_504; g_doe=doe_504; end
+            8'd121,8'd165,8'd208,8'd219,8'd248: begin g_dout=do_504; g_doe=doe_504; end
             8'd59,8'd83: begin g_dout=do_559; g_doe=doe_559; end
 `endif
 `ifdef N8_RBF_254

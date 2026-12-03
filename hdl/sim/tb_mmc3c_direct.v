@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// Direct test of mapper_mmc3c (MMC3 GRUPO 2): 165, 219 and the legacy 248 alias.
+// Direct test of mapper_mmc3c (MMC3 GRUPO 2): 165, 192, 208, 219 and the legacy 248 alias.
 // Standalone, no top/SD/cartridge dependencies (also built by `make -C hdl sim`).
 // 176 is the FK23C and is tested in tb_fk23c_direct.v. 219 follows the A9461 register
 // scheme validated against Mesen2 (er0/er1/er2 indirection through $8000/$8002/$8001).
@@ -80,6 +80,14 @@ module tb_mmc3c_direct;
             check(prg_ram_en && !prg_wr,"RAM write protection");
             cpu_rw=1; m2=0; wr(16'ha001,0);
         end
+    endtask
+    // 208: a cycle with the PPU fetching (A13 toggling, A12 low), as during rendering
+    task rcycle;
+        begin #100; m2=1; ppu_a=14'h2000; #250; ppu_a=0; #250; m2=0; #400; end
+    endtask
+    // 208: one scanline-like A12 rise (A12 low with rendering for > 50 M2 falls, then high)
+    task rpulse;
+        begin ppu_a=0; repeat(52) rcycle; ppu_a=14'h1000; #400; end
     endtask
     task irq_checks;
         begin
@@ -170,6 +178,42 @@ module tb_mmc3c_direct;
         bank(0,8'h0a); ec(14'h0000,9'h1f2,1); ec(14'h0400,9'h1f3,1);   // 2 KiB register: $0A/$0B
         bank(6,5); ep(16'h8000,5); ep(16'he000,63);             // MMC3 PRG unchanged
         irq_checks;
+
+        // 208 (Gouder 37017, Street Fighter IV)
+        reset_map(208);
+        ep(16'h8000,12); ep(16'he000,15);                       // power-on $11: 32 KiB bank 3
+        wr(16'h4800,8'h00); ep(16'h8000,0); ep(16'he000,3);
+        wr(16'h6800,8'h10); ep(16'h8000,8); ep(16'ha000,9);     // D4 = bank bit 1, $6800 mirror
+        wr(16'h4fff,8'h01); ep(16'h8000,4); ep(16'hc000,6);     // D0 = bank bit 0
+        wr(16'h5000,8'h11); ep(16'h8000,4);                     // $5000 is not the PRG register
+        bank(6,8'h3f); ep(16'h8000,4);                          // MMC3 R6 does not map PRG
+        wr(16'h4800,8'h20); ppu_a=14'h2800; #100; check(ciram_a10,"208 D5 horizontal");
+        ppu_a=14'h2400; #100; check(!ciram_a10,"208 horizontal uses A11");
+        wr(16'h4800,8'h00); #100; check(ciram_a10,"208 D5=0 vertical");
+        wr(16'ha000,8'h01); ppu_a=14'h2800; #100; check(!ciram_a10,"208 ignores MMC3 $A000");
+        bank(2,8'h35); ec(14'h1000,9'h035,0); bank(0,8'h21); ec(14'h0400,9'h021,0);
+        // protection: $5000 index, $5800-$5803 = D ^ table[index], read back in $5800-$5FFF
+        wr(16'h5000,8'h09); wr(16'h5800,8'h05); wr(16'h5801,8'h00);   // table[9] = $49
+        wr(16'h5000,8'h18); wr(16'h5bff,8'h51);                        // table[$18] = $51
+        cpu_a=15'h5800; romsel_n=1; cpu_rw=1; #100;
+        check(cpu_doe==8'hff && cpu_dout==8'h4c,"208 protection byte 0");
+        cpu_a=15'h5801; #100; check(cpu_doe==8'hff && cpu_dout==8'h49,"208 protection byte 1");
+        cpu_a=15'h5fff; #100; check(cpu_doe==8'hff && cpu_dout==8'h00,"208 protection byte 3");
+        cpu_a=15'h5000; #100; check(cpu_doe==0,"208 no read drive at $5000");
+        cpu_a=15'h6000; m2=1; #100; check(!prg_ram_en,"208 has no PRG RAM"); m2=0;
+        romsel_n=0; cpu_a=15'h5800; #100; check(cpu_doe==0,"208 no read drive at $D800");
+        romsel_n=1;
+        // IRQ: counted only while rendering, at most once per scanline
+        wr(16'hc000,2); wr(16'hc001,0); wr(16'he001,0);
+        rpulse; check(!irq,"208 IRQ reload");
+        ppu_a=0; repeat(6) rcycle; ppu_a=14'h1000; #400;        // second rise in the same "line"
+        rpulse; check(!irq,"208 IRQ count 1 (extra rise ignored)");
+        rpulse; check(irq,"208 IRQ count 0 asserts");
+        wr(16'he000,0); #200; check(!irq,"208 IRQ acknowledge"); wr(16'he001,0);
+        ppu_a=14'h2000; repeat(60) cycle; ppu_a=14'h3f00; #400; ppu_a=14'h2000; #400;  // vblank $2006
+        rpulse; rpulse; check(!irq,"208 no count without rendering");
+        rpulse; check(irq,"208 IRQ after vblank access");
+        wr(16'he000,0);
 
         reset_map(248);
         bank(6,9); ep(16'h8000,9); wr(16'h6000,8'h83);

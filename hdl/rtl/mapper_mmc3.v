@@ -117,7 +117,11 @@ module mapper_mmc3 #(
     //   $8003 / $8001 load extra PRG registers through a command table.
     // 215 (UNL-8237): $5000 / $5001 outer PRG/CHR, $5007 selects a register/address scramble table.
     wire M114 = G2 && map_id == 8'd114, M121 = G2 && map_id == 8'd121, M215 = G2 && map_id == 8'd215;
-    wire NO_RAM = M37 || M47 || M115 || M189 || M45 || M49 || M205 || M238 || M187 || M198 || M114 || M215;
+    // 208 (Gouder 37017, Street Fighter IV): $4800-$4FFF/$6800-$6FFF = 32 KiB PRG bank {D4,D0} and mirroring D5
+    //   (1 = horizontal); $5000-$57FF = protection index, $5800-$5FFF = 4 protection bytes (written XOR a
+    //   256-byte table, read back). CHR and IRQ = MMC3. Public facts: NESdev wiki "INES Mapper 208".
+    wire M208 = G2 && map_id == 8'd208;
+    wire NO_RAM = M208 || M37 || M47 || M115 || M189 || M45 || M49 || M205 || M238 || M187 || M198 || M114 || M215;
 
     // ================================================================ registros (dominio M2)
     reg [2:0] sel;
@@ -168,6 +172,269 @@ module mapper_mmc3 #(
     reg [7:0] er0219=0, er1219=0, er2219=0;
     reg [5:0] pp219 [0:3];
     reg [7:0] cc219 [0:7];
+    reg [7:0] x208 = 8'h11, i208 = 8'd0;                  // 208: PRG/mirroring register, protection index
+    reg [7:0] p208 [0:3];                                 // 208: protection bytes
+    initial begin p208[0]=0; p208[1]=0; p208[2]=0; p208[3]=0; end
+    function [7:0] lut208(input [7:0] i);
+        case (i)
+            8'd0: lut208 = 8'h59;
+            8'd1: lut208 = 8'h59;
+            8'd2: lut208 = 8'h59;
+            8'd3: lut208 = 8'h59;
+            8'd4: lut208 = 8'h59;
+            8'd5: lut208 = 8'h59;
+            8'd6: lut208 = 8'h59;
+            8'd7: lut208 = 8'h59;
+            8'd8: lut208 = 8'h59;
+            8'd9: lut208 = 8'h49;
+            8'd10: lut208 = 8'h19;
+            8'd11: lut208 = 8'h09;
+            8'd12: lut208 = 8'h59;
+            8'd13: lut208 = 8'h49;
+            8'd14: lut208 = 8'h19;
+            8'd15: lut208 = 8'h09;
+            8'd16: lut208 = 8'h59;
+            8'd17: lut208 = 8'h59;
+            8'd18: lut208 = 8'h59;
+            8'd19: lut208 = 8'h59;
+            8'd20: lut208 = 8'h59;
+            8'd21: lut208 = 8'h59;
+            8'd22: lut208 = 8'h59;
+            8'd23: lut208 = 8'h59;
+            8'd24: lut208 = 8'h51;
+            8'd25: lut208 = 8'h41;
+            8'd26: lut208 = 8'h11;
+            8'd27: lut208 = 8'h01;
+            8'd28: lut208 = 8'h51;
+            8'd29: lut208 = 8'h41;
+            8'd30: lut208 = 8'h11;
+            8'd31: lut208 = 8'h01;
+            8'd32: lut208 = 8'h59;
+            8'd33: lut208 = 8'h59;
+            8'd34: lut208 = 8'h59;
+            8'd35: lut208 = 8'h59;
+            8'd36: lut208 = 8'h59;
+            8'd37: lut208 = 8'h59;
+            8'd38: lut208 = 8'h59;
+            8'd39: lut208 = 8'h59;
+            8'd40: lut208 = 8'h59;
+            8'd41: lut208 = 8'h49;
+            8'd42: lut208 = 8'h19;
+            8'd43: lut208 = 8'h09;
+            8'd44: lut208 = 8'h59;
+            8'd45: lut208 = 8'h49;
+            8'd46: lut208 = 8'h19;
+            8'd47: lut208 = 8'h09;
+            8'd48: lut208 = 8'h59;
+            8'd49: lut208 = 8'h59;
+            8'd50: lut208 = 8'h59;
+            8'd51: lut208 = 8'h59;
+            8'd52: lut208 = 8'h59;
+            8'd53: lut208 = 8'h59;
+            8'd54: lut208 = 8'h59;
+            8'd55: lut208 = 8'h59;
+            8'd56: lut208 = 8'h51;
+            8'd57: lut208 = 8'h41;
+            8'd58: lut208 = 8'h11;
+            8'd59: lut208 = 8'h01;
+            8'd60: lut208 = 8'h51;
+            8'd61: lut208 = 8'h41;
+            8'd62: lut208 = 8'h11;
+            8'd63: lut208 = 8'h01;
+            8'd64: lut208 = 8'h00;
+            8'd65: lut208 = 8'h10;
+            8'd66: lut208 = 8'h40;
+            8'd67: lut208 = 8'h50;
+            8'd68: lut208 = 8'h00;
+            8'd69: lut208 = 8'h10;
+            8'd70: lut208 = 8'h40;
+            8'd71: lut208 = 8'h50;
+            8'd72: lut208 = 8'h00;
+            8'd73: lut208 = 8'h00;
+            8'd74: lut208 = 8'h00;
+            8'd75: lut208 = 8'h00;
+            8'd76: lut208 = 8'h00;
+            8'd77: lut208 = 8'h00;
+            8'd78: lut208 = 8'h00;
+            8'd79: lut208 = 8'h00;
+            8'd80: lut208 = 8'h08;
+            8'd81: lut208 = 8'h18;
+            8'd82: lut208 = 8'h48;
+            8'd83: lut208 = 8'h58;
+            8'd84: lut208 = 8'h08;
+            8'd85: lut208 = 8'h18;
+            8'd86: lut208 = 8'h48;
+            8'd87: lut208 = 8'h58;
+            8'd88: lut208 = 8'h00;
+            8'd89: lut208 = 8'h00;
+            8'd90: lut208 = 8'h00;
+            8'd91: lut208 = 8'h00;
+            8'd92: lut208 = 8'h00;
+            8'd93: lut208 = 8'h00;
+            8'd94: lut208 = 8'h00;
+            8'd95: lut208 = 8'h00;
+            8'd96: lut208 = 8'h00;
+            8'd97: lut208 = 8'h10;
+            8'd98: lut208 = 8'h40;
+            8'd99: lut208 = 8'h50;
+            8'd100: lut208 = 8'h00;
+            8'd101: lut208 = 8'h10;
+            8'd102: lut208 = 8'h40;
+            8'd103: lut208 = 8'h50;
+            8'd104: lut208 = 8'h00;
+            8'd105: lut208 = 8'h00;
+            8'd106: lut208 = 8'h00;
+            8'd107: lut208 = 8'h00;
+            8'd108: lut208 = 8'h00;
+            8'd109: lut208 = 8'h00;
+            8'd110: lut208 = 8'h00;
+            8'd111: lut208 = 8'h00;
+            8'd112: lut208 = 8'h08;
+            8'd113: lut208 = 8'h18;
+            8'd114: lut208 = 8'h48;
+            8'd115: lut208 = 8'h58;
+            8'd116: lut208 = 8'h08;
+            8'd117: lut208 = 8'h18;
+            8'd118: lut208 = 8'h48;
+            8'd119: lut208 = 8'h58;
+            8'd120: lut208 = 8'h00;
+            8'd121: lut208 = 8'h00;
+            8'd122: lut208 = 8'h00;
+            8'd123: lut208 = 8'h00;
+            8'd124: lut208 = 8'h00;
+            8'd125: lut208 = 8'h00;
+            8'd126: lut208 = 8'h00;
+            8'd127: lut208 = 8'h00;
+            8'd128: lut208 = 8'h59;
+            8'd129: lut208 = 8'h59;
+            8'd130: lut208 = 8'h59;
+            8'd131: lut208 = 8'h59;
+            8'd132: lut208 = 8'h59;
+            8'd133: lut208 = 8'h59;
+            8'd134: lut208 = 8'h59;
+            8'd135: lut208 = 8'h59;
+            8'd136: lut208 = 8'h58;
+            8'd137: lut208 = 8'h48;
+            8'd138: lut208 = 8'h18;
+            8'd139: lut208 = 8'h08;
+            8'd140: lut208 = 8'h58;
+            8'd141: lut208 = 8'h48;
+            8'd142: lut208 = 8'h18;
+            8'd143: lut208 = 8'h08;
+            8'd144: lut208 = 8'h59;
+            8'd145: lut208 = 8'h59;
+            8'd146: lut208 = 8'h59;
+            8'd147: lut208 = 8'h59;
+            8'd148: lut208 = 8'h59;
+            8'd149: lut208 = 8'h59;
+            8'd150: lut208 = 8'h59;
+            8'd151: lut208 = 8'h59;
+            8'd152: lut208 = 8'h50;
+            8'd153: lut208 = 8'h40;
+            8'd154: lut208 = 8'h10;
+            8'd155: lut208 = 8'h00;
+            8'd156: lut208 = 8'h50;
+            8'd157: lut208 = 8'h40;
+            8'd158: lut208 = 8'h10;
+            8'd159: lut208 = 8'h00;
+            8'd160: lut208 = 8'h59;
+            8'd161: lut208 = 8'h59;
+            8'd162: lut208 = 8'h59;
+            8'd163: lut208 = 8'h59;
+            8'd164: lut208 = 8'h59;
+            8'd165: lut208 = 8'h59;
+            8'd166: lut208 = 8'h59;
+            8'd167: lut208 = 8'h59;
+            8'd168: lut208 = 8'h58;
+            8'd169: lut208 = 8'h48;
+            8'd170: lut208 = 8'h18;
+            8'd171: lut208 = 8'h08;
+            8'd172: lut208 = 8'h58;
+            8'd173: lut208 = 8'h48;
+            8'd174: lut208 = 8'h18;
+            8'd175: lut208 = 8'h08;
+            8'd176: lut208 = 8'h59;
+            8'd177: lut208 = 8'h59;
+            8'd178: lut208 = 8'h59;
+            8'd179: lut208 = 8'h59;
+            8'd180: lut208 = 8'h59;
+            8'd181: lut208 = 8'h59;
+            8'd182: lut208 = 8'h59;
+            8'd183: lut208 = 8'h59;
+            8'd184: lut208 = 8'h50;
+            8'd185: lut208 = 8'h40;
+            8'd186: lut208 = 8'h10;
+            8'd187: lut208 = 8'h00;
+            8'd188: lut208 = 8'h50;
+            8'd189: lut208 = 8'h40;
+            8'd190: lut208 = 8'h10;
+            8'd191: lut208 = 8'h00;
+            8'd192: lut208 = 8'h01;
+            8'd193: lut208 = 8'h11;
+            8'd194: lut208 = 8'h41;
+            8'd195: lut208 = 8'h51;
+            8'd196: lut208 = 8'h01;
+            8'd197: lut208 = 8'h11;
+            8'd198: lut208 = 8'h41;
+            8'd199: lut208 = 8'h51;
+            8'd200: lut208 = 8'h00;
+            8'd201: lut208 = 8'h00;
+            8'd202: lut208 = 8'h00;
+            8'd203: lut208 = 8'h00;
+            8'd204: lut208 = 8'h00;
+            8'd205: lut208 = 8'h00;
+            8'd206: lut208 = 8'h00;
+            8'd207: lut208 = 8'h00;
+            8'd208: lut208 = 8'h09;
+            8'd209: lut208 = 8'h19;
+            8'd210: lut208 = 8'h49;
+            8'd211: lut208 = 8'h59;
+            8'd212: lut208 = 8'h09;
+            8'd213: lut208 = 8'h19;
+            8'd214: lut208 = 8'h49;
+            8'd215: lut208 = 8'h59;
+            8'd216: lut208 = 8'h00;
+            8'd217: lut208 = 8'h00;
+            8'd218: lut208 = 8'h00;
+            8'd219: lut208 = 8'h00;
+            8'd220: lut208 = 8'h00;
+            8'd221: lut208 = 8'h00;
+            8'd222: lut208 = 8'h00;
+            8'd223: lut208 = 8'h00;
+            8'd224: lut208 = 8'h01;
+            8'd225: lut208 = 8'h11;
+            8'd226: lut208 = 8'h41;
+            8'd227: lut208 = 8'h51;
+            8'd228: lut208 = 8'h01;
+            8'd229: lut208 = 8'h11;
+            8'd230: lut208 = 8'h41;
+            8'd231: lut208 = 8'h51;
+            8'd232: lut208 = 8'h00;
+            8'd233: lut208 = 8'h00;
+            8'd234: lut208 = 8'h00;
+            8'd235: lut208 = 8'h00;
+            8'd236: lut208 = 8'h00;
+            8'd237: lut208 = 8'h00;
+            8'd238: lut208 = 8'h00;
+            8'd239: lut208 = 8'h00;
+            8'd240: lut208 = 8'h09;
+            8'd241: lut208 = 8'h19;
+            8'd242: lut208 = 8'h49;
+            8'd243: lut208 = 8'h59;
+            8'd244: lut208 = 8'h09;
+            8'd245: lut208 = 8'h19;
+            8'd246: lut208 = 8'h49;
+            8'd247: lut208 = 8'h59;
+            8'd248: lut208 = 8'h00;
+            8'd249: lut208 = 8'h00;
+            8'd250: lut208 = 8'h00;
+            8'd251: lut208 = 8'h00;
+            8'd252: lut208 = 8'h00;
+            8'd253: lut208 = 8'h00;
+            8'd254: lut208 = 8'h00;
+            8'd255: lut208 = 8'h00;
+        endcase
+    endfunction
     reg [7:0] x114 = 0; reg s114 = 0;                     // 114: PRG register, "select written" flag
     reg [7:0] e121 [0:7];                                 // 121: extra registers (Mesen's naming 0-7)
     reg [7:0] x215a = 0, x215b = 8'd3, x215c = 0;         // 215: $5000, $5001 (power-on 3), $5007
@@ -296,6 +563,7 @@ module mapper_mmc3 #(
             pp219[0]<=6'h3c; pp219[1]<=6'h3d; pp219[2]<=6'h3e; pp219[3]<=6'h3f;   // ver el initial
             cc219[0]<=8'd0; cc219[1]<=8'd1; cc219[2]<=8'd2; cc219[3]<=8'd3;
             cc219[4]<=8'd4; cc219[5]<=8'd5; cc219[6]<=8'd6; cc219[7]<=8'd7;
+            x208 <= 8'h11; i208 <= 0; p208[0] <= 0; p208[1] <= 0; p208[2] <= 0; p208[3] <= 0;
             x114 <= 0; s114 <= 0; x215a <= 0; x215b <= 8'd3; x215c <= 0;
             e121[0]<=0; e121[1]<=0; e121[2]<=0; e121[3]<=8'h80; e121[4]<=0; e121[5]<=0; e121[6]<=0; e121[7]<=0;
             sel <= 0; prg_mode <= 0; chr_inv <= 0;
@@ -325,6 +593,9 @@ module mapper_mmc3 #(
                 else          ext     <= cpu_d;
             end
             if (M189 && w4120) ext <= cpu_d;
+            if (M208 && lo_wr && (cpu_a[13:11] == 3'b001 || cpu_a[13:11] == 3'b101)) x208 <= cpu_d;  // $4800/$6800
+            if (M208 && lo_wr && cpu_a[13:11] == 3'b010) i208 <= cpu_d;                               // $5000-$57FF
+            if (M208 && lo_wr && cpu_a[13:11] == 3'b011) p208[cpu_a[1:0]] <= cpu_d ^ lut208(i208);    // $5800-$5FFF
             // fase 4
             if (M12 && lo_wr && !cpu_a[13] && (cpu_a[12:5] != 8'd0)) ext <= cpu_d;     // $4020-$5FFF
             if (M205 && w6000) ext <= cpu_d;
@@ -417,6 +688,7 @@ module mapper_mmc3 #(
     // 115: lectura de la protección en $5000-$5FFF. 187: $5000-$5FFF = $83. 238: $4020-$7FFF = registro.
     wire rd5   = romsel_n && cpu_rw && (cpu_a[14:12] == 3'b101);
     wire rd238 = M238 && romsel_n && cpu_rw && cpu_a[14] && (cpu_a[13:5] != 9'd0);
+    wire rd208 = M208 && romsel_n && cpu_rw && (cpu_a[14:11] == 4'b1011);       // 208: $5800-$5FFF
 `ifdef N8_DEPURAR_219
     // Depuración (solo con la macro N8_DEPURAR_219): con el 219, las 16 primeras escrituras de la CPU fuera de
     // $0000-$3FFF desde que se sale del modo OS, legibles en $5000-$503F: byte 0 dato, 1 A7-A0, 2 A15 y A14-A8,
@@ -434,11 +706,11 @@ module mapper_mmc3 #(
     wire [23:0] e219  = log219[cpu_a[5:2]];
     wire [7:0]  d219  = cpu_a[1:0] == 2'd0 ? e219[7:0] : cpu_a[1:0] == 2'd1 ? e219[15:8] :
                         cpu_a[1:0] == 2'd2 ? e219[23:16] : {3'd0, n219};
-    assign cpu_dout = rd219 ? d219 : M115 ? prot : M187 ? 8'h83 : M121 ? e121[4] : ext;
-    assign cpu_doe  = ((M115 || M187 || M121) && rd5) || rd238 || rd219 ? 8'hFF : 8'h00;
+    assign cpu_dout = rd219 ? d219 : M208 ? p208[cpu_a[1:0]] : M115 ? prot : M187 ? 8'h83 : M121 ? e121[4] : ext;
+    assign cpu_doe  = ((M115 || M187 || M121) && rd5) || rd238 || rd208 || rd219 ? 8'hFF : 8'h00;
 `else
-    assign cpu_dout = M115 ? prot : M187 ? 8'h83 : M121 ? e121[4] : ext;
-    assign cpu_doe  = ((M115 || M187 || M121) && rd5) || rd238 ? 8'hFF : 8'h00;
+    assign cpu_dout = M208 ? p208[cpu_a[1:0]] : M115 ? prot : M187 ? 8'h83 : M121 ? e121[4] : ext;
+    assign cpu_doe  = ((M115 || M187 || M121) && rd5) || rd238 || rd208 ? 8'hFF : 8'h00;
 `endif
 
     // ================================================================ PRG
@@ -464,6 +736,7 @@ module mapper_mmc3 #(
                                    {1'b0, ext[3:0], cpu_a[13]};          // 16 KB repetido
     wire [2:0] b189    = ext[2:0] | ext[6:4];
     wire [5:0] bank189 = {1'b0, b189, cpu_a[14:13]};
+    wire [5:0] bank208 = {2'b00, x208[4], x208[0], cpu_a[14:13]};
 
     // fase 4: transformaciones del banco de 8 KB
     wire [2:0] blk44 = ext[2:0];
@@ -517,6 +790,7 @@ module mapper_mmc3 #(
                        M47  ? bank47  :
                        M115 ? bank115 :
                        M189 ? bank189 :
+                       M208 ? bank208 :
                        M44  ? bank44  : M45  ? bank45  : M49  ? bank49  : M52  ? bank52  :
                        M134 ? bank134 : M187 ? bank187 : M196 ? bank196 : M198 ? bank198 :
                        M199 ? bank199 : M205 ? bank205 : M249 ? bank249 : mbank;
@@ -650,6 +924,7 @@ module mapper_mmc3 #(
     // registro $A000 no tiene efecto. Se calcula en cada acceso, como el chip.
     assign ciram_a10 = TXSROM ? bank1[7] :
                        (M199 && mir_s) ? mir_h :                     // 199: pantalla A (2) o B (3)
+                       M208 ? (x208[5] ? ppu_a[11] : ppu_a[10]) :   // 208: D5 = 1 horizontal
                        (mir_h ? ppu_a[11] : ppu_a[10]);
 
     // ================================================================ IRQ (dominio clk)
@@ -657,9 +932,25 @@ module mapper_mmc3 #(
     // Umbral: A12 baja durante al menos 4 bajadas de M2 (~3 ciclos de CPU, >= 9 puntos de PPU).
     // Con 3 bajadas se aceptaban huecos de 7-8 puntos (sprites 8x16 de las dos tablas) y Armadillo
     // (118) recibía ~40 pulsos de más; Mesen2 exige > 10 puntos y las pruebas de blargg pasan.
-    wire a12_clk, m2_fall_unused;
+    wire a12_clk_f, m2_fall;
     a12_filter #(.LOW_M2(4), .W(3)) flt (
-        .clk(clk), .m2(m2), .a12(ppu_a[12]), .a12_clk(a12_clk), .m2_fall(m2_fall_unused));
+        .clk(clk), .m2(m2), .a12(ppu_a[12]), .a12_clk(a12_clk_f), .m2_fall(m2_fall));
+
+    // 208: only count while the PPU is rendering (A13 toggling between nametable and pattern fetches) and at
+    // most once per scanline. Without this, the $2006/$2007 accesses of the NMI (palette at $3F00 = A12 high)
+    // added counts and the IRQ splits of Street Fighter IV landed on the wrong lines (tested on Krikzz's N8).
+    reg [2:0] a13_sh = 3'd0;
+    reg [6:0] a13_age = 7'd127;
+    reg [5:0] hold208 = 6'd0;
+    wire render208 = a13_age < 7'd120;                    // A13 changed less than ~2.4 us ago
+    wire a12_clk = a12_clk_f && (!M208 || (render208 && hold208 == 6'd0));
+    always @(posedge clk) begin
+        a13_sh <= {a13_sh[1:0], ppu_a[13]};
+        if (a13_sh[2] != a13_sh[1]) a13_age <= 7'd0;
+        else if (a13_age != 7'd127) a13_age <= a13_age + 7'd1;
+        if (a12_clk) hold208 <= 6'd50;
+        else if (m2_fall && hold208 != 6'd0) hold208 <= hold208 - 6'd1;
+    end
 
     reg [2:0] rel_s  = 3'd0;
     reg [1:0] en_s   = 2'd0;

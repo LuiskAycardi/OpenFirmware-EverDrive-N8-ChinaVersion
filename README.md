@@ -10,7 +10,7 @@
 **Complete free firmware** for the **EverDrive N8 China Version** (the Chinese clone of the EverDrive N8),
 for both cartridge versions: **Famicom and NES**. Everything the cartridge reads from the microSD card comes from
 here: **our own OS** (menu in English, Spanish and Portuguese, battery saves, Famicom Disk System), the menu RBF and
-**195 mappers** in Verilog. Clean-room implementation, validated against the Mesen2 emulator with synthetic-ROM
+**196 mappers** in Verilog. Clean-room implementation, validated against the Mesen2 emulator with synthetic-ROM
 fuzzing, simulation testbenches and real games on the console.
 
 > 🎉 **Latest version: v1.1.0 (2 Dec 2026).** Long file names now scroll on the selected row, file extensions are
@@ -274,8 +274,8 @@ Everything is done with controller 1.
 
 ## Status
 
-- **195 mappers**: the 178 of the official 1.26 firmware (since v0.6.0 also the **Famicom Disk System**, 254) plus
-  17 more (46, 59, 83, 114, 116, 121, 153, 155, 157, 159, 192, 194, 195, 209, 210, 215, 253).
+- **196 mappers**: the 178 of the official 1.26 firmware (since v0.6.0 also the **Famicom Disk System**, 254) plus
+  18 more (46, 59, 83, 114, 116, 121, 153, 155, 157, 159, 192, 194, 195, 208, 209, 210, 215, 253).
 - Seven RBF files (`100.RBF`–`106.RBF`) that the OS loads according to `MAPROUT.BIN`; each one fits in
   the EP2C5 with room to spare and meets timing at 50 MHz.
 - Expansion audio: VRC6, Sunsoft 5B, Namco 163, MMC5 and **VRC7 (FM)**, our own synthesizer that
@@ -440,7 +440,7 @@ text.
 
 **Firmware libre completo** para el **EverDrive N8 China Version** (el clon chino del EverDrive N8), en
 sus dos versiones: **Famicom y NES**. Todo lo que el cartucho lee de la microSD sale de aquí: un **OS propio**
-(menú en inglés, español y portugués, partidas con pila, Famicom Disk System), el RBF del menú y **195 mappers** en
+(menú en inglés, español y portugués, partidas con pila, Famicom Disk System), el RBF del menú y **196 mappers** en
 Verilog. Implementación clean room, validada contra el emulador Mesen2 con fuzz de ROMs sintéticas, bancos de
 simulación y juegos reales en la consola.
 
@@ -667,8 +667,8 @@ Todo se maneja con el mando 1.
 
 ## Estado
 
-- **195 mappers**: los 178 del firmware oficial 1.26 (desde la v0.6.0 también el **Famicom Disk System**, 254) y 17
-  más (46, 59, 83, 114, 116, 121, 153, 155, 157, 159, 192, 194, 195, 209, 210, 215, 253).
+- **196 mappers**: los 178 del firmware oficial 1.26 (desde la v0.6.0 también el **Famicom Disk System**, 254) y 18
+  más (46, 59, 83, 114, 116, 121, 153, 155, 157, 159, 192, 194, 195, 208, 209, 210, 215, 253).
 - Siete RBF (`100.RBF`–`106.RBF`) que el OS carga según `MAPROUT.BIN`; cada uno cabe con holgura en
   el EP2C5 y cumple tiempos a 50 MHz.
 - Sonido de expansión: VRC6, Sunsoft 5B, Namco 163, MMC5 y **VRC7 (FM)**, un sintetizador propio que
