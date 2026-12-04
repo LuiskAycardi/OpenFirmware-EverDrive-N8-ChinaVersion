@@ -13,7 +13,12 @@ here: **our own OS** (menu in English, Spanish and Portuguese, battery saves, Fa
 **196 mappers** in Verilog. Clean-room implementation, validated against the Mesen2 emulator with synthetic-ROM
 fuzzing, simulation testbenches and real games on the console.
 
-> 🎉 **Latest version: v1.1.0 (2 Dec 2026).** Long file names now scroll on the selected row, file extensions are
+> 🛠️ **Latest version: v1.1.1 (3 Dec 2026), minor revision.** New **mapper 208** (Gouder's Street Fighter IV,
+> contributed by Cappuccin0PT) and a fix for **mapper 51** (the 11-in-1 Ball Games / Side Pocket multicart did not
+> start). Download it from [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); what is new in every version is in
+> [CHANGELOG.md](CHANGELOG.md).
+>
+> 🎉 **v1.1.0 (2 Dec 2026).** Long file names now scroll on the selected row, file extensions are
 > visible, the expansion audio volume is set **per sound chip** (its own page in Options), there are **two "last game"
 > options** (at power-on / after RESET), the cursor is kept after a reset in the menu, and the cursor repeat without
 > delay is fixed (issue #3). Two more cartridges are confirmed: the blue EverGenesis N8 and Krikzz's original
@@ -444,7 +449,12 @@ sus dos versiones: **Famicom y NES**. Todo lo que el cartucho lee de la microSD 
 Verilog. Implementación clean room, validada contra el emulador Mesen2 con fuzz de ROMs sintéticas, bancos de
 simulación y juegos reales en la consola.
 
-> 🎉 **Última versión: v1.1.0 (2-12-2026).** Los nombres largos se desplazan en la fila elegida, las extensiones de
+> 🛠️ **Última versión: v1.1.1 (03-12-2026), revisión menor.** Nuevo **mapper 208** (Street Fighter IV de Gouder,
+> aporte de Cappuccin0PT) y arreglo del **mapper 51** (el multijuego 11-in-1 Ball Games / Side Pocket no arrancaba).
+> Descárgala en [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); las novedades de todas las versiones están en
+> [CHANGELOG.md](CHANGELOG.md).
+>
+> 🎉 **v1.1.0 (2-12-2026).** Los nombres largos se desplazan en la fila elegida, las extensiones de
 > archivo son visibles, el volumen del sonido de expansión se ajusta **por chip** (con su propia página en Opciones),
 > hay **dos opciones de «último juego»** (al encender / tras RESET), el cursor se conserva tras un reset en el menú y
 > se ha arreglado la repetición del cursor sin espera (issue #3). Además, se confirman dos cartuchos más: el

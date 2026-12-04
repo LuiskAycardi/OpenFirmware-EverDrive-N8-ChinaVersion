@@ -9,11 +9,13 @@ cartucho lee de la tarjeta sale de nuestro repositorio, **sin ningún archivo de
 
 - nuestro **OS** (`EDFC/OS.BIN`): el menú, escrito desde cero;
 - nuestro **255.RBF** (`EDFC/MAPS/255.RBF`): lo que el FPGA carga al encender para que funcione el menú;
-- nuestros **mappers** (`EDFC/MAPS/100.RBF` … `106.RBF`, 194 mappers), el del **Famicom Disk System**
+- nuestros **mappers** (`EDFC/MAPS/100.RBF` … `106.RBF`, 195 mappers), el del **Famicom Disk System**
   (`EDFC/MAPS/254.RBF`) y su tabla (`EDFC/MAPROUT.BIN`).
 
 Del cartucho solo se usa su **BIOS** (en la memoria flash del propio cartucho), que no se toca. **Es la primera
-versión estable.** Novedades de la v1.1.0:
+versión estable.** Novedades de la v1.1.1 (revisión menor): **mapper 208** (Street Fighter IV de Gouder, aporte de
+Cappuccin0PT) y arreglo del **mapper 51** (el multijuego 11-in-1 Ball Games / Side Pocket no arrancaba); 196 mappers.
+Novedades de la v1.1.0:
 
 - **Nombres largos que se desplazan:** con el cursor quieto sobre un nombre de más de 30 letras, la fila se desplaza
   para leerlo entero. Además se ven las extensiones (`.nes`, `.fds`).
@@ -34,11 +36,13 @@ the factory**:
 
 - our **OS** (`EDFC/OS.BIN`): the menu, written from scratch;
 - our **255.RBF** (`EDFC/MAPS/255.RBF`): what the FPGA loads at power-on so that the menu works;
-- our **mappers** (`EDFC/MAPS/100.RBF` … `106.RBF`, 194 mappers), the **Famicom Disk System** one
+- our **mappers** (`EDFC/MAPS/100.RBF` … `106.RBF`, 195 mappers), the **Famicom Disk System** one
   (`EDFC/MAPS/254.RBF`) and their table (`EDFC/MAPROUT.BIN`).
 
 Only the cartridge's **BIOS** (in the cartridge's own flash memory) is used, and it is left untouched. **This is the
-first stable version.** New in v1.1.0:
+first stable version.** New in v1.1.1 (minor revision): **mapper 208** (Gouder's Street Fighter IV, contributed by
+Cappuccin0PT) and a fix for **mapper 51** (the 11-in-1 Ball Games / Side Pocket multicart did not start); 196 mappers.
+New in v1.1.0:
 
 - **Long names scroll:** with the cursor resting on a name longer than 30 letters, the row scrolls so you can read it
   whole. File extensions (`.nes`, `.fds`) are shown too.
@@ -190,13 +194,16 @@ NES, and FAT32 with 32 KB and 512 bytes and FAT16 in our emulator of the cartrid
 
 ### Actualizar desde una versión anterior / Updating from an earlier version
 
-**ES** — Desde la **v1.0.0**: copia encima `SD/EDFC/OS.BIN` y `SD/EDFC/LANG.BIN` (los dos cambian). Desde la **v0.6.0 a
+**ES** — Desde la **v1.1.0**: copia encima `SD/EDFC/OS.BIN`, `SD/EDFC/MAPROUT.BIN`, `SD/EDFC/MAPS/102.RBF` y
+`SD/EDFC/MAPS/105.RBF` (los RBF miden lo mismo: siguen contiguos). Desde la **v1.0.0**: además, `SD/EDFC/LANG.BIN`. Desde la **v0.6.0 a
 la v0.6.6**: además, `LANG.BIN` es nuevo y el menú saldrá en inglés (cámbialo en Select + Start); los RBF y el
 `MAPROUT.BIN` no cambian desde la v0.6.6 (desde la v0.6.0–v0.6.5, copia también `SD/EDFC/MAPS/` entera). Desde
 versiones más antiguas, o si el menú dice «RBF fragmentado en la SD», formatea y copia `EDFC` la primera. Tus partidas
 de `EDFC/SAVE` se conservan.
 
-**EN** — From **v1.0.0**: copy `SD/EDFC/OS.BIN` and `SD/EDFC/LANG.BIN` over yours (both change). From **v0.6.0 to
+**EN** — From **v1.1.0**: copy `SD/EDFC/OS.BIN`, `SD/EDFC/MAPROUT.BIN`, `SD/EDFC/MAPS/102.RBF` and
+`SD/EDFC/MAPS/105.RBF` over yours (the RBF files keep their size, so they stay contiguous). From **v1.0.0**: also
+`SD/EDFC/LANG.BIN`. From **v0.6.0 to
 v0.6.6**: also, `LANG.BIN` is new and the menu will come up in English (change it in Select + Start); the RBF files and
 `MAPROUT.BIN` have not changed since v0.6.6 (from v0.6.0–v0.6.5, also copy the whole `SD/EDFC/MAPS/`). From older
 versions, or if the menu says "RBF fragmented on the SD", format and copy `EDFC` first. Your saves in `EDFC/SAVE` are

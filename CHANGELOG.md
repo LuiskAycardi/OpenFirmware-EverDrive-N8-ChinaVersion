@@ -6,19 +6,21 @@
 **ES** — Novedades de cada versión publicada, de la más reciente a la más antigua. Las descargas están en
 [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases).
 
-➕ **EN — Unreleased: mapper 208 (Gouder's Street Fighter IV).** New in `105.RBF` (MMC3c group): 32 KiB PRG and
-mirroring register at $4800/$6800, protection at $5000/$5800 (256-byte table, read back at $5800-$5FFF) and MMC3
-CHR/IRQ. Its counter only counts while the PPU is rendering and once per line: the NMI's $2006/$2007 accesses
-(palette at $3F00) added extra counts and the game's screen splits landed on the wrong lines. Tested on a Chinese
-N8 with our own OS (Street Fighter IV and, for the rest of the RBF, Super Mario Bros. 3). The known ROM has mapper
-189 in its header; it must be changed to 208. Contributed by Cappuccin0PT.
+🛠️ **EN — News (3 Dec 2026): v1.1.1, minor revision.** **Mapper 208** (Gouder 37017, Street Fighter IV) in `105.RBF`,
+contributed by Cappuccin0PT ([#6](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/6)): 32 KiB PRG and
+mirroring at $4800/$6800, protection at $5000/$5800, MMC3 CHR/IRQ with the counter only running while the PPU renders.
+**Mapper 51** (BMC 11-in-1) fixed in `102.RBF`: it now powers on in 32 KiB mode, like Mesen2 (the reset vector came from
+the wrong page and the menu did not start), and CHR can always be written (some dumps, like "11-in-1 Ball Games [!]",
+declare 8 KiB of padding CHR-ROM although the boards only have CHR-RAM). Tested on the console with "11-in-1 Ball
+Games [!]" and "11-in-1 Ball Series - Side Pocket". 196 mappers.
 
-➕ **ES — Sin publicar: mapper 208 (Street Fighter IV de Gouder).** Nuevo en el `105.RBF` (grupo MMC3c): registro de
-PRG de 32 KiB y mirroring en $4800/$6800, protección en $5000/$5800 (tabla de 256 bytes, lectura en $5800-$5FFF) y
-CHR/IRQ del MMC3. Su contador solo cuenta mientras la PPU dibuja y una vez por línea: los accesos a $2006/$2007 del
-NMI (paleta en $3F00) metían cuentas de más y los cortes de pantalla del juego salían en líneas equivocadas. Probado
-en un N8 chino con el OS propio (Street Fighter IV y, para el resto del RBF, Super Mario Bros. 3). La ROM conocida
-lleva mapper 189 en la cabecera; hay que cambiarlo a 208. Aporte de Cappuccin0PT.
+🛠️ **ES — Novedad (03-12-2026): v1.1.1, revisión menor.** **Mapper 208** (Gouder 37017, Street Fighter IV) en el `105.RBF`,
+aporte de Cappuccin0PT ([#6](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/6)): PRG de 32 KiB y
+mirroring en $4800/$6800, protección en $5000/$5800 y CHR/IRQ del MMC3 con el contador solo mientras la PPU dibuja.
+**Mapper 51** (BMC 11-in-1) arreglado en el `102.RBF`: ahora arranca en modo 32 KiB, como Mesen2 (el vector de reset
+salía de otra página y el menú no arrancaba), y la CHR siempre se puede escribir (algunos volcados, como «11-in-1 Ball
+Games [!]», declaran 8 KiB de CHR-ROM de relleno aunque las placas solo llevan CHR-RAM). Probado en la consola con
+«11-in-1 Ball Games [!]» y «11-in-1 Ball Series - Side Pocket». 196 mappers.
 
 🧭 **EN — News (2 Dec 2026): v1.1.0, quality-of-life menu improvements.** Long names scroll in the selected row so you
 can read them whole, and file extensions (`.nes`, `.fds`) are shown. **Expansion audio volume per sound chip** (FDS,
