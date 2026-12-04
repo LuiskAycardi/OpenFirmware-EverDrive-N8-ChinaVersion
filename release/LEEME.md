@@ -195,14 +195,16 @@ NES, and FAT32 with 32 KB and 512 bytes and FAT16 in our emulator of the cartrid
 ### Actualizar desde una versión anterior / Updating from an earlier version
 
 **ES** — Desde la **v1.1.0**: copia encima `SD/EDFC/OS.BIN`, `SD/EDFC/MAPROUT.BIN`, `SD/EDFC/MAPS/102.RBF` y
-`SD/EDFC/MAPS/105.RBF` (los RBF miden lo mismo: siguen contiguos). Desde la **v1.0.0**: además, `SD/EDFC/LANG.BIN`. Desde la **v0.6.0 a
+`SD/EDFC/MAPS/105.RBF` (con clúster de 32 KB siguen ocupando los mismos clústeres; si al lanzar un juego el menú
+dice «RBF fragmentado en la SD», formatea y copia `EDFC` la primera). Desde la **v1.0.0**: además, `SD/EDFC/LANG.BIN`. Desde la **v0.6.0 a
 la v0.6.6**: además, `LANG.BIN` es nuevo y el menú saldrá en inglés (cámbialo en Select + Start); los RBF y el
 `MAPROUT.BIN` no cambian desde la v0.6.6 (desde la v0.6.0–v0.6.5, copia también `SD/EDFC/MAPS/` entera). Desde
 versiones más antiguas, o si el menú dice «RBF fragmentado en la SD», formatea y copia `EDFC` la primera. Tus partidas
 de `EDFC/SAVE` se conservan.
 
 **EN** — From **v1.1.0**: copy `SD/EDFC/OS.BIN`, `SD/EDFC/MAPROUT.BIN`, `SD/EDFC/MAPS/102.RBF` and
-`SD/EDFC/MAPS/105.RBF` over yours (the RBF files keep their size, so they stay contiguous). From **v1.0.0**: also
+`SD/EDFC/MAPS/105.RBF` over yours (with 32 KB clusters they keep the same number of clusters; if launching a
+game says "RBF fragmented on the SD", format and copy `EDFC` first). From **v1.0.0**: also
 `SD/EDFC/LANG.BIN`. From **v0.6.0 to
 v0.6.6**: also, `LANG.BIN` is new and the menu will come up in English (change it in Select + Start); the RBF files and
 `MAPROUT.BIN` have not changed since v0.6.6 (from v0.6.0–v0.6.5, also copy the whole `SD/EDFC/MAPS/`). From older
