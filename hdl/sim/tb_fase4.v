@@ -112,6 +112,13 @@ module tb_fase4;
         expect_prg(16'h6000, 19'h5E000, "51: ROM de 8 KB en $6000");
         back_to_menu;
 
+        // 51 con un volcado que dice traer 8 KB de CHR-ROM: la CHR se escribe igual (las placas solo llevan CHR-RAM)
+        start_game(8'd51, P512, 8'd0, 8'd0);
+        ppu_access(14'h0400, 1);
+        check(!chr_we_n, "51: con CHR-ROM en la cabecera, la CHR se puede escribir");
+        ppu_access(14'h0000, 0);
+        back_to_menu;
+
         // 77 Irem LROG017: CHR-ROM 2 KB en $0000 y CHR-RAM en $0800-$1FFF
         start_game(8'd77, P512, C512, 8'h08);
         cpu_write(16'h8000, 8'h21);

@@ -489,7 +489,10 @@ module mapper_latch (
     assign chr_raw   = raw77;
     assign chr_a     = raw77 ? {6'b111110, s} : cfg[7] ? c_ram : c1;
     assign chr_en    = !ppu_a[13];
-    assign chr_wr    = (cfg[7] && !cwp || raw77) && !ppu_wr_n && !ppu_a[13];
+    // 51: las placas del 11-in-1 solo llevan CHR-RAM; algunos volcados ([!] de GoodNES) traen 8 KB de «CHR-ROM» de
+    // relleno en la cabecera y el juego, que dibuja sus gráficos, no podía escribirlos. Con el 51 siempre se escribe.
+    wire wr51 = (map_id == 8'd51);
+    assign chr_wr    = ((cfg[7] || wr51) && !cwp || raw77) && !ppu_wr_n && !ppu_a[13];
     assign ciram_en  = ppu_a[13];
     assign ciram_a10 = (mir == 2'd0) ? ppu_a[10] : (mir == 2'd1) ? ppu_a[11] : mir[0];
     assign irq       = irq168;

@@ -615,3 +615,15 @@ no hay ROM. Regresión del 102: Battle Fleet (19), Senjou no Ookami (94) y Time 
 - Probado en un N8 chino de Famicom con el OS propio: Street Fighter IV sin fallos gráficos y Super Mario Bros. 3.
   Banco de pruebas: casos nuevos en `tb_mmc3c_direct.v` (PRG, mirroring, protección, sin RAM e IRQ con y sin dibujo).
 
+
+## Mapper 51 (BMC 11-in-1): encendido y CHR-RAM (2026-12-03)
+
+- Fallo reportado: «11-in-1 Ball Games» (Side Pocket y los demás) no arrancaba bien. Dos causas:
+  1. Al encender, el RTL dejaba el modo 0 (16 KB) y Mesen2 el modo 1 (32 KB): el vector de reset salía de otra página.
+     Ahora `r[1][0]` guarda D1 invertido, así el reset deja el modo 1.
+  2. El volcado «11-in-1 Ball Games [!]» (GoodNES) declara 8 KB de CHR-ROM (casi todo ceros: relleno), pero las placas
+     del 51 solo llevan CHR-RAM y el juego dibuja sus gráficos. Con el 51 la CHR se puede escribir siempre.
+- Comparación con Mesen2 (`difftest.py`, 900 fotogramas): con la cabecera corregida a CHR-RAM, idéntico. Con la ROM tal
+  cual, el N8 da los mismos 900 fotogramas que Mesen2 con la cabecera corregida (Mesen2, con CHR-ROM, dibuja basura).
+- Pruebas nuevas en `tb_fase4.v` (encendido en modo 32 KB, modo 0 tras $6000, CHR escribible con CHR-ROM en la
+  cabecera); fallan sin el arreglo.
