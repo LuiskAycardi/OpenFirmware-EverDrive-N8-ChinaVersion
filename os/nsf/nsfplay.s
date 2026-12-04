@@ -1,0 +1,1217 @@
+; nsfplay.s — reproductor NSF del OpenFirmware N8 (docs/reproductor-nsf.md). GPL-3.0-or-later, código propio.
+;
+; Corre como un juego con el mapper 31 (bancos de 4 KiB en $8000-$FFFF elegidos con $5FF8-$5FFF). El OS deja:
+;   - en la SRAM PRG desde 0x00000 + (dirección de carga & $FFF): los datos del NSF (lo que sigue a la cabecera);
+;   - en el banco 127 (0x7F000, que el mapper pone en $B000 y $F000 al encender): este archivo, con la cabecera del
+;     NSF (128 bytes) copiada en CAB ($FE80).
+;
+; Mientras suena la música, $8000-$FFFF es del NSF: el reproductor deja en su RAM propia del 107.RBF ($5400-$57FF:
+; en la RAM de la consola, el driver de Konami de Akumajou Densetsu lo pisaba) un núcleo que pone los bancos del NSF, llama a INIT y luego a PLAY una vez por fotograma (medido con el «sprite 0
+; hit», o con el vblank si una consola no lo diera), lleva el reloj, lee el mando y hace la pausa.
+;
+; Pantalla en vivo (reloj, barras de los canales, avance automático, botón de pausa): después de PLAY, en el vblank, el núcleo pone un momento
+; este banco en la ventana donde está PLAY (la que el NSF no puede quitarse mientras suena), llama a `vivo` (código
+; que no depende de dónde está: solo saltos relativos y direcciones de la RAM y de los registros) y vuelve a poner
+; el banco del NSF. Antes comprueba con una suma de los 32 primeros bytes que esa ventana sigue teniendo el banco que
+; tenía tras INIT; si no, no toca nada (la música manda: solo se pierde la pantalla en vivo).
+;
+; Pantalla: la fuente del OS (fuente.glf: 1 plano, códigos $20-$9F) en blanco y, desde $A0, los tiles que
+; arma gen_pantalla.py (pantalla.inc): letras rojas, letras de los recuadros negros, barras, botones y la banda roja.
+; Paletas: 0 blanco/rojo/negro, 1 blanco/negro/amarillo (barras), 2 verde/gris/negro («Auto»), 3 celeste/blanco/negro
+; (botones), sobre el azul. Las barras son el nivel 0-3 de cada canal que da el 107.RBF en $5810-$5837.
+
+        .setcpu "6502"
+        .import __NUCLEO_LOAD__, __NUCLEO_RUN__, __NUCLEO_SIZE__, __NUCLEOV_RUN__, __NUCLEOV_SIZE__
+
+PPUCTRL   = $2000
+PPUMASK   = $2001
+PPUSTATUS = $2002
+OAMADDR   = $2003
+OAMDATA   = $2004
+PPUSCROLL = $2005
+PPUADDR   = $2006
+PPUDATA   = $2007
+JOY1      = $4016
+BANCOS    = $5FF8
+
+LIM_INI   = 3                   ; avance automático al empezar: 3 minutos
+
+; Cabecera del NSF (copiada por el OS)
+CAB       = $FE80
+CAB_TOTAL = CAB + $06
+CAB_PRIM  = CAB + $07
+CAB_CARGA = CAB + $08
+CAB_INIT  = CAB + $0A
+CAB_PLAY  = CAB + $0C
+CAB_TIT   = CAB + $0E
+CAB_AUT   = CAB + $2E
+CAB_COP   = CAB + $4E
+CAB_BAN   = CAB + $70
+CAB_REG   = CAB + $7A
+CAB_CHIP  = CAB + $7B
+SUENA     = $FF00               ; chips que suenan (bits como CAB_CHIP; lo escribe el OS: con el 107.RBF)
+
+; Posiciones en la pantalla
+P_PISTA   = $2167               ; fila 11, columna 7: «1 / 60»
+P_CHIPS   = $2170               ; fila 11, columna 16: los chips (blanco = suena, rojo = no) y «PAL»
+P_RELOJ   = $217A               ; fila 11, columna 26
+P_BARRAS  = $21A0               ; fila 13: la de arriba de las barras (+ columna)
+P_NOMBRES = $2200               ; fila 16: los nombres de los canales (y la 17 si van muy juntas)
+P_AUTO    = $2248               ; fila 18, columna 8
+P_ICONO   = $22AF               ; filas 21-22, columnas 15-16: ▶ o ❚❚
+NIVELES   = $5800               ; (107.RBF) $5810-$5837: nivel 0-3 de cada canal
+MAX_BAR   = 15
+
+        .include "pantalla.inc"
+        .segment "CODE"
+
+; Variables de trabajo del banco (página cero; el arranque de cada pista la borra)
+.zeropage
+p:      .res 2
+n:      .res 1
+t:      .res 1
+
+; ---------------------------------------------------------------------------------------- núcleo en la RAM
+.segment "NUCLEO"
+nucleo:
+n_ir:   ldx     #7                      ; los bancos del NSF
+@b:     lda     n_bancos,x
+        sta     BANCOS,x
+        dex
+        bpl     @b
+        jsr     n_suma                  ; firma de la ventana de PLAY antes de INIT
+        sta     n_firma
+        lda     n_pista
+        ldx     #0                      ; NTSC
+n_init: jsr     $0000                   ; INIT (dirección puesta por el reproductor)
+        jsr     n_suma                  ; ¿INIT cambió la ventana de PLAY? entonces, sin pantalla en vivo
+        cmp     n_firma
+        beq     n_bucle
+        lda     #0
+        sta     n_vivo
+n_bucle:
+@s0:    bit     PPUSTATUS               ; fin del fotograma anterior: el sprite 0 se borra en la línea previa
+        bvs     @s0
+@s1:    bit     PPUSTATUS               ; este fotograma: el sprite 0 (o el vblank, si la consola no lo da)
+        bvs     @ya
+        bpl     @s1
+@ya:    lda     n_pausa
+        bne     n_esp
+n_play: jsr     $0000                   ; PLAY
+        inc     n_cuadros               ; para el reloj de `vivo`
+n_esp:  bit     PPUSTATUS               ; el vblank de este fotograma (si ya pasó, sin pantalla esta vez)
+        bmi     @vb
+        bvs     n_esp
+        bvc     n_mando
+@vb:    lda     n_vivo
+        beq     n_mando
+        jsr     n_suma                  ; ¿la ventana de PLAY sigue con su banco?
+        cmp     n_firma
+        bne     n_mando
+        lda     #127                    ; el reproductor en la ventana de PLAY: `vivo` (reloj, mando, pantalla)
+n_v1:   sta     BANCOS
+n_vpic: jsr     $0000
+        lda     n_vbank                 ; y el banco del NSF otra vez
+n_v2:   sta     BANCOS
+        jmp     n_bucle
+; Sin pantalla en vivo: solo el mando (A, Start, Izquierda o Derecha van al reproductor; la pausa necesita `vivo`).
+n_mando:
+        jsr     n_leer
+        and     #$93
+        beq     n_bucle
+n_salir:                                ; A = botones: el reproductor en $F000
+        ldx     #127
+        stx     BANCOS + 7
+        jmp     boton
+; A = botones recién pulsados (Z = 1 si ninguno). Bits: A B Select Start Arriba Abajo Izquierda Derecha.
+n_leer: lda     #1                      ; n_tmp hace de contador: el 1 sale por el acarreo tras 8 lecturas
+        sta     JOY1
+        sta     n_tmp
+        lsr
+        sta     JOY1
+@r:     lda     JOY1
+        and     #3                      ; mando 1 o el de la Famicom
+        cmp     #1
+        rol     n_tmp
+        bcc     @r
+        lda     n_tmp
+        tax
+        eor     n_antes
+        and     n_tmp
+        stx     n_antes
+        rts
+; A = suma de los 32 primeros bytes de la ventana de PLAY
+n_suma: lda     #0
+        ldy     #31
+        clc
+n_sl:   adc     $0000,y
+        dey
+        bpl     n_sl
+        rts
+.segment "NUCLEOV"                      ; las variables del núcleo (en la RAM, sin copia en la ROM; se ponen a 0)
+n_bancos: .res 8
+n_pista:  .res 1
+n_pausa:  .res 1
+n_antes:  .res 1
+n_tmp:    .res 1
+n_cuadros: .res 1                       ; fotogramas tocados desde la última vez que corrió `vivo`
+n_firma:  .res 1
+n_vivo:   .res 1
+n_vbank:  .res 1
+n_fr:     .res 1                        ; reloj: fotogramas, segundos, minutos
+n_s:      .res 1
+n_m:      .res 1
+n_lim:    .res 1                        ; avance automático en minutos (0 = no)
+n_t1:     .res 1                        ; de `vivo`
+n_t2:     .res 1
+n_t3:     .res 1
+n_nb:     .res 1                        ; barras (canales) en la pantalla
+n_bx0:    .res 1                        ; columna de la primera
+n_bw:     .res 1                        ; ancho de cada barra (2 o 3 tiles)
+n_bsep:   .res 1                        ; 1 = un tile de separación
+n_breg:   .res MAX_BAR                  ; registro de nivel de cada una ($58xx)
+n_bl:     .res MAX_BAR                  ; su nivel en este fotograma
+n_vez:    .res 1                        ; `vivo` alterna: 1 reloj, botón y avance (y prepara las barras); 0 las barras
+n_blen:   .res 1                        ; bytes de cada fila de barras
+n_buf:    .res 96                       ; las tres filas de las barras, listas para la PPU
+nucleo_fin:
+
+; ---------------------------------------------------------------------------------------- pantalla en vivo
+; Corre en cualquier ventana (solo saltos relativos; nada absoluto dentro del banco salvo `boton`, que se usa con
+; el banco ya en $F000) y sin tocar la página cero del NSF. Hace el reloj, el avance automático y el mando.
+.segment "VIVO"
+vivo:   lda     n_cuadros               ; el reloj: los fotogramas tocados desde la última vez
+        beq     @mando
+        dec     n_cuadros
+        inc     n_fr
+        lda     n_fr
+        cmp     #60
+        bcc     vivo
+        lda     #0
+        sta     n_fr
+        inc     n_s
+        lda     n_s
+        cmp     #60
+        bcc     @auto
+        lda     #0
+        sta     n_s
+        inc     n_m
+@auto:  lda     n_lim                   ; ¿se cumplió el tiempo del avance automático? como pulsar «derecha»
+        beq     vivo
+        cmp     n_m
+        bne     vivo
+        lda     n_s
+        bne     vivo
+        lda     #$01
+        bne     @boton
+@mando: jsr     n_leer                  ; (en la RAM)
+        beq     @reloj
+        tay
+        and     #$40                    ; B: pausa
+        beq     @no_b
+        lda     n_pausa
+        eor     #1
+        sta     n_pausa
+        lsr
+        lda     #$0F
+        bcc     :+
+        lda     #0
+:       sta     $4015
+@no_b:  tya
+        and     #$08                    ; arriba / abajo: el avance automático (0 = no, hasta 9 minutos)
+        beq     @ab
+        lda     n_lim
+        cmp     #9
+        bcs     @ab
+        inc     n_lim
+@ab:    tya
+        and     #$04
+        beq     @otros
+        lda     n_lim
+        beq     @otros
+        dec     n_lim
+@otros: tya
+        and     #$93                    ; A, Start, Izquierda, Derecha: al reproductor
+        beq     @reloj
+@boton: ldx     #127
+        stx     BANCOS + 7
+        jmp     boton
+@reloj: lda     n_vez                   ; un fotograma sí y otro no (el vblank no da para todo)
+        eor     #1
+        sta     n_vez
+        bne     @texto
+        ldx     #0                      ; ---- las barras, ya preparadas en n_buf
+        lda     n_bx0
+        clc
+        adc     #<P_BARRAS
+        sta     n_t2
+        lda     #3
+        sta     n_t1
+@fb:    lda     #>P_BARRAS
+        sta     PPUADDR
+        lda     n_t2
+        sta     PPUADDR
+        ldy     n_blen
+:       lda     n_buf,x
+        sta     PPUDATA
+        inx
+        dey
+        bne     :-
+        lda     n_t2
+        clc
+        adc     #32
+        sta     n_t2
+        dec     n_t1
+        bne     @fb
+        lda     #0
+        sta     PPUSCROLL
+        sta     PPUSCROLL
+        sta     PPUCTRL
+        rts
+@texto: lda     #>P_RELOJ
+        sta     PPUADDR
+        lda     #<P_RELOJ
+        sta     PPUADDR
+        lda     n_pausa
+        beq     @hora
+        lda     #'P'
+        sta     PPUDATA
+        lda     #'A'
+        sta     PPUDATA
+        lda     #'U'
+        sta     PPUDATA
+        lda     #'S'
+        sta     PPUDATA
+        lda     #'A'
+        sta     PPUDATA
+        bne     @icono
+@hora:  lda     n_m
+        ldx     #'0'
+@m10:   cmp     #10
+        bcc     @m1
+        sbc     #10
+        inx
+        bne     @m10
+@m1:    stx     PPUDATA
+        ora     #'0'
+        sta     PPUDATA
+        lda     #':'
+        sta     PPUDATA
+        lda     n_s
+        ldx     #'0'
+@s10:   cmp     #10
+        bcc     @s1
+        sbc     #10
+        inx
+        bne     @s10
+@s1:    stx     PPUDATA
+        ora     #'0'
+        sta     PPUDATA
+@icono:
+        lda     #>P_ICONO               ; el botón central: ▶ o ❚❚
+        sta     PPUADDR
+        lda     #<P_ICONO
+        sta     PPUADDR
+        ldx     #T_PLAY
+        lda     n_pausa
+        beq     :+
+        ldx     #T_PAUSA
+:       stx     PPUDATA
+        inx
+        stx     PPUDATA
+        lda     #>(P_ICONO + 32)
+        sta     PPUADDR
+        lda     #<(P_ICONO + 32)
+        sta     PPUADDR
+        inx
+        stx     PPUDATA
+        inx
+        stx     PPUDATA
+        lda     #>P_AUTO                ; «3 min» o «no»
+        sta     PPUADDR
+        lda     #<P_AUTO
+        sta     PPUADDR
+        lda     n_lim
+        beq     @no
+        clc
+        adc     #T_CIFRA
+        sta     PPUDATA
+        lda     #T_NEGRO
+        sta     PPUDATA
+        lda     #T_MIN_M
+        sta     PPUDATA
+        lda     #T_MIN_I
+        sta     PPUDATA
+        lda     #T_MIN_N
+        sta     PPUDATA
+        bne     @barra
+@no:    lda     #T_NO_N
+        sta     PPUDATA
+        lda     #T_NO_O
+        sta     PPUDATA
+        lda     #T_NEGRO
+        sta     PPUDATA
+        sta     PPUDATA
+        sta     PPUDATA
+@barra: lda     #T_NEGRO
+        sta     PPUDATA
+        sta     PPUDATA
+        lda     n_s                     ; t = minutos * 60 + segundos
+        sta     n_t1
+        lda     #0
+        sta     n_t2
+        ldx     n_m
+        beq     @div
+@x60:   clc
+        lda     n_t1
+        adc     #60
+        sta     n_t1
+        bcc     :+
+        inc     n_t2
+:       dex
+        bne     @x60
+@div:   lda     n_lim                   ; un tramo de la barra (12) = minutos * 5 segundos
+        asl
+        asl
+        adc     n_lim
+        sta     n_t3
+        ldy     #0
+        lda     n_lim
+        beq     @pinta
+@dv:    cpy     #12
+        bcs     @pinta
+        sec
+        lda     n_t1
+        sbc     n_t3
+        tax
+        lda     n_t2
+        sbc     #0
+        bcc     @pinta
+        sta     n_t2
+        stx     n_t1
+        iny
+        bne     @dv
+@pinta: ldx     #12
+@p:     lda     #T_BLQ_G
+        cpy     #0
+        beq     :+
+        dey
+        lda     #T_BLQ_V
+:       sta     PPUDATA
+        dex
+        bne     @p
+@scroll:
+        lda     #0
+        sta     PPUSCROLL
+        sta     PPUSCROLL
+        sta     PPUCTRL
+        ldx     n_nb                    ; ---- fuera del vblank: las barras del fotograma siguiente
+        dex
+@lee:   ldy     n_breg,x
+        lda     NIVELES,y
+        sta     n_bl,x
+        dex
+        bpl     @lee
+        ldy     #0                      ; Y = posición en n_buf
+        lda     #3                      ; fila de arriba: llena si el nivel es 3; la de abajo, si es 1 o más
+        sta     n_t1
+@fila:  ldx     #0
+@bar:   lda     n_bl,x
+        cmp     n_t1
+        bcc     @vac
+        lda     n_bw                    ; llena: (ancho - 1) x LLENO y LLENOD
+        sta     n_t3
+        lda     #T_LLENO
+@ll:    dec     n_t3
+        beq     :+
+        sta     n_buf,y
+        iny
+        bne     @ll
+:       lda     #T_LLENOD
+        sta     n_buf,y
+        iny
+        bne     @sep
+@vac:   lda     #T_VACIOI               ; vacía: VACIOI, (VACIOM), VACIOD
+        sta     n_buf,y
+        iny
+        lda     n_bw
+        cmp     #3
+        bcc     :+
+        lda     #T_VACIOM
+        sta     n_buf,y
+        iny
+:       lda     #T_VACIOD
+        sta     n_buf,y
+        iny
+@sep:   lda     n_bsep
+        beq     :+
+        lda     #' '
+        sta     n_buf,y
+        iny
+:       inx
+        cpx     n_nb
+        bne     @bar
+        dec     n_t1
+        bne     @fila
+        rts
+
+; ---------------------------------------------------------------------------------------- reproductor
+.segment "CODE"
+
+reset:  sei
+        cld
+        ldx     #PILA
+        txs
+        lda     #0
+        sta     PPUCTRL
+        sta     PPUMASK
+        sta     $4010
+        sta     $4015
+        lda     #$40
+        sta     $4017
+        bit     PPUSTATUS
+@v1:    bit     PPUSTATUS
+        bpl     @v1
+@v2:    bit     PPUSTATUS
+        bpl     @v2
+        ldx     #0                      ; el núcleo a la RAM
+@c:     lda     __NUCLEO_LOAD__,x
+        sta     __NUCLEO_RUN__,x
+        inx
+        cpx     #<__NUCLEO_SIZE__
+        bne     @c
+        lda     #0                      ; y sus variables a 0
+        tax
+@z:     sta     __NUCLEOV_RUN__,x
+        inx
+        cpx     #<__NUCLEOV_SIZE__
+        bne     @z
+        lda     CAB_PRIM                ; la primera pista (1 = la primera)
+        sec
+        sbc     #1
+        cmp     CAB_TOTAL
+        bcc     :+
+        lda     #0
+:       sta     n_pista
+        lda     #$FF                    ; lo que ya esté pulsado no cuenta hasta soltarlo
+        sta     n_antes
+        lda     #LIM_INI
+        sta     n_lim
+        jsr     subir_fuente
+        jsr     paleta
+        jsr     pantalla
+        jmp     empezar
+
+; A = botones nuevos (del núcleo). El banco ya está en $F000.
+boton:  ldx     #PILA
+        txs
+        sta     t
+        and     #$01                    ; derecha: siguiente
+        beq     @izq
+        ldx     n_pista
+        inx
+        cpx     CAB_TOTAL
+        bcc     :+
+        ldx     #0
+:       stx     n_pista
+@izq:   lda     t
+        and     #$02                    ; izquierda: anterior
+        beq     @ya
+        ldx     n_pista
+        bne     :+
+        ldx     CAB_TOTAL
+:       dex
+        stx     n_pista
+@ya:    jmp     empezar                 ; A / Start: la misma pista desde el principio
+
+; Arranca la pista n_pista: pantalla, sonido y RAM a cero, bancos, INIT y PLAY (en el núcleo).
+empezar:
+        ldx     #PILA
+        txs
+        jsr     esperar_vbl
+        lda     #0
+        sta     PPUMASK
+        sta     n_fr                    ; reloj a cero y pantalla en vivo, de momento, sí
+        sta     n_s
+        sta     n_m
+        sta     n_pausa
+        sta     n_vez
+        sta     n_cuadros
+        lda     #1
+        sta     n_vivo
+        jsr     pinta_pista
+        jsr     vivo                    ; reloj, canales y avance tal como empiezan
+        lda     #>P_RELOJ               ; el reloj, «--:--» hasta que llegue el primer fotograma en vivo
+        sta     PPUADDR
+        lda     #<P_RELOJ
+        sta     PPUADDR
+        ldx     #4
+:       lda     guiones,x
+        sta     PPUDATA
+        dex
+        bpl     :-
+        jsr     sprites
+        jsr     esperar_vbl
+        lda     #0
+        sta     PPUSCROLL
+        sta     PPUSCROLL
+        sta     PPUCTRL
+        lda     #$1E
+        sta     PPUMASK
+        ; sonido a cero
+        lda     #0
+        ldx     #$13
+@apu:   sta     $4000,x
+        dex
+        bpl     @apu
+        sta     $4015
+        lda     #$0F
+        sta     $4015
+        lda     #$40
+        sta     $4017
+        ; los chips de expansión que suenan, a cero (solo esos: con otro RBF, $5000-$5FFF serían los bancos)
+        lda     SUENA
+        and     CAB_CHIP
+        sta     n
+        lsr                             ; VRC6: pulsos y sierra apagados
+        bcc     @nv6
+        lda     #0
+        sta     $9002
+        sta     $A002
+        sta     $B002
+        sta     $9003
+@nv6:   lda     n
+        and     #$08                    ; MMC5: pulsos con volumen 0 y los dos activos, como $4015
+        beq     @nm5
+        lda     #$30
+        sta     $5000
+        sta     $5004
+        lda     #$03
+        sta     $5015
+@nm5:   lda     n
+        and     #$10                    ; N163: los 128 bytes de su RAM a cero (un canal, volumen 0)
+        beq     @nn1
+        lda     #$80
+        sta     $F800
+        lda     #0
+        ldx     #$80
+:       sta     $4800
+        dex
+        bne     :-
+@nn1:   lda     n
+        and     #$20                    ; 5B: tonos y ruido apagados, volúmenes a 0
+        beq     @n5b
+        ldx     #7
+        stx     $C000
+        lda     #$3F
+        sta     $E000
+:       inx
+        stx     $C000
+        lda     #0
+        sta     $E000
+        cpx     #10
+        bne     :-
+@n5b:
+        ; los bancos del NSF
+        ldx     #7
+        lda     #0
+@hay:   ora     CAB_BAN,x
+        dex
+        bpl     @hay
+        tax
+        beq     @fijo
+        ldx     #7
+@cb:    lda     CAB_BAN,x
+        sta     n_bancos,x
+        dex
+        bpl     @cb
+        bmi     @dirs
+@fijo:  lda     CAB_CARGA+1             ; sin bancos: ventana de la carga = banco 0, las siguientes seguidas
+        lsr
+        lsr
+        lsr
+        lsr
+        sec
+        sbc     #8
+        sta     t                       ; primera ventana con datos
+        ldx     #7
+@cf:    txa
+        sec
+        sbc     t
+        bcs     :+
+        lda     #0
+:       sta     n_bancos,x
+        dex
+        bpl     @cf
+@dirs:  lda     CAB_INIT
+        sta     n_init+1
+        lda     CAB_INIT+1
+        sta     n_init+2
+        lda     CAB_PLAY
+        sta     n_play+1
+        lda     CAB_PLAY+1
+        sta     n_play+2
+        ; la ventana de PLAY: ahí se pone el reproductor un momento en cada vblank
+        lda     CAB_PLAY+1
+        bmi     :+
+        lda     #0                      ; PLAY fuera de $8000-$FFFF: sin pantalla en vivo
+        sta     n_vivo
+        lda     #$F0
+:       and     #$F0
+        sta     n_vpic+2                ; JSR a vivo = el principio de esa ventana
+        sta     n_sl+2                  ; y la suma lee de ahí
+        lda     #0
+        sta     n_vpic+1
+        sta     n_sl+1
+        lda     CAB_PLAY+1
+        lsr
+        lsr
+        lsr
+        lsr
+        and     #7
+        tax
+        ora     #<BANCOS
+        sta     n_v1+1
+        sta     n_v2+1
+        lda     n_bancos,x
+        sta     n_vbank
+        ; la RAM del NSF a cero ($0000 hasta la pila y $0200-$07FF); el núcleo y la pila del reproductor ya no se usan
+        lda     #0
+        tax
+@z0:    sta     $00,x
+        sta     $0200,x
+        sta     $0300,x
+        sta     $0400,x
+        sta     $0500,x
+        sta     $0600,x
+        sta     $0700,x
+        inx
+        bne     @z0
+        ldx     #PILA
+@z1:    sta     $0100,x
+        dex
+        cpx     #$FF
+        bne     @z1
+        jmp     n_ir
+
+; ---------------------------------------------------------------------------------------- pantalla
+esperar_vbl:
+        bit     PPUSTATUS
+@v:     bit     PPUSTATUS
+        bpl     @v
+        rts
+
+; Tiles: $20-$7F (y los de `altas`) la fuente en el color 1; desde $A0 los de pantalla.inc (estilo y glifo o dibujo de cada uno).
+subir_fuente:
+        lda     #$02                    ; tile $20
+        sta     PPUADDR
+        lda     #$00
+        sta     PPUADDR
+        lda     #$20
+        sta     n
+@f:     lda     n
+        jsr     glifo
+        jsr     glifo_plano
+        lda     #0
+        jsr     ocho
+        inc     n
+        lda     n
+        cmp     #$80
+        bne     @f
+        ldx     #0                      ; de $80-$9F, solo los glifos que se usan (altas)
+@al:    lda     altas,x
+        jsr     dir_tile
+        lda     altas,x
+        jsr     glifo
+        jsr     glifo_plano
+        lda     #0
+        jsr     ocho
+        inx
+        cpx     #ALTAS_N
+        bne     @al
+        ldx     #0
+@t:     txa                             ; código: $A0 + X (luego $01-$1F: el $00 no se usa)
+        clc
+        adc     #$A0
+        bcc     :+
+        adc     #0
+:       jsr     dir_tile
+        lda     tiles_est,x
+        sta     n
+        lda     tiles_src,x
+        bit     n
+        bmi     @graf
+        jsr     glifo
+        jmp     @planos
+@graf:  sta     p                       ; p = graficos + src * 8
+        lda     #0
+        asl     p
+        rol
+        asl     p
+        rol
+        asl     p
+        rol
+        sta     p+1
+        clc
+        lda     p
+        adc     #<graficos
+        sta     p
+        lda     p+1
+        adc     #>graficos
+        sta     p+1
+@planos:
+        lda     n
+        and     #7
+        tay
+        lda     modo0,y
+        jsr     plano
+        lda     n
+        and     #7
+        tay
+        lda     modo1,y
+        jsr     plano
+        inx
+        cpx     #TILES_N
+        bne     @t
+        rts
+; Un plano de 8 bytes desde (p): A = 0 ceros, 1 el glifo, 2 unos, 3 el glifo invertido. No toca X.
+plano:  sta     t
+        ldy     #0
+@b:     lda     t
+        cmp     #2
+        beq     @unos
+        bcs     @inv
+        cmp     #1
+        beq     @gl
+        lda     #0
+        beq     @w
+@unos:  lda     #$FF
+        bne     @w
+@inv:   lda     (p),y
+        eor     #$FF
+        jmp     @w
+@gl:    lda     (p),y
+@w:     sta     PPUDATA
+        iny
+        cpy     #8
+        bne     @b
+        rts
+modo0:  .byte 1, 0, 2, 3, 1             ; plano 0 según el estilo
+modo1:  .byte 0, 1, 3, 2, 1             ; plano 1
+dir_tile:                               ; PPUADDR = A * 16
+        sta     t
+        lda     #0
+        asl     t
+        rol
+        asl     t
+        rol
+        asl     t
+        rol
+        asl     t
+        rol
+        sta     PPUADDR
+        lda     t
+        sta     PPUADDR
+        rts
+; p = fuente + (A - $20) * 8; los de $80-$9F van tras $7F en el orden de `altas`
+glifo:  cmp     #$80
+        bcc     @f
+        ldy     #0
+:       cmp     altas,y
+        beq     :+
+        iny
+        bne     :-
+:       tya
+        ora     #$80
+@f:     sec
+        sbc     #$20
+        sta     p
+        lda     #0
+        asl     p
+        rol
+        asl     p
+        rol
+        asl     p
+        rol
+        sta     p+1
+        clc
+        lda     p
+        adc     #<fuente
+        sta     p
+        lda     p+1
+        adc     #>fuente
+        sta     p+1
+        rts
+glifo_plano:
+        ldy     #0
+@g:     lda     (p),y
+        sta     PPUDATA
+        iny
+        cpy     #8
+        bne     @g
+        rts
+ocho:   ldy     #8
+@o:     sta     PPUDATA
+        dey
+        bne     @o
+        rts
+
+paleta: lda     #$3F
+        sta     PPUADDR
+        lda     #$00
+        sta     PPUADDR
+        ldx     #0
+@p:     lda     colores,x
+        sta     PPUDATA
+        inx
+        cpx     #16                     ; (los sprites: el 0 va detrás del fondo)
+        bne     @p
+        rts
+
+; Pantalla fija: borra la tabla de nombres 0, atributos, textos fijos, cabecera, chips y las barras.
+pantalla:
+        lda     #$20
+        sta     PPUADDR
+        lda     #$00
+        sta     PPUADDR
+        lda     #' '
+        ldx     #4
+        ldy     #0
+@b:     sta     PPUDATA
+        iny
+        bne     @b
+        dex
+        bne     @b
+        lda     #$23
+        sta     PPUADDR
+        lda     #$C0
+        sta     PPUADDR
+        ldx     #0                      ; (pares: cuántos y cuál; 0 = fin)
+@a:     ldy     atributos,x
+        beq     @at
+        lda     atributos+1,x
+:       sta     PPUDATA
+        dey
+        bne     :-
+        inx
+        inx
+        bne     @a
+@at:
+        lda     #<textos                ; los textos fijos: dirección de la PPU (2 bytes) y bytes hasta el 0
+        sta     p
+        lda     #>textos
+        sta     p+1
+        ldy     #0
+@t:     lda     (p),y
+        beq     @cab
+        sta     PPUADDR
+        jsr     avanza
+        lda     (p),y
+        sta     PPUADDR
+        jsr     avanza
+@l:     lda     (p),y
+        jsr     avanza
+        cmp     #0
+        beq     @t
+        cmp     #2                      ; $02-$1F: el anterior otras tantas veces
+        bcc     @w
+        cmp     #$20
+        bcs     @w
+        tax
+        lda     t
+:       sta     PPUDATA
+        dex
+        bne     :-
+        beq     @l
+@w:     sta     PPUDATA
+        sta     t
+        jmp     @l                      ; (el espacio deja Z = 1 tras el cmp)
+@cab:   ldx     #<CAB_TIT               ; título, autor y derechos
+        ldy     #$20
+        lda     #$A1
+        jsr     cadena32
+        ldx     #<CAB_AUT
+        ldy     #$20
+        lda     #$E1
+        jsr     cadena32
+        ldx     #<CAB_COP
+        ldy     #$21
+        lda     #$21
+        jsr     cadena32
+        lda     #>P_CHIPS               ; los chips: blanco = suena, rojo = no suena; y «PAL»
+        sta     PPUADDR
+        lda     #<P_CHIPS
+        sta     PPUADDR
+        lda     CAB_CHIP
+        and     #$3F
+        sta     n
+        ldx     #0
+@ch:    lsr     n
+        bcc     @chs
+        lda     SUENA
+        and     bits,x
+        beq     @chr
+        ldy     ch_ini,x                ; blanco
+:       lda     ch_nom,y
+        beq     @che
+        sta     PPUDATA
+        iny
+        bne     :-
+@chr:   ldy     ch_rojo_ini,x           ; rojo
+:       lda     ch_rojo,y
+        beq     @che
+        sta     PPUDATA
+        iny
+        bne     :-
+@che:   lda     #' '
+        sta     PPUDATA
+@chs:   inx
+        cpx     #6
+        bne     @ch
+        lda     CAB_REG
+        and     #3
+        cmp     #1
+        bne     @bar
+        ldx     #0
+:       lda     txt_pal,x
+        beq     @bar
+        sta     PPUDATA
+        inx
+        bne     :-
+@bar:   jmp     barras
+
+avanza: inc     p                       ; p++ (no toca A ni Y)
+        bne     :+
+        inc     p+1
+:       rts
+
+; Las barras: los 5 canales de la consola y los de los chips que suenan (hasta MAX_BAR), con su ancho y nombres.
+; Nombres en $0700 mientras tanto (primeras letras y segundas; la RAM del NSF se borra al empezar la pista).
+NOMBRES_T = $0700
+barras: ldx     #0
+@apu:   lda     apu_reg,x
+        sta     n_breg,x
+        lda     apu_nom,x
+        sta     NOMBRES_T,x
+        lda     apu_nom+5,x
+        sta     NOMBRES_T+MAX_BAR,x
+        inx
+        cpx     #5
+        bne     @apu
+        stx     n_nb
+        lda     CAB_CHIP
+        and     SUENA
+        sta     t
+        ldy     #0
+@cc:    lda     canales,y               ; bit del chip; 0 = fin
+        beq     @fin
+        and     t
+        beq     @sig
+        ldx     n_nb
+        cpx     #MAX_BAR
+        bcs     @fin
+        lda     canales+1,y
+        sta     n_breg,x
+        lda     canales+2,y
+        sta     NOMBRES_T,x
+        lda     canales+3,y
+        sta     NOMBRES_T+MAX_BAR,x
+        inc     n_nb
+@sig:   tya
+        clc
+        adc     #4
+        tay
+        bne     @cc
+@fin:   lda     #3                      ; ancho: hasta 8 canales 3 + 1; hasta 10, 2 + 1; más, 2 + 0
+        ldx     #1
+        ldy     n_nb
+        cpy     #9
+        bcc     @anc
+        lda     #2
+        cpy     #11
+        bcc     @anc
+        dex
+@anc:   sta     n_bw
+        stx     n_bsep
+        clc                             ; paso = ancho + separación; x0 = (32 - n * paso + separación) / 2
+        adc     n_bsep
+        sta     n                       ; n = paso
+        lda     #32
+        clc
+        adc     n_bsep
+        ldx     n_nb
+:       sec
+        sbc     n
+        dex
+        bne     :-
+        lsr
+        bne     :+
+        lda     #1
+:       sta     n_bx0
+        sta     t
+        lda     #0                      ; bytes de cada fila: n * paso
+        ldx     n_nb
+:       clc
+        adc     n
+        dex
+        bne     :-
+        sta     n_blen
+        ldx     #0                      ; los nombres: fila 16 (o 17 los impares, si van muy juntas)
+@nom:   lda     #>P_NOMBRES
+        sta     PPUADDR
+        lda     #<P_NOMBRES
+        ldy     n_bsep
+        bne     :+
+        txa
+        and     #1
+        beq     :+
+        lda     #<(P_NOMBRES + 32)
+        bne     :++
+:       lda     #<P_NOMBRES
+:       clc
+        adc     t
+        sta     PPUADDR
+        lda     NOMBRES_T,x
+        sta     PPUDATA
+        lda     NOMBRES_T+MAX_BAR,x
+        sta     PPUDATA
+        lda     t
+        clc
+        adc     n
+        sta     t
+        inx
+        cpx     n_nb
+        bne     @nom
+        rts
+
+; Cadena de la cabecera (hasta 30 letras, terminada en 0) en $FExx: X = byte bajo; Y:A = dirección de la PPU.
+cadena32:
+        sty     PPUADDR
+        sta     PPUADDR
+        stx     p
+        lda     #>CAB
+        sta     p+1
+        ldy     #0
+@c:     lda     (p),y
+        beq     @f
+        cmp     #$20
+        bcc     @raro
+        cmp     #$7F
+        bcc     :+
+@raro:  lda     #'?'
+:       sta     PPUDATA
+        iny
+        cpy     #30
+        bne     @c
+@f:     rts
+
+; «n / total» en la fila 11.
+pinta_pista:
+        lda     #>P_PISTA
+        sta     PPUADDR
+        lda     #<P_PISTA
+        sta     PPUADDR
+        ldx     n_pista
+        inx
+        txa
+        jsr     dec3
+        lda     #' '
+        sta     PPUDATA
+        lda     #'/'
+        sta     PPUDATA
+        lda     #' '
+        sta     PPUDATA
+        lda     CAB_TOTAL
+        jsr     dec3
+        lda     #' '                    ; borra lo que quedara de un número más largo
+        sta     PPUDATA
+        sta     PPUDATA
+        rts
+
+; A en decimal, sin ceros a la izquierda.
+dec3:   ldx     #0
+@c:     cmp     #100
+        bcc     @c2
+        sbc     #100
+        inx
+        bne     @c
+@c2:    sta     t
+        stx     n                       ; n = centenas (si no es 0, las decenas se escriben aunque sean 0)
+        txa
+        beq     :+
+        ora     #'0'
+        sta     PPUDATA
+:       lda     t
+        ldx     #0
+@d:     cmp     #10
+        bcc     @d2
+        sbc     #10
+        inx
+        bne     @d
+@d2:    sta     t
+        txa
+        ora     n
+        beq     :+
+        txa
+        ora     #'0'
+        sta     PPUDATA
+:       lda     t
+        ora     #'0'
+        sta     PPUDATA
+        rts
+
+; OAM: todos los sprites fuera de la pantalla y el sprite 0, un bloque detrás de la banda roja (no se ve).
+sprites:
+        lda     #0
+        sta     OAMADDR
+        lda     #$0F                    ; Y = 15: el sprite se ve una línea más abajo (fila 2, línea 16)
+        sta     OAMDATA
+        lda     #T_LLENO
+        sta     OAMDATA
+        lda     #$20                    ; detrás del fondo
+        sta     OAMDATA
+        lda     #$40                    ; X
+        sta     OAMDATA
+        lda     #$FF
+        ldx     #252
+@s:     sta     OAMDATA
+        dex
+        bne     @s
+        rts
+
+PILA = $FF                              ; la pila: la página 1 entera (el NSF tiene toda la RAM de la consola)
+
+.segment "RODATA"
+colores:
+        .byte $02, $30, $16, $0F, $02, $30, $0F, $38, $02, $2A, $00, $0F, $02, $21, $30, $0F
+; atributos: filas 12-17 paleta 1 (barras), 18-19 paleta 2 («Auto»), 20-23 paleta 3 (botones), el resto la 0
+atributos:
+        .byte 24, $00, 8, $55, 8, $A5, 8, $FF, 16, $00, 0
+.segment "TEXTOS"
+guiones: .byte "--:--"
+.segment "RODATA"
+bits:    .byte $01, $02, $04, $08, $10, $20
+; La consola: registro de nivel ($58xx) y nombres (primeras letras, luego segundas)
+apu_reg: .byte $10, $11, $12, $13, $14
+apu_nom: .byte "PPTND", "12RSM"
+; Canales de los chips: bit del chip en CAB_CHIP, registro de nivel ($58xx) y dos letras. Orden: VRC6, MMC5, N163, 5B.
+canales:
+        .byte $01, $20, "V1",  $01, $21, "V2",  $01, $22, "VS"
+        .byte $08, $23, "M1",  $08, $24, "M2",  $08, $25, "MP"
+        .byte $10, $30, "N1",  $10, $31, "N2",  $10, $32, "N3",  $10, $33, "N4"
+        .byte $10, $34, "N5",  $10, $35, "N6",  $10, $36, "N7",  $10, $37, "N8"
+        .byte $20, $26, "SA",  $20, $27, "SB",  $20, $28, "SC"
+        .byte 0
+; Nombres de los chips de expansión (bits 0-5 del byte $7B de la cabecera)
+ch_nom: .byte "VRC6", 0, "VRC7", 0, "FDS", 0, "MMC5", 0, "N163", 0, "5B", 0
+ch_ini: .byte 0, 5, 10, 14, 19, 24
+
+.segment "FUENTE"
+
+.segment "CABECERA"
+        .res 128, 0
+
+.segment "VECTORES"
+        .word rti_, reset, rti_
+.segment "CODE"
+rti_:   rti

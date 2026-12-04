@@ -3,10 +3,12 @@
 BIOS del cartucho lee de la tarjeta sale de este repositorio (nada de Krikzz).
 
   SD/EDFC/OS.BIN              el OS propio (os/build/OS.BIN)
+  SD/EDFC/NSFPLAY.BIN         el reproductor NSF (os/build/NSFPLAY.BIN): el OS lo copia a la SRAM al abrir un .nsf
   SD/EDFC/LANG.BIN            los idiomas del OS (os/build/LANG.BIN): inglés, español y portugués de Brasil. Sin él el OS
                               va en inglés (el inglés está dentro de OS.BIN) y avisa si el idioma guardado es otro
   SD/EDFC/MAPS/255.RBF        el RBF del modo OS (hdl/out/255.RBF), el que la BIOS carga al encender
   SD/EDFC/MAPS/100-106.RBF    los mappers (hdl/out)
+  SD/EDFC/MAPS/107.RBF        el reproductor NSF (hdl/out): mapper 31 con los chips de sonido y los niveles de canal
   SD/EDFC/MAPS/254.RBF        el Famicom Disk System (hdl/out; la BIOS FDS la pone el usuario: EDFC/DISKSYS.ROM)
   SD/EDFC/MAPROUT.BIN         mapper -> RBF, generado desde n8_top.v (con el 254 -> 254.RBF)
   SD/EDFC/SAVE/               carpeta vacía para las partidas (el OS la crea si falta)
@@ -27,7 +29,7 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-RBFS = [100, 101, 102, 103, 104, 105, 106, 254, 255]
+RBFS = [100, 101, 102, 103, 104, 105, 106, 107, 254, 255]
 
 
 def git(*a):
@@ -80,6 +82,11 @@ def main():
         sys.exit(f"{lang_bin} falta o es más antiguo que sus fuentes: make -C os")
     (stage / "SD/EDFC/OS.BIN").write_bytes(os_bin.read_bytes())
     (stage / "SD/EDFC/LANG.BIN").write_bytes(lang_bin.read_bytes())    # EDFC/LANG.BIN: español y portugués (y el inglés)
+    nsf_bin = ROOT / "os/build/NSFPLAY.BIN"                             # el reproductor NSF (os/nsf)
+    ultima_nsf = max(p.stat().st_mtime for p in list((ROOT / "os/nsf").iterdir()) + [ROOT / "os/herramientas/fuente.py"])
+    if not nsf_bin.exists() or nsf_bin.stat().st_mtime < ultima_nsf:
+        sys.exit(f"{nsf_bin} falta o es más antiguo que sus fuentes: make -C os")
+    (stage / "SD/EDFC/NSFPLAY.BIN").write_bytes(nsf_bin.read_bytes())
 
     lista = subprocess.run([sys.executable, "-I", str(ROOT / "hdl/tools/gen_maprout.py"),
                             str(stage / "SD/EDFC/MAPROUT.BIN"), "--fds", "--lista"],

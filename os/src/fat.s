@@ -136,15 +136,16 @@ leer:   lda     #<sector
         sta     sd_ptr+1
         jmp     sd_leer_sector
 
-.macro copia32 destino, origen
-        lda     origen
-        sta     destino
-        lda     origen+1
-        sta     destino+1
-        lda     origen+2
-        sta     destino+2
-        lda     origen+3
-        sta     destino+3
+.macro copia32 destino, origen       ; (en bucle, para que quepa el OS; X se conserva, A no y el acarreo tampoco cambia)
+        txa
+        pha
+        ldx     #3
+:       lda     origen,x
+        sta     destino,x
+        dex
+        bpl     :-
+        pla
+        tax
 .endmacro
 
 .macro suma32 destino, origen       ; destino += origen
