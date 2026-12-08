@@ -193,6 +193,10 @@ ARCHIVOS = [('IRQ65.NES', 24592), ('Super Mario Bros. (World).nes', 40976), ('ZE
 img32 = imagen('f32.img', 32, True, ARCHIVOS)
 m, ok = arrancar(img32)
 comprobar(ok, 'la BIOS salta a $8000')
+os_bin0 = pathlib.Path(RUTA_OS).read_bytes()
+comprobar(len(os_bin0) == 0xC000 and bytes(m.prgram[0x18000:0x1FC00]) == os_bin0[0x4000:0x4000 + 0x7C00]
+          and bytes(m.prgram[0x14000:0x18000]) == os_bin0[:0x4000],
+          'OS.BIN de 48 KiB: la BIOS deja la imagen en $8000 (0x18000; la BIOS pisa $FC00) y la cola de overlays en los bancos 10-11 (0x14000)')
 r = m.correr(PASOS, nmi_cada=9000)
 pan = m.pantalla()
 comprobar(r == 'limite', 'el OS sigue corriendo (sin opcodes ilegales)')
@@ -241,10 +245,9 @@ comprobar(all(e[1] in (2, 9) for e in cpld) and all(e[3] == 1 for e in cpld if e
 otros = [e for e in m.log[m.n_log:] if e[0] in ('4402', 'ESCRITURA_EN_FLASH', 'USB_TX') or (e[0] == 'FPGA' and e[1] not in (129, 130))]
 comprobar(not otros, f'no toca la flash, $4402 ni otros registros del FPGA que el 129 (marca de partida) y el 130 ({otros[:3]})')
 tocados = {b for b, n in m.escrituras_prgram.items() if n != m.prg_antes.get(b, 0)}
-ovl = pathlib.Path(a.os).read_bytes()[0x5500:0x6500]       # el código del FDS: al encender va al banco 8, en $7000
-comprobar(tocados <= set(range(12)) and bytes(m.prgram[0x10000:0x11000]) == m.partidas[0x10000:0x11000]
-          and bytes(m.prgram[0x11000:0x12000]) == ovl,
-          f'en la PRG-RAM solo escribe el orden (claves en los bancos 0-7, posiciones en 9-11) y, del banco 8, solo el código del FDS en $7000 ({sorted(tocados)})')
+comprobar(tocados <= set(range(12)) - {8} and bytes(m.prgram[0x10000:0x12000]) == m.partidas[0x10000:0x12000],
+          f'en la PRG-RAM solo escribe el orden (claves en los bancos 0-7, posiciones en 9-11) y el banco 8 queda como estaba: '
+          f'sin overlays que cargar, no se toca ni $7000 ({sorted(tocados)})')
 comprobar(solo_lectura(m) and bytes(m.sd.img) == pathlib.Path(img32).read_bytes(), 'la imagen de la SD queda idéntica')
 
 # ------------------------------------------------------------------ otras tarjetas
@@ -2073,7 +2076,7 @@ def decodifica(bloque, desp):
     return ''.join(CAR[c] for c in bloque[p_:bloque.index(0, p_)])
 TAM_B, SEC_B = int(ids_inc['IDIOMA_TAM']), int(ids_inc['IDIOMA_SEC'])
 bloques = [lang_bin[512 + i * SEC_B * 512:512 + i * SEC_B * 512 + TAM_B] for i in range(3)]
-ranura = etiquetas['ranura'] - 0x8000
+ranura = 0x4000 + etiquetas['ranura'] - 0x8000          # OS.BIN: 16 KiB de overlays y la imagen de 32 KiB
 cab = lang_bin[:512]
 comprobar(cab[:4] == b'N8LG' and cab[4] == 1 and cab[5] == 3 and cab[8] | cab[9] << 8 == TAM_B and cab[10] == SEC_B
           and all(sum(bloques[i]) & 0xFFFF == cab[12 + 2 * i] | cab[13 + 2 * i] << 8 for i in range(3)) and len(lang_bin) == 512 + 3 * SEC_B * 512,
@@ -2599,6 +2602,110 @@ comprobar(lista(m.pantalla()) == ['EDFC/', 'PRUEBAS/', 'Datos.bin', 'Disco.fds',
           f'la lista enseña las extensiones (.nes, .fds, .FDS y .bin) y el orden no las cuenta: {lista(m.pantalla())}')
 
 VER_EXT[0] = False
+# ------------------------------------------------------------------ overlays bajo demanda (overlay.s): OS.BIN de 48 KiB
+# Los overlays (FDS, opciones y EEPROM) se leen del EDFC/OS.BIN de la tarjeta al banco 8 justo antes de cada uso. Si no se
+# puede, el menú sigue vivo y enseña «SD read error: xx» con un código propio: F1 (OS.BIN no encontrado, de otro tamaño o
+# fragmentado), F2 (de otra compilación) o F3 (error de la tarjeta).
+OVL = pathlib.Path(RUTA_OS).read_bytes()
+def err_ovl(idioma, cod):
+    return tx('m7', idioma) + cod
+def tocar_ovl(m, ranura, campo=5):
+    """Estropea en la tarjeta del modelo el id de compilación de la cabecera de una ranura de OS.BIN (como un OS.BIN de otra versión)."""
+    cab = OVL[ranura * 4096:ranura * 4096 + 16]
+    off = bytes(m.sd.img).find(cab)
+    assert off > 0, 'la cabecera de la ranura no está en la imagen de la SD'
+    m.sd.img[off + campo] ^= 0xFF
+    return off
+
+m, _ = arrancar(img3, diag=False, idioma=0)
+m.correr(PASOS, nmi_cada=9000)
+comprobar(m.ram[etiquetas['ovl_ok']] == 1 and bytes(m.prgram[0x10000:0x12000]) == m.partidas[0x10000:0x12000],
+          'OS.BIN de 48 KiB contiguo: se localiza al arrancar (sin leer ningún overlay: el banco 8 queda como estaba)')
+off = tocar_ovl(m, 1)
+sel_start(m)
+pan = m.pantalla()
+comprobar(fila_texto(pan, FILA_INFO) == err_ovl('en', 'F2') and tx('o_tit', 'en') not in pan and lista(pan)[0] == 'EDFC/'
+          and m.ppu_mask & 0x08 and solo_lectura(m),
+          f'opciones con el overlay de otra compilación: «{fila_texto(pan, FILA_INFO)}» (F2), el menú sigue vivo y no escribe nada')
+toca(m, 0x04)
+m.correr(300_000, nmi_cada=9000)
+comprobar(not cursor_en(m.pantalla(), 'EDFC/') and cursor_en(m.pantalla(), lista(m.pantalla())[1]), 'tras el error el cursor se mueve (sin cuelgue)')
+m.sd.img[off + 5] ^= 0xFF
+sel_start(m)
+comprobar(fila_texto(m.pantalla(), 4) == tx('o_tit', 'en'), 'con el OS.BIN bueno otra vez, las opciones se abren (el overlay se lee en cada uso)')
+
+# un disco FDS con el overlay del FDS de otra compilación: error sin tocar el FPGA ni la SD
+m = menu3(imgf, 'Disco (Japan).fds')
+tocar_ovl(m, 0)
+lanzar(m)
+m.correr(300_000, nmi_cada=9000)
+pan = m.pantalla()
+comprobar(fila_texto(pan, FILA_INFO) == err_ovl('es', 'F2') and not m.fpga_cfgs[m.n_cfg:] and m.mapper == 0xFF and not m.sd.escrituras,
+          f'lanzar un .fds con el overlay del FDS de otra compilación: «{fila_texto(pan, FILA_INFO)}», sin tocar el FPGA ni escribir')
+
+# OS.BIN de otro tamaño (56 KiB: la BIOS lo carga igual, la imagen sigue en $8000): el menú arranca y los overlays dan F1
+img56 = t / 'os56.img'
+shutil.copy(img3, img56)
+f = t / 'tmp.bin'
+f.write_bytes(bytes(0x2000) + OVL)
+subprocess.run(['mcopy', '-o', '-i', f'{img56}@@{8192 * 512}', str(f), '::EDFC/OS.BIN'], check=True)
+m, ok = arrancar(img56, diag=False, idioma=0)
+m.correr(PASOS, nmi_cada=9000)
+comprobar(ok and m.ram[etiquetas['ovl_ok']] == 0 and lista(m.pantalla())[0] == 'EDFC/', 'OS.BIN de 56 KiB: el OS arranca y el menú sale; los overlays no se encuentran')
+sel_start(m)
+comprobar(fila_texto(m.pantalla(), FILA_INFO) == err_ovl('en', 'F1') and tx('o_tit', 'en') not in m.pantalla(),
+          f'opciones con OS.BIN de otro tamaño: «{fila_texto(m.pantalla(), FILA_INFO)}» (F1)')
+
+# OS.BIN fragmentado después de arrancar: el siguiente arranque (RESET) lo ve y las opciones dan F1
+m, _ = arrancar(img3, diag=False, idioma=0)
+m.correr(PASOS, nmi_cada=9000)
+frag = t / 'frag.img'
+frag.write_bytes(bytes(m.sd.img))
+r = subprocess.run([sys.executable, '-I', str(RAIZ / 'tools/bios/fragmentar.py'), str(frag), '8192', 'EDFC/OS.BIN'],
+                   capture_output=True, text=True)
+comprobar(r.returncode == 0, f'fragmentar EDFC/OS.BIN en la imagen de la SD ({r.stdout.strip() or r.stderr.strip()[-80:]})')
+if r.returncode == 0:
+    m.sd.img[:] = frag.read_bytes()
+    m.cpu.reset()
+    m.correr(PASOS, nmi_cada=9000)
+    sel_start(m)
+    comprobar(m.ram[etiquetas['ovl_ok']] == 0 and fila_texto(m.pantalla(), FILA_INFO) == err_ovl('en', 'F1'),
+              f'OS.BIN fragmentado: «{fila_texto(m.pantalla(), FILA_INFO)}» (F1)')
+
+# una ranura de OS.BIN sin cabecera (los códigos F1-F3 están en overlay.s; F3, el error de la tarjeta, no se puede provocar aquí)
+m, _ = arrancar(img3, diag=False, idioma=0)
+m.correr(PASOS, nmi_cada=9000)
+off = bytes(m.sd.img).find(OVL[4096:4096 + 16])
+comprobar(off > 0 and off % 512 == 0, 'el overlay de las opciones empieza en un sector de la tarjeta')
+if off > 0:
+    m.sd.img[off:off + 512] = bytes(512)                   # sin cabecera N8OV: F2 (no es lo mismo que un fallo de la tarjeta)
+    sel_start(m)
+    comprobar(fila_texto(m.pantalla(), FILA_INFO) == err_ovl('en', 'F2'), f'ranura sin cabecera N8OV: «{fila_texto(m.pantalla(), FILA_INFO)}» (F2)')
+    m.sd.img[off:off + 512] = OVL[4096:4096 + 512]
+
+# el fallo C: un idioma que no se puede cargar (suma mala) tras pisar la zona de trabajo; la lista sigue ordenada en las dos páginas
+imgc = imagen('muchos_lang_malo.img', 32, True, muchos)
+lang_malo = bytearray(lang_bin)
+lang_malo[512 + SEC_B * 512 + 100] ^= 0x55                 # el bloque español: la suma no cuadra
+f = t / 'tmp.bin'
+f.write_bytes(bytes(lang_malo))
+subprocess.run(['mcopy', '-o', '-i', f'{imgc}@@{8192 * 512}', str(f), '::EDFC/LANG.BIN'], check=True)
+m, _ = arrancar(imgc, diag=False, idioma=0)
+m.correr(PASOS + 1_500_000, nmi_cada=9000)
+sel_start(m)
+toca(m, 0x01)                                              # ▶: Español; el bloque está mal
+m.correr(1_500_000, nmi_cada=9000)
+comprobar(estado(m, 'idioma_cargado') == 0 and fila_texto(m.pantalla(), VALOR_OPC['idioma']) == idi_txt(0),
+          'idioma con la suma mala: el valor no cambia (English)')
+pulsa(m, 0x40, 4_000_000)
+pan = m.pantalla()
+comprobar(cabecera(pan) == 'Root 1/4' and lista(pan)[:3] == ['EDFC/', 'PRUEBAS/', 'J000'] and 'Options' not in pan,
+          f'tras el fallo de idioma, B vuelve a la lista (la zona de trabajo se rehace): {lista(pan)[:3]}')
+pulsa(m, 0x01, 600_000)
+pan = m.pantalla()
+comprobar(cabecera(pan) == 'Root 2/4' and lista(pan) == [f'J{i:03d}' for i in range(18, 38)],
+          'tras el fallo de idioma el orden de las páginas sigue bien (fallo C: la zona de trabajo no queda con basura)')
+
 print('--- volcados de m.pantalla() (filas 26 y 27) ---')
 for titulo, pan in volcados:
     print(f'[{titulo}]')
