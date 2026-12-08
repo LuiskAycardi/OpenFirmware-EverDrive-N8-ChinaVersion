@@ -1291,8 +1291,10 @@ partida_pendiente:
         lda     pt_marca+9              ; EEPROM: primero se recoge de la FPGA (si no se hizo ya)
         and     #B_RECOGIDA
         bne     @abre
-        jsr     eep_volcar              ; (el banco 8 está en la ventana: partida_hay_marca)
+        jsr     eep_volcar              ; (overlay.s: lee el overlay de la EEPROM y lo llama)
         bcc     :+
+        cmp     #L_SD                   ; no se pudo leer el overlay (pt_err = OVL_E_*): la marca se queda para otro intento
+        beq     @mal
         jsr     borrar_marca            ; la FPGA se recargó: la partida de esa sesión se perdió
         lda     #M_EEPPERD
         clc

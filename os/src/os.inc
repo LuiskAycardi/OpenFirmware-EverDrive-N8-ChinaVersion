@@ -90,3 +90,22 @@ M_EEPPERD   = 26                ; al arrancar: la consola se apagó sin RESET y 
 ; idiomas (idioma.s)
 L_SINLANG   = 27                ; no está EDFC/LANG.BIN (o no es de esta versión del OS, o no cuadra su suma)
 
+
+; overlays bajo demanda (overlay.s): código que corre en el banco 8 de la PRG-RAM ($7000-$7FFF) y se lee del OS.BIN de la
+; tarjeta (cola de 16 KiB: cuatro ranuras de 4 KiB, offset de archivo id x 4096) justo antes de usarlo.
+OVL_RUN   = $7000
+OVL_TAB   = OVL_RUN + $10       ; tabla de saltos (jmp, 3 bytes cada entrada)
+OVL_FDS   = 0                   ; fds_ovl.s: tabla = fds_cargar, fds_pendiente, fds_bios
+OVL_OPC   = 1                   ; opciones.s: tabla = opc_pantalla
+OVL_EEP   = 2                   ; eeprom.s: tabla = eep_cargar, eep_volcar, eep_aviso
+OVL_LIBRE = 3                   ; sin uso (Game Genie, más adelante)
+; códigos de ovl_cargar (el mensaje L_SD los enseña como «SD read error: xx», en fat_error)
+OVL_E_NOHAY = $F1               ; no está EDFC/OS.BIN, no mide 48 KiB o no está contiguo en la tarjeta
+OVL_E_OTRA  = $F2               ; la ranura no tiene cabecera N8OV, su id o el id de compilación del OS
+OVL_E_SD    = $F3               ; error de lectura de la tarjeta
+
+; Cabecera de cada ranura: "N8OV", id, id de compilación (4 bytes; sellar_os.py los rellena) y relleno hasta $7010.
+.macro ovl_cabecera id
+        .byte   "N8OV", id, 0, 0, 0, 0
+        .res    7
+.endmacro

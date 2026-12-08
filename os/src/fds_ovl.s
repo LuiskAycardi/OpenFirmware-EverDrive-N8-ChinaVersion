@@ -1,27 +1,28 @@
 ; fds_ovl.s — montar un disco FDS en la SRAM PRG antes de lanzarlo y guardarlo en la SD al volver (etapa F4,
 ; docs/fds-diseno.md). GPL-3.0-or-later, código propio.
 ;
-; No cabe en la ROM del OS: va en el OS.BIN en el sitio de la zona de trabajo ($D400) y, al encender, antes de usar
-; esa zona, el OS lo copia al banco 8 de la PRG-RAM ($7000, con pila: sobrevive a los resets). Se llama con el banco
-; 8 en la ventana $6000 (lanzar.s: fds_carga y fds_pend) y nunca cambia el reg 129.
+; No cabe en la ROM del OS: es el overlay 0 (la ranura de 4 KiB de la cola del OS.BIN, n8os.cfg). overlay.s lo lee de la
+; tarjeta al banco 8 de la PRG-RAM ($7000) justo antes de cada llamada (fds_carga, fds_pend y fds_bios de overlay.s son los
+; trampolines) y se llama con el banco 8 en la ventana $6000; nunca cambia el reg 129 (ni las rutinas residentes que llama).
+; Entradas desde $7010 (detrás de la cabecera N8OV):
 ;
-;   $7006 fds_bios       (antes de cargar el RBF) busca EDFC/DISKSYS.ROM, la copia a la SRAM PRG (0x7E000) y la
+;   $7016 fds_bios       (antes de cargar el RBF) busca EDFC/DISKSYS.ROM, la copia a la SRAM PRG (0x7E000) y la
 ;                        reconoce por su CRC32 (con una tabla de 256 entradas que se hace en el banco 8): acarreo = 0
 ;                        y A = índice si se sabe parchear; si no, acarreo = 1 y A = L_SINBIOS, L_BIOSEMU, L_BIOSRARA
 ;                        o L_SD. Lee la BIOS una sola vez (antes, una para la suma y otra para copiarla).
-;   $7000 fds_cargar     con el 254.RBF ya en el FPGA (modo OS): bloque del parche en 0x7D000 y número de caras en
+;   $7010 fds_cargar     con el 254.RBF ya en el FPGA (modo OS): bloque del parche en 0x7D000 y número de caras en
 ;                        0x7DFFF, los enganches del parche en la BIOS de 0x7E000, cara k en k x 64 KiB con las
 ;                        lecturas de $4030/$4032/$4033 cambiadas (como tools/fds/fds.py: cambiar_cara) y la marca
 ;                        N8FD. Las caras se leen por tramos de clústeres seguidos (una lectura múltiple por tramo) y
 ;                        van del SPI a la ventana sin pasar por un búfer. Acarreo = 1 si falla: A = L_SD (fat_error)
-;   $7003 fds_pendiente  si hay marca N8FD: deshace el cambio (fds.py: deshacer_cara) y escribe en el .fds los
+;   $7013 fds_pendiente  si hay marca N8FD: deshace el cambio (fds.py: deshacer_cara) y escribe en el .fds los
 ;                        sectores que el juego cambió. A = 0 (nada), M_DISCO (guardado), M_PERDIDA (el archivo o el
 ;                        disco de la SRAM ya no son los de la marca: se borra sin escribir) con acarreo = 0; con
 ;                        acarreo = 1, A = M_NOGUARDADA (pt_err): la marca se queda para otro intento
 ;
 ; Banco 8 ($6000): $6000 N8SV y $6040 último juego (principal.s), $6120 N8OP (opciones.s), $6180 marca N8FD, $6200
 ; N8BK (banco.s), $6300 lista de cambios (3 bytes: cara y posición del byte bajo), $6600 búfer de un sector, $6800
-; variables, $7000 código (detrás, la pantalla de opciones: opciones.s).
+; variables de los overlays (compartidas), $6E00 búfer de la EEPROM (eeprom.s), $7000 el overlay en uso (overlay.s).
 ; La SRAM PRG no tiene pila: al encender (TIPO_FRIO) la marca se borra sin escribir nada.
 
         .setcpu "6502"
@@ -90,9 +91,10 @@ M_NCAMB = 20
 M_SUMA = 21
 
         .segment "FDSOVL"
-        jmp     fds_cargar              ; $7000
-        jmp     fds_pendiente           ; $7003
-        jmp     fds_bios                ; $7006
+        ovl_cabecera OVL_FDS
+        jmp     fds_cargar              ; $7010
+        jmp     fds_pendiente           ; $7013
+        jmp     fds_bios                ; $7016
 
 ; ------------------------------------------------------------------------------------------------ cargar
 fds_cargar:

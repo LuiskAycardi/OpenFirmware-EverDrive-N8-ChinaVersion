@@ -29,9 +29,10 @@
 ; lista de registros «texto, dirección de la PPU» (opc_regs); las líneas que no se traducen (versión, autor, direcciones)
 ; van en registros con el texto dentro (textos_fijos de principal.s).
 ;
-; No cabe en la ROM del OS: el código va en el segmento FDSOVL, con el del FDS, en el banco 8 ($7000-$7FFF); las listas
-; y tablas van en la ROM (RODATA, siempre visible en $8000-$D3FF). Se llama con el banco 8 en la ventana $6000
-; (principal.s: opciones) y no cambia el reg 129 mientras corre (releer_lista lo cambia y lo deja otra vez en el 8).
+; No cabe en la ROM del OS: es el overlay 1 (segmento OPCOVL: código, listas y tablas, en la ranura de 4 KiB de la cola
+; del OS.BIN; overlay.s lo lee de la tarjeta al banco 8, $7000-$7FFF, y principal.s: opciones salta a su entrada,
+; $7010). Corre con el banco 8 en la ventana $6000 y no cambia el reg 129 mientras corre (releer_lista, que lo cambia,
+; lo deja otra vez en el 8). Las rutinas residentes que llama (idioma_cargar, releer_lista...) no pueden cargar otro overlay.
 ; Ocupa las filas 3-27 de la pantalla: al salir, las rehace principal (pintar_fijos) y la lista vuelve a subir entera
 ; (subir_filas).
 ; Con la pantalla encendida solo escribe en la PPU justo tras esperar la NMI (VBlank), y solo lo que cambia (las
@@ -43,7 +44,6 @@
         .include "version.inc"
         .include "textos_ids.inc"
 
-        .export opc_pantalla
         .import compon_ayuda, vol_reg, opc_bits, ppu_dir, textos_fijos, espacio, sin_scroll, repetir, subir_filas, reencender
         .import firma_opc, pintar_fijos, temas, cadena, txt_ptr, idioma_cargar, releer_lista
         .importzp ptr, nmis, botones, antes, nuevos, fila_sub, filas_pend, sel_ant
@@ -97,7 +97,9 @@ opc_nuevo:  .res 1              ; idioma al que se cambia
 opc_idi_cambio: .res 1          ; 1 = se ha cambiado de idioma: al salir hay que volver a recorrer la carpeta
 opc_fallo:  .res 1              ; 1 = no se pudo cargar el idioma: la próxima vez que se pinta, el aviso
 
-        .segment "FDSOVL"
+        .segment "OPCOVL"
+        ovl_cabecera OVL_OPC
+        jmp     opc_pantalla            ; $7010
 
 opc_pantalla:
         lda     #0
@@ -442,8 +444,7 @@ opc_etq:
         jsr     ppu_dir
         jmp     cadm
 
-; Las rutinas siguientes (idioma y aviso) van en la ROM del OS, no en el banco 8 (el overlay está lleno); corren con él puesto.
-        .segment "CODE"
+        .segment "OPCOVL"
 
 ; ◀ ▶ sobre el idioma: el siguiente o el anterior (da la vuelta). Lo carga de LANG.BIN; si no se puede, el valor no
 ; cambia y se pide el aviso (opc_fallo) para el repintado.
@@ -467,6 +468,8 @@ opc_idioma:
         bpl     @pon
         ldx     #2
 @pon:   stx     opc_nuevo
+        lda     #1                      ; con éxito o sin él, idioma_cargar pudo pisar la zona de trabajo (el índice del
+        sta     opc_idi_cambio          ; orden): al salir hay que volver a recorrer la carpeta
         txa
         jsr     idioma_cargar
         bcs     @falla
@@ -480,8 +483,6 @@ opc_idioma:
         and     #%001111
         ora     opc_tmp
         sta     opc_bits
-        lda     #1
-        sta     opc_idi_cambio
         rts
 @falla: lda     #1
         sta     opc_fallo
@@ -505,7 +506,7 @@ opc_aviso:
         jsr     rellena
         rts
 
-        .segment "FDSOVL"
+        .segment "OPCOVL"
 
 ; ◀ (bit 1 de nuevos) o ▶ (bit 0) sobre la opción elegida (no el idioma: opc_idioma): el diagnóstico (bit 0, ▶ = Sí), los
 ; colores (bits 2-3) y el último juego (bit 1 al encender, bit 6 tras RESET: a 1 = No).
@@ -644,7 +645,7 @@ si_no:  pha
         jsr     cola
         rts
 
-        .segment "CODE"
+        .segment "OPCOVL"
 
 ; El tema: «◀ Clásico ▶» y sus tres colores en la paleta de la PPU (la vista previa).
 opc_color:
@@ -675,7 +676,7 @@ opc_color:
         bne     @p
         rts
 
-        .segment "FDSOVL"
+        .segment "OPCOVL"
 
 ; La fila de la página de volumen del chip X (8-13: FDS, VRC6, VRC7, 5B, N163, MMC5; las filas 7, 9, ... 17, desde la columna 2):
 ; «FDS   ◀ -2 ▶  ===------» (el nombre, el paso con su signo y una barra de 9, cada uno en su columna fija), entera en rojo si
@@ -783,7 +784,7 @@ opc_guardar:
         rts
 
 ; ------------------------------------------------------------------------------------------------ listas y tablas (en la ROM)
-        .segment "RODATA"
+        .segment "OPCOVL"
 
 ; Etiquetas de las opciones: texto y dirección de la PPU (columna 1)
 etq_id:     .byte   T_O_IDI, T_O_DIA, T_O_COL, T_O_ULE, T_O_ULR, T_O_VOL, T_O_CTL, T_O_ACD

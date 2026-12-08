@@ -1,7 +1,7 @@
-# Makefile del OS propio (etapa 1). Salida: build/OS.BIN (32 KiB) y build/LANG.BIN (español y portugués, para EDFC/).
+# Makefile del OS propio (etapa 1). Salida: build/OS.BIN (48 KiB: 16 de overlays y 32 de imagen) y build/LANG.BIN (español y portugués, para EDFC/).
 # Necesita cc65 (ca65, ld65) y Python 3.
 B := build
-OBJS := $(B)/arranque.o $(B)/principal.o $(B)/sd.o $(B)/fat.o $(B)/lanzar.o $(B)/partida.o $(B)/orden.o $(B)/banco.o $(B)/fds.o $(B)/fds_ovl.o $(B)/opciones.o $(B)/eeprom.o $(B)/idioma.o
+OBJS := $(B)/arranque.o $(B)/principal.o $(B)/sd.o $(B)/fat.o $(B)/lanzar.o $(B)/partida.o $(B)/orden.o $(B)/banco.o $(B)/fds.o $(B)/fds_ovl.o $(B)/opciones.o $(B)/eeprom.o $(B)/idioma.o $(B)/overlay.o
 
 all: $(B)/OS.BIN $(B)/fds_parche.bin $(B)/LANG.BIN
 
@@ -34,7 +34,8 @@ $(B)/fds_ovl.o: $(B)/fds_parche.bin
 
 $(B)/OS.BIN: $(OBJS) n8os.cfg
 	ld65 -C n8os.cfg -o $@ -m $(B)/os.map -Ln $(B)/os.lbl $(OBJS)
-	python3 -I herramientas/comprobar_os.py $@
+	python3 -I herramientas/sellar_os.py $@ $(B)/os.lbl
+	python3 -I herramientas/comprobar_os.py $@ $(B)/os.map
 
 $(B):
 	mkdir -p $@

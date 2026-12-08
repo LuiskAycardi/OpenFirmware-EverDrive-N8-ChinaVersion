@@ -31,7 +31,7 @@
         .export vol_reg, textos_fijos, espacio, sin_scroll, repetir, subir_filas, releer_lista
         .export reencender, firma_opc, opc_bits, pintar_fijos, compon_ayuda, temas
         .exportzp antes, nuevos, fila_sub, filas_pend, sel_ant
-        .import opc_pantalla, txt_src, txt_ptr, idioma_arranque
+        .import txt_src, txt_ptr, idioma_arranque, ovl_localizar, ovl_cargar
         .exportzp ptr, dst, src, botones, nmis, mando_on, w16
         .import banco
         .import tipo_arranque, arranques, resets, vueltas
@@ -39,7 +39,7 @@
         .import fat_montar, dir_abrir_raiz, dir_abrir_c, dir_siguiente, dir_guardar, dir_restaurar, ent_clus
         .import fat_error, fat_tipo, fat_spc, lfn_buf, lfn_val
         .import lanzar, l_error, nombre_rbf, ultimo_juego, ult_pagina, ult_fila
-        .import partida_pendiente, pt_err, banco_marca, fds_pend, fds_copiar
+        .import partida_pendiente, pt_err, banco_marca, fds_pend
         .import orden_ini, orden_clave, orden_fin, orden_k, orden_letra, ord_ok, orden_pos_ptr, orden_pos_traer
         .import orden_puesto
         .importzp ord_src, ord_k, ord_n
@@ -157,10 +157,7 @@ RUTA_TAM = 1 + 4 * PROF + PROF + PROF + NOM * PROF      ; ruta_n ... ruta_nom, s
 principal:
         lda     #$FF
         sta     dir_min
-        lda     tipo_arranque           ; al encender: el código del FDS al banco 8, antes de usar la zona de trabajo
-        bne     :+
-        jsr     fds_copiar
-:       jsr     opc_cargar              ; el volumen guardado (también para el modo banco)
+        jsr     opc_cargar              ; el volumen guardado (también para el modo banco)
         lda     #REG_CHR
         sta     REG_SEL
         lda     #0
@@ -188,7 +185,8 @@ principal:
 :       jsr     fat_montar
         bcc     :+
         jmp     @error_fat
-:       lda     #0                      ; el idioma guardado a la ranura (si no está ya); si falla, su aviso va el último
+:       jsr     ovl_localizar           ; EDFC/OS.BIN: de ahí se leen los overlays (overlay.s)
+        lda     #0                      ; el idioma guardado a la ranura (si no está ya); si falla, su aviso va el último
         sta     idi_fallo
         jsr     idioma_arranque
         bcc     :+
@@ -757,7 +755,8 @@ releer_lista:
         jsr     borrar_msj
         lda     #$FF                    ; la información del juego, otra vez cuando el cursor se quede quieto
         sta     info_pag
-        rts
+        jmp     banco_marca             ; escanear y leer_pagina dejan la ventana en los bancos 0-11: el overlay de las
+                                        ; opciones, que nos llama, corre en el banco 8 y lo necesita al volver
 
 ; dir_ent = entrada de la fila del cursor. Acarreo = 1 si falla.
 buscar_sel:
@@ -873,7 +872,11 @@ lanzar_sel:
         jsr     lanzar                  ; solo vuelve si falla
         lda     l_error
         pha
+        lda     fat_error               ; (el código de «SD read error: xx»: escanear lo borra)
+        pha
         jsr     escanear                ; la partida pudo pisar las claves del orden (PRG-RAM): se rehacen
+        pla
+        sta     fat_error
         pla
         bne     mensaje
 @error_sd:
@@ -2012,13 +2015,17 @@ cargar_ultimo:
 @no:    rts
 
 ; ------------------------------------------------------------------------------------------------ opciones
-; Select+Start: la pantalla de opciones (opciones.s) corre en el banco 8, junto al código del FDS.
+; Select+Start: la pantalla de opciones (opciones.s, el overlay 1) corre en el banco 8: ovl_cargar lo lee de la tarjeta y deja
+; el banco 8 en la ventana. Si no se puede (OS.BIN no encontrado o de otra compilación...), el mensaje L_SD con su código.
 OPC = $6120                     ; banco 8: "N8OP", +4 paso del FDS (0-8), +5 suma, +6 opciones, +7 suma + $A5, +8..+13 pasos de FDS, VRC6, VRC7, 5B, N163 y MMC5, +14 $5A + su suma
 opciones:
         lda     #0
         sta     esc_act
-        jsr     banco_marca
-        jmp     opc_pantalla
+        lda     #OVL_OPC
+        jsr     ovl_cargar
+        bcc     :+
+        jmp     mensaje                 ; A = L_SD (fat_error = OVL_E_*)
+:       jmp     OVL_TAB
 
 ; Al arrancar: los pasos guardados en el banco 8 si la firma y la suma valen; si no, el calibrado (4). Los seis pasos
 ; (+8..+13, con +14 = $5A + su suma) valen si cuadra su suma; si no, pero +4 y +5 sí (un N8OP de la v1.0.0, con un solo

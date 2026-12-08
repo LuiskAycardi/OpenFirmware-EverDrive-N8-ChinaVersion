@@ -20,12 +20,11 @@
         .setcpu "6502"
         .include "os.inc"
 
-        .export l_sin_partida, r_ini, l_ent, fds_pend, fds_copiar
+        .export l_sin_partida, r_ini, l_ent
         .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cfg, abrir_edfc
         .exportzp l_mapper
         .import dir_abrir_raiz, dir_abrir, dir_buscar
         .import fds_reconocer, banco_marca, dir_lba, dir_idx
-        .import __FDSOVL_LOAD__, __FDSOVL_RUN__, __FDSOVL_SIZE__
         .import arch_abrir, arch_leer, arch_contiguo
         .import arch_lba, arch_tam, arch_ini, fat_error, sector
         .import tramo_ini, tramo_sig, tr_lba, tr_n, tr_fin, fat_desp
@@ -33,7 +32,7 @@
         .import sd_multi_ini, sd_parar, sd_base
         .import en_juego, vol_reg
         .import partida_nombre, partida_preparar, partida_marcar, partida_pendiente, pt_sect_nueva, pt_eep_tam
-        .import eep_cargar, eep_aviso
+        .import eep_cargar, eep_aviso, fds_carga, fds_pend, fds_bios
         .importzp sd_lba, nombre
         .import __RAMCOD_LOAD__, __RAMCOD_RUN__, __RAMCOD_SIZE__
 
@@ -429,40 +428,6 @@ lanzar:
 @salto: lda     #1
         sta     en_juego
         jmp     ram_lanzar
-
-; El código del FDS (fds_ovl.s) corre en el banco 8 de la PRG-RAM, en $7000: estas tres lo ponen en la ventana.
-fds_carga:
-        jsr     banco_marca
-        jmp     __FDSOVL_RUN__
-fds_pend:
-        jsr     banco_marca
-        jmp     __FDSOVL_RUN__ + 3
-fds_bios:                               ; la BIOS del usuario a la SRAM PRG y su CRC32
-        jsr     banco_marca
-        jmp     __FDSOVL_RUN__ + 6
-
-; Al encender (antes de usar la zona de trabajo, donde viene en el OS.BIN): copia el código del FDS al banco 8.
-fds_copiar:
-        jsr     banco_marca
-        lda     #<__FDSOVL_LOAD__
-        sta     dsta
-        lda     #>__FDSOVL_LOAD__
-        sta     dsta+1
-        lda     #<__FDSOVL_RUN__
-        sta     dst
-        lda     #>__FDSOVL_RUN__
-        sta     dst+1
-        ldx     #>(__FDSOVL_SIZE__ + 255)
-        ldy     #0
-@c:     lda     (dsta),y
-        sta     (dst),y
-        iny
-        bne     @c
-        inc     dsta+1
-        inc     dst+1
-        dex
-        bne     @c
-        rts
 
 ; Tamaño de una partida nueva, en sectores (pt_sect_nueva), según la cabecera que hay en `sector`: la PRG-NVRAM de
 ; NES 2.0 (64 << n bytes, entre 8 y 64 KiB); si no la declara, 32 KiB con el MMC5 (5) y 8 KiB con los demás.

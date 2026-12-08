@@ -12,10 +12,12 @@
 ; 128 (159) o 384 (157 con la 24C01 del cartucho: 256 de la base y después 128 del cartucho), como los .sav de los
 ; emuladores (Mesen2 los llama .eeprom256 y .eeprom128; el de 384, en dos archivos).
 ;
-; Va en el segmento FDSOVL (banco 8, $7000-$7FFF, con el código del FDS): se llama con el banco 8 en la ventana.
+; Es el overlay 2 (segmento EEPOVL: overlay.s lo lee de la tarjeta al banco 8, $7000, justo antes de cada llamada; ahí
+; eep_cargar, eep_volcar y eep_aviso de overlay.s son los trampolines): se llama con el banco 8 en la ventana. Entradas
+; desde $7010: eep_cargar, eep_volcar, eep_aviso.
 ;   eep_cargar  (con el RBF del juego ya en el FPGA, antes de saltar) $6E00 -> ventana, y la relee. Acarreo = 1
 ;               (A = L_EEPROM) si no coincide o no está la firma $A5: no se lanza.
-;   eep_volcar  (al guardar, con la marca de partida pendiente de EEPROM) ventana -> $6E00. Acarreo = 1 si no está
+;   eep_volcar  (al guardar, con la marca de partida pendiente de EEPROM) ventana -> $6E00. Acarreo = 1 (A = 0) si no está
 ;               la firma: la FPGA se recargó (apagado) y la partida de esta sesión se perdió.
 ;   eep_aviso   (al lanzar) «Pulsa RESET antes de apagar» (la ayuda del mensaje 26, en el idioma activo) en la fila de mensajes, 1,5 s con la pantalla encendida.
 
@@ -23,7 +25,6 @@
         .include "os.inc"
         .include "textos_ids.inc"
 
-        .export eep_cargar, eep_volcar, eep_aviso
         .import ppu_dir, cadena, espacio, sin_scroll, txt_ptr
         .importzp ptr
 
@@ -34,7 +35,11 @@ FIRMA   = $A5
 BUF_E   = $6E00
 FILA_MSJ = $2000 + 26 * 32 + 1    ; la fila de información del menú (principal.s)
 
-        .segment "FDSOVL"
+        .segment "EEPOVL"
+        ovl_cabecera OVL_EEP
+        jmp     eep_cargar              ; $7010
+        jmp     eep_volcar              ; $7013
+        jmp     eep_aviso               ; $7016
 
 eep_cargar:
         ldx     #0
@@ -79,7 +84,8 @@ eep_volcar:
         bpl     @c
         clc
         rts
-@no:    sec
+@no:    lda     #0                      ; (A = 0: no es un fallo de ovl_cargar, que da A = L_SD)
+        sec
         rts
 
 ; La pantalla está apagada (lanzar_sel) y sin NMI: se espera el VBlank leyendo PPUSTATUS.

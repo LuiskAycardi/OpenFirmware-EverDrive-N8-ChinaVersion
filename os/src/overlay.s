@@ -1,0 +1,191 @@
+; overlay.s — overlays bajo demanda: el código que no cabe en la ROM del OS se lee del OS.BIN de la tarjeta al banco 8 de
+; la PRG-RAM ($7000-$7FFF) justo antes de usarlo. GPL-3.0-or-later, código propio.
+;
+; OS.BIN mide 48 KiB = [16 KiB de overlays][32 KiB de imagen] (n8os.cfg). La BIOS lo alinea para que acabe en 0x1FFFF: la
+; imagen cae en $8000-$FFFF y la cola de overlays en los bancos 10-11 de la PRG-RAM, que solo la usa el orden alfabético
+; (orden.s) y se rehace en cada carpeta: no se usa como memoria de código. Cada overlay es una ranura de 4 KiB de la cola,
+; enlazada para correr en $7000, y se lee de la tarjeta en cada llamada (sin caché: unos 50 ms, y una copia dañada de la
+; PRG-RAM no se usa nunca). Ranura n = sectores n x 8 .. n x 8 + 7 del archivo.
+;
+;   $7000  "N8OV", id de la ranura, id de compilación (4 bytes), relleno       (ovl_cabecera, os.inc)
+;   $7010  tabla de saltos (jmp) con las entradas del overlay
+;
+; El id de compilación es el CRC32 de todo el OS.BIN con esos campos a cero (herramientas/sellar_os.py lo escribe, tras
+; ld65, aquí —id_compilacion— y en la cabecera de cada ranura): un OS.BIN de la tarjeta de otra compilación (el de la
+; tarjeta es el que se lee, aunque el que corre ya fuera otro) se rechaza en vez de ejecutar código que no cuadra.
+;
+; ovl_localizar (una vez por arranque, tras fat_montar) busca EDFC/OS.BIN, exige 49152 bytes y contiguo y guarda su
+; primer sector. No es fatal si falla: solo se marca no válido y ovl_cargar da error.
+; ovl_cargar (A = id) pone el banco 8 y lee la ranura. Acarreo = 0 si queda cargada. Si no, acarreo = 1, A = L_SD y en
+; fat_error (y pt_err) el código OVL_E_*: $F1 OS.BIN no encontrado, de otro tamaño o fragmentado; $F2 de otra
+; compilación (o ranura sin cabecera); $F3 error de la tarjeta. El mensaje de L_SD lo enseña como «SD read error: xx».
+; No toca `sector` ni el estado de arch_*/dir_*; sí cambia sd_lba y sd_ptr (que los llamadores fijan antes de leer).
+;
+; Regla del banco 8: el código de un overlay corre con el banco 8 en la ventana $6000 y no lo cambia; si llama a una
+; rutina residente que cambia el reg 129 (partida.s, orden.s), esta debe dejarlo otra vez en el 8 al volver.
+;
+; Los trampolines (fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar y eep_aviso) tienen el nombre de lo que llaman:
+; cargan el overlay y saltan a su entrada; si la carga falla, vuelven con el acarreo a 1 y A = L_SD, que es lo que ya
+; hacen esas funciones al fallar la tarjeta (menos fds_pend, que da M_NOGUARDADA; eep_aviso ignora el fallo: es solo un
+; aviso, y eep_cargar lo vuelve a dar). El de las opciones está en principal.s (`opciones`).
+
+        .setcpu "6502"
+        .include "os.inc"
+
+        .export ovl_localizar, ovl_cargar, id_compilacion, ovl_ok
+        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso
+        .import abrir_edfc, dir_buscar, arch_abrir, arch_contiguo, arch_lba, arch_tam, fat_error, pt_err
+        .import sd_leer_sector, banco_marca
+        .importzp sd_lba, sd_ptr, nombre
+
+MARCA_FDS = $6180               ; la marca del disco FDS en el banco 8 (fds_ovl.s): "N8FD"
+
+        .segment "BSS"
+ovl_ok:     .res 1              ; 1 = OS.BIN localizado y válido
+ovl_lba:    .res 4              ; su primer sector
+ovl_id:     .res 1              ; la ranura que se carga
+ovl_n:      .res 1              ; sectores que faltan
+
+        .segment "CODE"
+
+ovl_localizar:
+        lda     #0
+        sta     ovl_ok
+        jsr     abrir_edfc
+        bcs     @fin
+        lda     #<n_osbin
+        sta     nombre
+        lda     #>n_osbin
+        sta     nombre+1
+        jsr     dir_buscar
+        bcs     @fin
+        jsr     arch_abrir
+        lda     arch_tam                ; 49152 = $00C000
+        ora     arch_tam+2
+        ora     arch_tam+3
+        bne     @fin
+        lda     arch_tam+1
+        cmp     #$C0
+        bne     @fin
+        jsr     arch_contiguo           ; (deja el archivo al principio)
+        bcs     @fin
+        ldx     #3
+@c:     lda     arch_lba,x
+        sta     ovl_lba,x
+        dex
+        bpl     @c
+        inc     ovl_ok
+@fin:   rts
+
+ovl_cargar:
+        sta     ovl_id
+        lda     #OVL_E_NOHAY
+        ldx     ovl_ok
+        beq     @err
+        jsr     banco_marca
+        lda     ovl_id
+        asl
+        asl
+        asl                             ; 8 sectores por ranura
+        clc
+        adc     ovl_lba
+        sta     sd_lba
+        lda     ovl_lba+1
+        adc     #0
+        sta     sd_lba+1
+        lda     ovl_lba+2
+        adc     #0
+        sta     sd_lba+2
+        lda     ovl_lba+3
+        adc     #0
+        sta     sd_lba+3
+        lda     #<OVL_RUN
+        sta     sd_ptr
+        lda     #>OVL_RUN
+        sta     sd_ptr+1
+        lda     #8
+        sta     ovl_n
+@s:     jsr     sd_leer_sector          ; (no cambia sd_lba ni sd_ptr)
+        bcs     @sd
+        inc     sd_ptr+1
+        inc     sd_ptr+1
+        inc     sd_lba
+        bne     :+
+        inc     sd_lba+1
+        bne     :+
+        inc     sd_lba+2
+        bne     :+
+        inc     sd_lba+3
+:       dec     ovl_n
+        bne     @s
+        ldx     #3
+@f:     lda     OVL_RUN,x
+        cmp     firma_ovl,x
+        bne     @otra
+        dex
+        bpl     @f
+        lda     OVL_RUN+4
+        cmp     ovl_id
+        bne     @otra
+        ldx     #3
+@i:     lda     OVL_RUN+5,x
+        cmp     id_compilacion,x
+        bne     @otra
+        dex
+        bpl     @i
+        clc
+        rts
+@sd:    lda     #OVL_E_SD
+        bne     @err
+@otra:  lda     #OVL_E_OTRA
+@err:   sta     fat_error
+        sta     pt_err
+        lda     #L_SD
+        sec
+ovl_rts:
+        rts
+
+.macro llamar id, entrada
+        lda     #id
+        jsr     ovl_cargar
+        bcs     ovl_rts
+        jmp     OVL_TAB + 3 * entrada
+.endmacro
+
+; ---- los trampolines
+fds_carga:
+        llamar  OVL_FDS, 0
+fds_bios:                               ; la BIOS del usuario a la SRAM PRG y su CRC32
+        llamar  OVL_FDS, 2
+eep_cargar:
+        llamar  OVL_EEP, 0
+eep_volcar:
+        llamar  OVL_EEP, 1
+eep_aviso:
+        llamar  OVL_EEP, 2
+
+; El disco FDS pendiente de guardar: sin marca (casi siempre) no se lee el overlay.
+fds_pend:
+        jsr     banco_marca
+        ldx     #3
+@m:      lda    MARCA_FDS,x
+        cmp     firma_fds,x
+        bne     @nada
+        dex
+        bpl     @m
+        lda     #OVL_FDS
+        jsr     ovl_cargar
+        bcc     :+
+        lda     #M_NOGUARDADA           ; (acarreo = 1; pt_err = el código)
+        rts
+:       jmp     OVL_TAB + 3
+@nada:  lda     #0
+        clc
+        rts
+
+        .segment "RODATA"
+n_osbin:    .byte "OS      BIN"
+firma_ovl:  .byte "N8OV"
+firma_fds:  .byte "N8FD"
+id_compilacion:
+        .byte   0, 0, 0, 0              ; el CRC32 de todo el OS.BIN (herramientas/sellar_os.py)
