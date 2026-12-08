@@ -831,13 +831,15 @@ fallo**: sin overlay legible, sin carpeta o sin archivo, el juego se lanza igual
 
 - **Nombre:** `ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; con nombre largo, el mismo nombre con `.txt` (sin distinguir mayúsculas).
 - **Formato** (hasta 2 KiB; LF o CR LF; la última línea puede no llevar salto). Cada línea, sin distinguir mayúsculas y con
-  espacios o tabuladores delante, es una de:
-  - un **código Game Genie** de 6 u 8 letras de `APZLGITYEOXUKSVN`, terminado por fin de línea, espacio, tab o `#`
-    (lo que sigue es comentario: `SXIOPO  vidas infinitas`);
-  - un **código crudo** `HHHH:VV` o `HHHH?CC:VV` (hexadecimal, con comparación `CC`), con la misma terminación; la dirección
-    tiene que ser `$8000` o más;
-  - líneas vacías o que empiezan por `#` o `;`: se ignoran. Las demás que no casan cuentan como «no válidas».
-  Se leen como mucho **32 códigos**; los siguientes se ignoran.
+  espacios o tabuladores delante, lleva **uno o varios códigos** separados por espacios, tabs, `+` o `,`
+  (`SXIOPO+SZXLVK`, `GOSSIP, ZEXPYGLA`: las listas de trucos llaman «de 10 letras» a estas combinaciones; no existen como código):
+  - un **código Game Genie** de 6 u 8 letras de `APZLGITYEOXUKSVN` (se ignoran los guiones: `SXIO-PO`, `AAEA-ULPA`);
+  - un **código crudo** `HHHH:VV` o `HHHH?CC:VV` (hexadecimal, con comparación `CC`); la dirección tiene que ser `$8000` o más;
+  - se leen tokens mientras cada uno sea un código válido: **el primero que no lo es empieza el comentario**
+    (`SXIOPO  vidas infinitas`; también `#`). Una línea vacía o que empieza por `#` o `;` se ignora. Cuentan como «no válidos»
+    (y acaban la línea) un token de solo letras Game Genie de otra longitud (10 o 12 pegadas, o una palabra como «esto»)
+    y un crudo con dirección menor de `$8000`; por eso conviene no empezar un comentario con una palabra hecha solo de esas letras.
+  Se leen como mucho **32 códigos** (no líneas); los siguientes se ignoran.
 - **Reglas de aplicación** (P = tamaño de la PRG):
   - con comparación (8 letras o `?CC`): en **cada página de 8 KiB**, si el byte de `A & $1FFF` vale `CC`, pasa a `VV`;
     cuenta como aplicado si cambió en alguna. Puede tocar otros bancos que tengan los mismos bytes;
@@ -852,7 +854,7 @@ fallo**: sin overlay legible, sin carpeta o sin archivo, el juego se lanza igual
   procesa cada línea al leerla (no guarda los códigos). Variables en `$6800` (compartidas con los otros overlays).
 - Banco 8: `$6280` N8GG (nuevo); el resto del mapa, como arriba.
 
-Banco: `probar_os.py` lanza ROMs sintéticas (16, 32 y 128 KiB) con archivos de 6 y 8 letras (códigos fabricados con la tabla de
+Banco: `probar_os.py` lanza ROMs sintéticas (16, 32 y 128 KiB) con archivos de 6 y 8 letras (varios por línea con `+`, `,` y espacios, guiones, 10 letras pegadas y comentario; códigos fabricados con la tabla de
 bits de Mesen2, solo leída), crudos con y sin comparación, comentarios y basura, CR LF y sin salto final, nombre 8.3 y largo
 con otras mayúsculas, más de 32 códigos, sin archivo y sin carpeta, y el overlay ilegible; comprueba la PRG byte a byte, el
 registro y que la SD solo se lee.

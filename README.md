@@ -265,8 +265,9 @@ Everything is done with controller 1.
 ## Game Genie cheats
 
 Put a text file in `EDFC/GG/` named like the ROM but ending in `.txt` (`ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; long names work too).
-One code per line: a Game Genie code (6 or 8 letters, e.g. `SXIOPO  infinite lives`) or a raw one (`91D9:AD` or `91D9?XX:AD`
-with a compare byte). Lines starting with `#` or `;` are comments; at most 32 codes. They are applied when the game is
+One or more codes per line, separated by spaces, `+` or `,` (`SXIOPO+SZXLVK`; dashes inside a code are ignored): a Game Genie code
+(6 or 8 letters, e.g. `SXIOPO  infinite lives`) or a raw one (`91D9:AD` or `91D9?XX:AD` with a compare byte). The first word that is
+not a code starts the comment. Lines starting with `#` or `;` are comments; at most 32 codes. They are applied when the game is
 launched (not switchable in game, not for `.fds`). 6-letter codes only work on 32 KiB PRG or less, or in `$C000-$FFFF` on bigger
 ones; 8-letter codes patch every 8 KiB page where the compare byte matches. Details in [os/LEEME.md](os/LEEME.md).
 
@@ -671,8 +672,9 @@ Todo se maneja con el mando 1.
 ## Trucos Game Genie
 
 Pon un archivo de texto en `EDFC/GG/` con el nombre de la ROM acabado en `.txt` (`ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; también
-con nombres largos). Un código por línea: Game Genie (6 u 8 letras, p. ej. `SXIOPO  vidas infinitas`) o crudo (`91D9:AD` o
-`91D9?XX:AD` con byte de comparación). Las líneas que empiezan por `#` o `;` son comentarios; 32 códigos como mucho. Se aplican al
+con nombres largos). Uno o varios códigos por línea, separados por espacios, `+` o `,` (`SXIOPO+SZXLVK`; los guiones dentro de un código se ignoran):
+Game Genie (6 u 8 letras, p. ej. `SXIOPO  vidas infinitas`) o crudo (`91D9:AD` o `91D9?XX:AD` con byte de comparación). La primera
+palabra que no es un código empieza el comentario. Las líneas que empiezan por `#` o `;` son comentarios; 32 códigos como mucho. Se aplican al
 lanzar el juego (no se activan ni desactivan jugando, no valen en `.fds`). Los de 6 letras solo valen con PRG de 32 KiB o menos,
 o en `$C000-$FFFF` si es mayor; los de 8 letras parchean cada página de 8 KiB donde casa la comparación. Detalles en
 [os/LEEME.md](os/LEEME.md).
