@@ -822,6 +822,41 @@ registra ahora los LATCH en `Maquina.latches`).
 encendida y la PRG-RAM se conserva), pero al apagar pierde lo que guarda el banco 8: volumen, posición del modo banco,
 marca del disco FDS y partidas. El OS valida firma y suma, así que arranca con los valores por defecto.
 
+## Trucos Game Genie (`src/gg.s`, overlay 3)
+
+Al lanzar un `.nes`, si existe **`EDFC/GG/<nombre de la ROM sin extensión>.txt`**, el OS parchea la copia de la PRG que
+acaba de dejar en la SRAM (por la ventana `$4800`, reg 128) justo antes de saltar al juego. No hace falta FPGA nueva ni
+escribe nada en la tarjeta. `lanzar.s` llama `gg_aplicar` en `@copiado` (solo con `.nes`, no con `.fds`) y **ignora cualquier
+fallo**: sin overlay legible, sin carpeta o sin archivo, el juego se lanza igual.
+
+- **Nombre:** `ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; con nombre largo, el mismo nombre con `.txt` (sin distinguir mayúsculas).
+- **Formato** (hasta 2 KiB; LF o CR LF; la última línea puede no llevar salto). Cada línea, sin distinguir mayúsculas y con
+  espacios o tabuladores delante, es una de:
+  - un **código Game Genie** de 6 u 8 letras de `APZLGITYEOXUKSVN`, terminado por fin de línea, espacio, tab o `#`
+    (lo que sigue es comentario: `SXIOPO  vidas infinitas`);
+  - un **código crudo** `HHHH:VV` o `HHHH?CC:VV` (hexadecimal, con comparación `CC`), con la misma terminación; la dirección
+    tiene que ser `$8000` o más;
+  - líneas vacías o que empiezan por `#` o `;`: se ignoran. Las demás que no casan cuentan como «no válidas».
+  Se leen como mucho **32 códigos**; los siguientes se ignoran.
+- **Reglas de aplicación** (P = tamaño de la PRG):
+  - con comparación (8 letras o `?CC`): en **cada página de 8 KiB**, si el byte de `A & $1FFF` vale `CC`, pasa a `VV`;
+    cuenta como aplicado si cambió en alguna. Puede tocar otros bancos que tengan los mismos bytes;
+  - sin comparación: con P <= 32 KiB, el byte `(A - $8000) & (P - 1)`; con P > 32 KiB solo si `A >= $C000` (el último
+    banco de 16 KiB, fijo en UxROM, MMC1 modo 3, MMC3 modo 0...); con `A < $C000` se **salta** (no se puede saber qué banco hay).
+- **Límites:** los códigos no se activan ni se desactivan en el juego, no hay pantalla para ellos y no valen en `.fds`.
+- **Registro** en el banco 8, `$6280` (para el banco de pruebas y una pantalla futura): `"N8GG"`, códigos leídos, aplicados,
+  saltados (sin comparación ambigua o comparación que no casó en ninguna página), no válidos y suma (`$5A` + los cuatro).
+  `overlay.s` pone a cero la firma antes de cargar el overlay: un registro viejo nunca parece de este lanzamiento.
+- **Código:** busca `EDFC/GG` y la entrada (`igual_corto` o `igual_largo` de `partida.s`, con `pt_corto` o `pt_nom` y la
+  extensión cambiada a `txt`, que se deja otra vez en `srm`); lee el archivo sector a sector al búfer del banco 8 (`$6600`) y
+  procesa cada línea al leerla (no guarda los códigos). Variables en `$6800` (compartidas con los otros overlays).
+- Banco 8: `$6280` N8GG (nuevo); el resto del mapa, como arriba.
+
+Banco: `probar_os.py` lanza ROMs sintéticas (16, 32 y 128 KiB) con archivos de 6 y 8 letras (códigos fabricados con la tabla de
+bits de Mesen2, solo leída), crudos con y sin comparación, comentarios y basura, CR LF y sin salto final, nombre 8.3 y largo
+con otras mayúsculas, más de 32 códigos, sin archivo y sin carpeta, y el overlay ilegible; comprueba la PRG byte a byte, el
+registro y que la SD solo se lee.
+
 ## Overlays bajo demanda (`src/overlay.s`)
 La ROM del OS (`$8000-$D4FF`) está casi llena, así que lo que no cabe va en **overlays**: código que corre en el banco 8 de
 la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la tarjeta justo antes de usarlo.
@@ -831,8 +866,7 @@ la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la 
   PRG-RAM, que solo se usan para el orden alfabético (se rehacen en cada carpeta: inofensivo). Esa copia no se ejecuta:
   los overlays se leen siempre del `EDFC/OS.BIN` de la tarjeta. (64 KiB no valdría: pisaría el banco 8.)
 - **Cuatro ranuras de 4 KiB**, todas enlazadas para `$7000`; la ranura *n* está en el offset de archivo *n* x 4096: 0 = FDS
-  (`fds_ovl.s`), 1 = opciones (`opciones.s`, con sus listas y tablas), 2 = EEPROM (`eeprom.s`), 3 = libre (Game Genie, más
-  adelante). Cada una empieza con la cabecera `"N8OV"`, su id, el id de compilación (4 bytes) y relleno hasta `$7010`, y
+  (`fds_ovl.s`), 1 = opciones (`opciones.s`, con sus listas y tablas), 2 = EEPROM (`eeprom.s`), 3 = Game Genie (`gg.s`). Cada una empieza con la cabecera `"N8OV"`, su id, el id de compilación (4 bytes) y relleno hasta `$7010`, y
   desde `$7010` la tabla de saltos de sus entradas. Las variables de los overlays están en `$6800-$6DFF` (compartidas;
   ninguna sobrevive a un reset ni hace falta); `$6E00-$6FFF` es el búfer de la EEPROM.
 - **Id de compilación:** `herramientas/sellar_os.py` calcula, tras `ld65`, el CRC32 de todo el OS.BIN con los campos del id a
@@ -856,5 +890,5 @@ la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la 
   falla al guardar (`eep_volcar`) la marca se queda para otro intento.
 - **Regla del banco 8:** una rutina residente que llame un overlay y cambie el reg 129 (`releer_lista`: `escanear` y
   `leer_pagina` usan los bancos 0-11) debe dejar el banco 8 al volver.
-- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 303,
-  overlay 0 (FDS) 1343, overlay 1 (opciones) 2370, overlay 2 (EEPROM) 3922, overlay 3 4096 (libre) y GRANDE 5.
+- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 277,
+  overlay 0 (FDS) 1343, overlay 1 (opciones) 2370, overlay 2 (EEPROM) 3922, overlay 3 (Game Genie) 2853 y GRANDE 5.

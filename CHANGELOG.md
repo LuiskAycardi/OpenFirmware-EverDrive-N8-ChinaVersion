@@ -6,6 +6,10 @@
 **ES** — Novedades de cada versión publicada, de la más reciente a la más antigua. Las descargas están en
 [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases).
 
+🧩 **EN — Unreleased:** **Game Genie cheats** for `.nes` games: a text file `EDFC/GG/<ROM name>.txt` (6/8-letter codes or raw `HHHH:VV` / `HHHH?CC:VV`, up to 32) is applied to the PRG when the game is launched. Own OS only; no new FPGA files.
+
+🧩 **ES — Sin publicar:** **Trucos Game Genie** para juegos `.nes`: un archivo `EDFC/GG/<nombre de la ROM>.txt` (códigos de 6/8 letras o crudos `HHHH:VV` / `HHHH?CC:VV`, hasta 32) se aplica a la PRG al lanzar el juego. Solo OS propio; sin RBF nuevos.
+
 🛠️ **EN — News (3 Dec 2026): v1.1.1, minor revision.** **Mapper 208** (Gouder 37017, Street Fighter IV) in `105.RBF`,
 contributed by Cappuccin0PT ([#6](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/6)): 32 KiB PRG and
 mirroring at $4800/$6800, protection at $5000/$5800, MMC3 CHR/IRQ with the counter only running while the PPU renders.
