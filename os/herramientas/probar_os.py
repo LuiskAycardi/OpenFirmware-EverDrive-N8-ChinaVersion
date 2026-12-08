@@ -5,7 +5,7 @@ de clústeres, reset a mitad de lectura, tarjeta muda) y lanzamiento de juegos (
 salto, vuelta al menú y errores), carpetas (entrar, volver, páginas, vuelta de un juego dentro de una carpeta) y
 nombres largos (acentos, cortados, ocultos, borrados) y partidas con pila (crear, cargar, guardar al volver y al
 encender, nombres largos, carpeta ampliada, FAT16, SDSC, tarjeta que no deja escribir), menú ordenado (carpetas primero, acentos, ñ), información del juego, repetición,
-saltos por letra, último juego al encender y la pantalla de opciones (volumen del sonido de expansión). Comprueba que solo escribe
+saltos por letra, último juego al encender y la pantalla de opciones (volumen del sonido de expansión) y los trucos Game Genie (EDFC/GG). Comprueba que solo escribe
 en la tarjeta las partidas (y lo que la FAT necesita para crearlas, validado con fsck.fat) y nunca en la flash."""
 import argparse, json, os, pathlib, re, shutil, subprocess, sys
 
@@ -2705,6 +2705,164 @@ pulsa(m, 0x01, 600_000)
 pan = m.pantalla()
 comprobar(cabecera(pan) == 'Root 2/4' and lista(pan) == [f'J{i:03d}' for i in range(18, 38)],
           'tras el fallo de idioma el orden de las páginas sigue bien (fallo C: la zona de trabajo no queda con basura)')
+
+# ------------------------------------------------------------------ trucos Game Genie (gg.s): EDFC/GG/<nombre>.txt
+# Al lanzar un .nes el OS (overlay 3) parchea la copia de la PRG en la SRAM antes de saltar al juego. El registro «N8GG» del banco 8
+# ($6280: firma, leídos, aplicados, saltados, no válidos, suma) dice qué ha pasado. La referencia de la decodificación es la tabla de
+# bits de Mesen2 (CheatManager.cpp, solo leída): aquí se usa para fabricar los códigos de prueba.
+GGL = 'APZLGITYEOXUKSVN'
+GG_DIR = [14, 13, 12, 19, 22, 21, 20, 7, 10, 9, 8, 15, 18, 17, 16]
+GG_VAL6 = [3, 6, 5, 4, 23, 2, 1, 0]
+GG_VAL8 = [3, 6, 5, 4, 31, 2, 1, 0]
+GG_CMP = [27, 30, 29, 28, 23, 26, 25, 24]
+
+def gg_codigo(addr, val, cmp=None):
+    raw = 0
+    for i, b in enumerate(GG_DIR):
+        raw |= (((addr - 0x8000) >> (14 - i)) & 1) << b
+    for i, b in enumerate(GG_VAL6 if cmp is None else GG_VAL8):
+        raw |= ((val >> (7 - i)) & 1) << b
+    if cmp is not None:
+        for i, b in enumerate(GG_CMP):
+            raw |= ((cmp >> (7 - i)) & 1) << b
+    return ''.join(GGL[(raw >> (4 * i)) & 15] for i in range(6 if cmp is None else 8))
+
+comprobar(gg_codigo(0x91D9, 0xAD) == 'SXIOPO', 'referencia: SXIOPO = $91D9:$AD (Super Mario Bros., vidas)')
+
+def rom_gg(prg16, chr8, mapper, semilla, cambios=()):
+    """rom() con bytes puestos a mano en la PRG: cambios = ((desplazamiento, valor), ...)."""
+    f, prg, chr_ = rom(prg16, chr8, mapper, semilla=semilla)
+    prg = bytearray(prg)
+    for o, v in cambios:
+        prg[o] = v
+    return f[:16] + bytes(prg) + chr_, bytes(prg), chr_
+
+def con(prg, *cambios):
+    p = bytearray(prg)
+    for o, v in cambios:
+        p[o] = v
+    return bytes(p)
+
+# GRANDE: 128 KiB (16 páginas de 8 KiB). En $8123 de cada página hay 0x10 + página, salvo las páginas 3 y 9 ($77); en $8200 hay
+# 0x20 + página, salvo la 5 ($5A). Así una comparación solo casa donde debe.
+cambios_g = [(p * 8192 + 0x123, 0x77 if p in (3, 9) else 0x10 + p) for p in range(16)]
+cambios_g += [(p * 8192 + 0x200, 0x5A if p == 5 else 0x20 + p) for p in range(16)]
+ROM_G = rom_gg(8, 8, 4, 23, cambios_g)
+ROM_SMB = rom_gg(1, 1, 0, 21)
+ROM_ZEL = rom_gg(2, 1, 0, 24)
+ROM_LFN = rom_gg(2, 1, 0, 22, [(0x5000, 0xC3), (0x600F, 0x01)])
+ROM_MUCHOS = rom_gg(1, 1, 0, 25)
+ROM_SIN = rom_gg(2, 1, 0, 26)
+ROM_NOGG = rom_gg(2, 1, 0, 27)
+
+grande = '\n'.join([
+    '# trucos de prueba',
+    gg_codigo(0x8123, 0xEE, 0x77) + '  ocho letras: solo donde casa la comparación',
+    ' \t' + gg_codigo(0xC456, 0x99).lower() + '\tseis letras en el último banco',
+    gg_codigo(0x9000, 0x11) + '#seis letras fuera del último banco: saltado',
+    '',
+    ';otro comentario',
+    'c789:44 crudo',
+    '8200?5a:33',
+    '8300?FE:01  no casa en ninguna página',
+    '7FFF:12  dirección fuera de la PRG',
+    'esto no es un código',
+    '']) + '\n'
+GG_SMB = 'SXIOPO  vidas infinitas\n'
+
+def imagen_gg(nombre, roms, gg, carpeta=True):
+    """SD con las ROMs (nombre -> datos) en la raíz y, en EDFC/GG, los archivos `gg` (nombre -> bytes)."""
+    img = t / nombre
+    subprocess.run(['sh', str(RAIZ / 'tools/bios/hacer_sd.sh'), str(img), '32', 'si', str(t / 'edfc')], check=True,
+                   stdout=subprocess.DEVNULL)
+    dest = f'{img}@@{8192 * 512}'
+    f = t / 'tmp.bin'
+    todo = [('EDFC/MAPS/100.RBF', rbf100)] + [(n, d) for n, d in roms.items()]
+    if carpeta:
+        subprocess.run(['mmd', '-i', dest, '::EDFC/GG'], check=True)
+        todo += [('EDFC/GG/' + n, d) for n, d in gg.items()]
+    for n, d in todo:
+        f.write_bytes(d if isinstance(d, bytes) else d.encode())
+        subprocess.run(['mcopy', '-i', dest, str(f), f'::{n}'], check=True)
+    return img
+
+def lanzar_gg(img, nombre, tocar=None):
+    m = menu3(img, nombre)
+    if tocar:
+        tocar(m)
+    ok = lanzar(m)
+    m.correr(300_000, nmi_cada=9000)
+    return m, ok
+
+def reg_gg(m):
+    """El registro N8GG del banco 8: (firma, leídos, aplicados, saltados, no válidos, suma ok)."""
+    r = bytes(m.prgram[0x10280:0x10289])
+    return r[:4], tuple(r[4:8]), r[8] == (0x5A + sum(r[4:8])) & 0xFF
+
+def prg_ok(m, esperada, texto):
+    comprobar(bytes(m.prgrom[:len(esperada)]) == esperada, texto)
+
+imgg = imagen_gg('gg.img', {'SMB.NES': ROM_SMB[0], 'ZELDA.NES': ROM_ZEL[0], 'Super Mario Bros 2.nes': ROM_LFN[0],
+                            'GRANDE.NES': ROM_G[0], 'MUCHOS.NES': ROM_MUCHOS[0], 'SINGG.NES': ROM_SIN[0]},
+                 {'SMB.TXT': GG_SMB,
+                  'ZELDA.TXT': 'sxiopo\n',
+                  'SUPER MARIO BROS 2.TXT': 'sxiopo\r\n# nota\r\n\r\nC123:55\r\nD000?' + '%02X' % ROM_LFN[1][0x5000] + ':66\r\nE00F:77',
+                  'GRANDE.TXT': grande,
+                  'MUCHOS.TXT': ''.join('%04X:%02X\n' % (0x8100 + i, i + 1) for i in range(40)),
+                  'OTRO.TXT': 'sxiopo\n'})
+
+# 1. NROM-128 con nombre 8.3: un código de 6 letras; el espejo de 16 KiB
+m, ok = lanzar_gg(imgg, 'SMB.NES')
+prg = con(ROM_SMB[1], (0x11D9, 0xAD))
+comprobar(ok and m.mapper == 0, 'GG SMB.NES: se lanza igual')
+prg_ok(m, prg, 'GG SMB.NES: SXIOPO pone $AD en 0x11D9 (PRG de 16 KiB) y no toca nada más')
+comprobar(reg_gg(m) == (b'N8GG', (1, 1, 0, 0), True), f'GG SMB.NES: registro N8GG 1/1/0/0 ({reg_gg(m)})')
+comprobar(solo_lectura(m) and not m.sd.escrituras, 'GG SMB.NES: nada se escribe en la tarjeta')
+comprobar(bytes(m.chr[:len(ROM_SMB[2])]) == ROM_SMB[2] and (m.fpga.get(132), m.fpga.get(134)) == (0, 0),
+          'GG SMB.NES: la CHR y los registros 132/134 quedan como siempre')
+
+# 2. nombre 8.3 en minúsculas dentro del archivo, PRG de 32 KiB
+m, ok = lanzar_gg(imgg, 'ZELDA.NES')
+comprobar(ok and reg_gg(m) == (b'N8GG', (1, 1, 0, 0), True), f'GG ZELDA.NES: registro 1/1/0/0 ({reg_gg(m)})')
+prg_ok(m, con(ROM_ZEL[1], (0x11D9, 0xAD)), 'GG ZELDA.NES (32 KiB): 0x11D9 = $AD')
+
+# 3. nombre largo (otras mayúsculas), CR LF, crudos, comparación, último renglón sin salto
+m, ok = lanzar_gg(imgg, 'Super Mario Bros 2.nes')
+prg = con(ROM_LFN[1], (0x11D9, 0xAD), (0x4123, 0x55), (0x5000, 0x66), (0x600F, 0x77))
+comprobar(ok and reg_gg(m) == (b'N8GG', (4, 4, 0, 0), True), f'GG nombre largo: registro 4/4/0/0 ({reg_gg(m)})')
+prg_ok(m, prg, 'GG nombre largo: SXIOPO, C123:55 (CR LF), D000?CC:66 y E00F:77 sin salto final, 32 KiB')
+
+# 4. PRG de 128 KiB: comparaciones por página y último banco
+m, ok = lanzar_gg(imgg, 'GRANDE.NES')
+cam = [(0x1C456, 0x99), (0x1C789, 0x44)]
+cam += [(p * 8192 + 0x123, 0xEE) for p in (3, 9)] + [(5 * 8192 + 0x200, 0x33)]
+prg = con(ROM_G[1], *cam)
+comprobar(ok and m.mapper == 4 and reg_gg(m) == (b'N8GG', (6, 4, 2, 2), True), f'GG GRANDE.NES: registro 6/4/2/2 ({reg_gg(m)})')
+prg_ok(m, prg, 'GG GRANDE.NES: 8 letras solo en las páginas 3 y 9; 6 letras $C456 y $C789 en el último banco; $9000 y la comparación sin casar, saltados; $7FFF no válido')
+
+# 5. más de 32 códigos: solo los 32 primeros
+m, ok = lanzar_gg(imgg, 'MUCHOS.NES')
+prg = con(ROM_MUCHOS[1], *[(0x100 + i, i + 1) for i in range(32)])
+comprobar(ok and reg_gg(m) == (b'N8GG', (32, 32, 0, 0), True), f'GG 40 códigos: registro 32/32/0/0 ({reg_gg(m)})')
+prg_ok(m, prg, 'GG 40 códigos: se aplican los 32 primeros y los demás se ignoran')
+
+# 6. sin archivo para ese juego (la carpeta existe) y sin la carpeta EDFC/GG: el lanzamiento es el de siempre
+m, ok = lanzar_gg(imgg, 'SINGG.NES')
+prg_ok(m, ROM_SIN[1], 'GG sin archivo para el juego: PRG intacta')
+comprobar(ok and reg_gg(m) == (b'N8GG', (0, 0, 0, 0), True), f'GG sin archivo: registro 0/0/0/0 ({reg_gg(m)})')
+img_sin = imagen_gg('gg_sin.img', {'SMB.NES': ROM_SMB[0]}, {}, carpeta=False)
+m, ok = lanzar_gg(img_sin, 'SMB.NES')
+prg_ok(m, ROM_SMB[1], 'GG sin la carpeta EDFC/GG: PRG intacta')
+comprobar(ok and reg_gg(m) == (b'N8GG', (0, 0, 0, 0), True) and solo_lectura(m), f'GG sin carpeta: registro 0/0/0/0 y la SD solo se lee ({reg_gg(m)})')
+
+# 7. el overlay ilegible (OS.BIN de otra compilación): el juego se lanza igual, sin parches, y el registro viejo no se queda
+def estropear(m):
+    m.prgram[0x10280:0x10289] = b'N8GG' + bytes([1, 1, 0, 0, 0x5A + 2])        # un registro de un lanzamiento anterior
+    tocar_ovl(m, 3)
+m, ok = lanzar_gg(imgg, 'SMB.NES', estropear)
+prg_ok(m, ROM_SMB[1], 'GG con el overlay de otra compilación: el juego se lanza igual, sin parches')
+comprobar(ok and m.mapper == 0 and bytes(m.prgram[0x10280:0x10284]) != b'N8GG' and not m.sd.escrituras,
+          'GG con el overlay ilegible: el registro de la vez anterior se invalida y no se escribe nada')
 
 print('--- volcados de m.pantalla() (filas 26 y 27) ---')
 for titulo, pan in volcados:
