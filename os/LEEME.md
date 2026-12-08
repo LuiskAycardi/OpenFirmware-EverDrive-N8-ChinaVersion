@@ -856,5 +856,5 @@ la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la 
   falla al guardar (`eep_volcar`) la marca se queda para otro intento.
 - **Regla del banco 8:** una rutina residente que llame un overlay y cambie el reg 129 (`releer_lista`: `escanear` y
   `leer_pagina` usan los bancos 0-11) debe dejar el banco 8 al volver.
-- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 311,
+- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 303,
   overlay 0 (FDS) 1343, overlay 1 (opciones) 2370, overlay 2 (EEPROM) 3922, overlay 3 4096 (libre) y GRANDE 5.
