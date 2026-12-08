@@ -2754,21 +2754,31 @@ ROM_LFN = rom_gg(2, 1, 0, 22, [(0x5000, 0xC3), (0x600F, 0x01)])
 ROM_MUCHOS = rom_gg(1, 1, 0, 25)
 ROM_SIN = rom_gg(2, 1, 0, 26)
 ROM_NOGG = rom_gg(2, 1, 0, 27)
+# MULTI: 32 KiB; en $9400 y $9700 de cada página de 8 KiB hay 0x40 + p y 0x70 + p (una comparación casa en una sola página)
+ROM_MULTI = rom_gg(2, 1, 0, 28, [(p * 8192 + o, b + p) for p in range(4) for o, b in ((0x1400, 0x40), (0x1700, 0x70))])
 
 grande = '\n'.join([
     '# trucos de prueba',
     gg_codigo(0x8123, 0xEE, 0x77) + '  ocho letras: solo donde casa la comparación',
-    ' \t' + gg_codigo(0xC456, 0x99).lower() + '\tseis letras en el último banco',
+    ' \t' + gg_codigo(0xC456, 0x99).lower() + '\tbanco final',
     gg_codigo(0x9000, 0x11) + '#seis letras fuera del último banco: saltado',
     '',
     ';otro comentario',
     'c789:44 crudo',
     '8200?5a:33',
-    '8300?FE:01  no casa en ninguna página',
+    '8300?FE:01  nunca casa',
     '7FFF:12  dirección fuera de la PRG',
     'esto no es un código',
     '']) + '\n'
 GG_SMB = 'SXIOPO  vidas infinitas\n'
+c8 = gg_codigo(0x9400, 0x4F, 0x41)
+GG_MULTI = '\n'.join([
+    'SXIOPO+' + gg_codigo(0x9200, 0x21) + ' combo',                    # dos códigos con «+»
+    'sxio-po\t' + c8[:4] + '-' + c8[4:],                               # guiones; código de 8 letras
+    gg_codigo(0x9600, 0x61) + ', 9700?72:71 extra',                    # coma y un crudo con comparación
+    gg_codigo(0x9800, 0x81) + 'AAAA  diez letras pegadas',             # solo letras, de otra longitud: no válido
+    gg_codigo(0x9A00, 0x92) + ' vidas ' + gg_codigo(0x9B00, 0x93)]) + '\n'   # tras el comentario ya no se lee
+
 
 def imagen_gg(nombre, roms, gg, carpeta=True):
     """SD con las ROMs (nombre -> datos) en la raíz y, en EDFC/GG, los archivos `gg` (nombre -> bytes)."""
@@ -2803,11 +2813,11 @@ def prg_ok(m, esperada, texto):
     comprobar(bytes(m.prgrom[:len(esperada)]) == esperada, texto)
 
 imgg = imagen_gg('gg.img', {'SMB.NES': ROM_SMB[0], 'ZELDA.NES': ROM_ZEL[0], 'Super Mario Bros 2.nes': ROM_LFN[0],
-                            'GRANDE.NES': ROM_G[0], 'MUCHOS.NES': ROM_MUCHOS[0], 'SINGG.NES': ROM_SIN[0]},
+                            'GRANDE.NES': ROM_G[0], 'MULTI.NES': ROM_MULTI[0], 'MUCHOS.NES': ROM_MUCHOS[0], 'SINGG.NES': ROM_SIN[0]},
                  {'SMB.TXT': GG_SMB,
                   'ZELDA.TXT': 'sxiopo\n',
                   'SUPER MARIO BROS 2.TXT': 'sxiopo\r\n# nota\r\n\r\nC123:55\r\nD000?' + '%02X' % ROM_LFN[1][0x5000] + ':66\r\nE00F:77',
-                  'GRANDE.TXT': grande,
+                  'GRANDE.TXT': grande, 'MULTI.TXT': GG_MULTI,
                   'MUCHOS.TXT': ''.join('%04X:%02X\n' % (0x8100 + i, i + 1) for i in range(40)),
                   'OTRO.TXT': 'sxiopo\n'})
 
@@ -2839,6 +2849,12 @@ cam += [(p * 8192 + 0x123, 0xEE) for p in (3, 9)] + [(5 * 8192 + 0x200, 0x33)]
 prg = con(ROM_G[1], *cam)
 comprobar(ok and m.mapper == 4 and reg_gg(m) == (b'N8GG', (6, 4, 2, 2), True), f'GG GRANDE.NES: registro 6/4/2/2 ({reg_gg(m)})')
 prg_ok(m, prg, 'GG GRANDE.NES: 8 letras solo en las páginas 3 y 9; 6 letras $C456 y $C789 en el último banco; $9000 y la comparación sin casar, saltados; $7FFF no válido')
+
+# 4b. varios códigos por línea, guiones, comas y comentario
+m, ok = lanzar_gg(imgg, 'MULTI.NES')
+prg = con(ROM_MULTI[1], (0x11D9, 0xAD), (0x1200, 0x21), (8192 + 0x1400, 0x4F), (0x1600, 0x61), (2 * 8192 + 0x1700, 0x71), (0x1A00, 0x92))
+comprobar(ok and reg_gg(m) == (b'N8GG', (7, 7, 0, 1), True), f'GG varios por línea: registro 7/7/0/1 ({reg_gg(m)})')
+prg_ok(m, prg, 'GG varios por línea: «+», «,», espacios y «-»; la comparación solo en su página; nada tras el comentario ni el de 10 letras')
 
 # 5. más de 32 códigos: solo los 32 primeros
 m, ok = lanzar_gg(imgg, 'MUCHOS.NES')
