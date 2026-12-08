@@ -7,8 +7,9 @@
 ;
 ; El archivo (como mucho 2 KiB, líneas con LF o CR LF; el último puede no llevar salto). Cada línea, sin distinguir
 ; mayúsculas y con espacios o tabuladores delante:
-;   - Código Game Genie de 6 u 8 letras de APZLGITYEOXUKSVN, terminado por fin de línea, espacio, tab o «#»; lo que sigue
-;     es comentario.
+;   - Código Game Genie de 6 u 8 letras de APZLGITYEOXUKSVN, terminado por fin de línea, espacio, tab, «+», «,» o «#»;
+;     se ignoran los «-» dentro del código (SXIO-PO). Varios códigos por línea: SXIOPO+SZXLVK, SXIOPO SZXLVK vidas.
+;     El primer token que no es un código empieza el comentario.
 ;   - Crudo: HHHH:VV o HHHH?CC:VV (hex; con la comparación CC), con la misma terminación. HHHH tiene que ser >= $8000.
 ;   - Vacías y las que empiezan por «#» o «;» se ignoran sin más. Las demás que no casan cuentan como no válidas.
 ; Como mucho 32 códigos; los siguientes se ignoran.
@@ -58,6 +59,7 @@ g_o:        .res 3              ; desplazamiento en la PRG
 g_p:        .res 1              ; página de 8 KiB
 g_cambio:   .res 1
 g_pags:     .res 1              ; páginas de 8 KiB de la PRG
+g_pl:       .res 1              ; posición en la línea (por donde va el siguiente código)
 
         .segment "GGOVL"
         ovl_cabecera OVL_GG
@@ -292,12 +294,16 @@ mayus:  cmp     #'a'
         and     #$DF
 @ya:    rts
 
-; Z = 1 si el carácter A cierra un código (fin de línea, espacio, tab o «#»).
+; Z = 1 si el carácter A cierra un código (fin de línea, espacio, tab, «+», «,» o «#»).
 es_fin: cmp     #0
         beq     @si
         cmp     #' '
         beq     @si
         cmp     #9
+        beq     @si
+        cmp     #'+'
+        beq     @si
+        cmp     #','
         beq     @si
         cmp     #'#'
 @si:    rts
@@ -353,28 +359,36 @@ hex2:   lda     linea,x
 @no:    sec
         rts
 
+; Una línea: códigos seguidos, separados por espacios, tabs, «+» o «,» (en las letras se ignoran los «-»). Se leen tokens
+; mientras cada uno sea un código válido; el primero que no lo es empieza el comentario. Un token de solo letras Game Genie
+; de otra longitud, o un crudo con la dirección < $8000, cuenta como no válido (y acaba la línea).
 parsear:
-        ldx     #0
+        lda     #0
+        sta     g_pl
+@tok:   ldx     g_pl
 @b:     lda     linea,x
+        beq     @fin
         cmp     #' '
         beq     @sp
         cmp     #9
+        beq     @sp
+        cmp     #'+'
+        beq     @sp
+        cmp     #','
         bne     @t
 @sp:    inx
         bne     @b
-@t:     cmp     #0
-        beq     @ign                    ; vacía
-        cmp     #'#'
-        beq     @ign
+@t:     cmp     #'#'
+        beq     @fin
         cmp     #';'
-        bne     @cod
-@ign:   rts
-@cod:   stx     g_t2                    ; el principio del código
-        ; ---- ¿Game Genie? letras hasta un fin de código: 6 u 8
+        beq     @fin
+        stx     g_t2                    ; el principio del código
         lda     #0
         sta     g_n
 @g:     lda     linea,x
         jsr     mayus
+        cmp     #'-'
+        beq     @gui
         jsr     valor_letra
         bcs     @fing
         ldy     g_n
@@ -382,26 +396,28 @@ parsear:
         bcs     @mas                    ; más de 8 letras: no vale (se sigue contando)
         sta     gn,y
 @mas:   inc     g_n
-        lda     g_n
-        cmp     #9
-        bcs     @crudo
-        inx
+@gui:   inx
         bne     @g
 @fing:  lda     linea,x
         jsr     es_fin
         bne     @crudo
         lda     g_n
+        beq     @crudo                  ; ni una letra (solo guiones): no es un código
         cmp     #6
         beq     @g6
         cmp     #8
-        bne     @crudo
-@g6:    jmp     gg_decodificar
+        beq     @g6
+        cuenta  7                       ; solo letras, de otra longitud
+@fin:   rts
+@g6:    stx     g_pl
+        jsr     gg_decodificar
+        jmp     @tok
 @crudo: ldx     g_t2
         jsr     hex2
-        bcs     @mal
+        bcs     @fin
         sta     g_addr + 1
         jsr     hex2
-        bcs     @mal
+        bcs     @fin
         sta     g_addr
         lda     #0
         sta     g_hay
@@ -410,23 +426,25 @@ parsear:
         bne     @dp
         inx
         jsr     hex2
-        bcs     @mal
+        bcs     @fin
         sta     g_cmp
         inc     g_hay
         lda     linea,x
 @dp:    cmp     #':'
-        bne     @mal
+        bne     @fin
         inx
         jsr     hex2
-        bcs     @mal
+        bcs     @fin
         sta     g_val
         lda     linea,x
         jsr     es_fin
-        bne     @mal
+        bne     @fin
+        stx     g_pl
         lda     g_addr + 1
-        bpl     @mal
-        jmp     aplicar                 ; >= $8000
-@mal:   cuenta  7
+        bpl     @bajo
+        jsr     aplicar                 ; >= $8000
+        jmp     @tok
+@bajo:  cuenta  7
         rts
 
 ; Letras (gn[0..g_n-1]) -> dirección, valor y comparación.
@@ -512,7 +530,11 @@ mezcla: sta     g_t2
 ; ---------------------------------------------------------------------------------------------- aplicar
 ; g_addr ($8000-$FFFF), g_val, g_hay y g_cmp.
 aplicar:
-        cuenta  4                       ; leídos
+        lda     REG + 4
+        cmp     #MAX_COD
+        bcc     :+
+        rts                             ; ya hay 32: los demás se ignoran
+:       cuenta  4                       ; leídos
         lda     g_hay
         bne     @cmp
         ; ---- sin comparación
