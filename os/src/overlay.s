@@ -33,12 +33,13 @@
         .include "os.inc"
 
         .export ovl_localizar, ovl_cargar, id_compilacion, ovl_ok
-        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso
+        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso, gg_aplicar
         .import abrir_edfc, dir_buscar, arch_abrir, arch_contiguo, arch_lba, arch_tam, fat_error, pt_err
         .import sd_leer_sector, banco_marca
         .importzp sd_lba, sd_ptr, nombre
 
 MARCA_FDS = $6180               ; la marca del disco FDS en el banco 8 (fds_ovl.s): "N8FD"
+GG_REG    = $6280               ; el registro "N8GG" de gg.s en el banco 8
 
         .segment "BSS"
 ovl_ok:     .res 1              ; 1 = OS.BIN localizado y válido
@@ -163,6 +164,14 @@ eep_volcar:
         llamar  OVL_EEP, 1
 eep_aviso:
         llamar  OVL_EEP, 2
+
+; Los trucos Game Genie (gg.s) al lanzar un .nes. Invalida el registro N8GG de la vez anterior (si el overlay no se puede
+; cargar, el registro no puede parecer de este lanzamiento). Un fallo se ignora: el juego se lanza igual.
+gg_aplicar:
+        jsr     banco_marca
+        lda     #0
+        sta     GG_REG
+        llamar  OVL_GG, 0
 
 ; El disco FDS pendiente de guardar: sin marca (casi siempre) no se lee el overlay.
 fds_pend:

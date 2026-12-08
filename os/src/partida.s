@@ -28,7 +28,7 @@
         .include "os.inc"
 
         .export partida_nombre, partida_preparar, partida_marcar, partida_pendiente, pt_err, pt_sect_nueva
-        .export partida_hay_marca, banco_marca, pt_nom, pt_len, igual_largo, pt_eep_tam
+        .export partida_hay_marca, banco_marca, pt_nom, pt_len, igual_largo, igual_corto, pt_lfn, pt_corto, pt_eep_tam
         .import eep_volcar
         .import dir_abrir_raiz, dir_abrir, dir_abrir_c, dir_buscar, dir_siguiente, ent_clus
         .import arch_abrir, arch_avanzar, arch_lba

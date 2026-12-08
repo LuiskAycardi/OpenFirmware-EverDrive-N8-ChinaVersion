@@ -13,6 +13,7 @@
 ;   5. copiar la PRG por la ventana $4800 (reg 128) y la CHR por la PPU (reg 130);
 ;   6. regs 132 (PRG), 133 (CHR), 134 (byte 6 de la cabecera), 136 (reset corto), 137 (volumen), marca de partida pendiente (con
 ;      pila), marca en_juego y, desde la RAM, reg 131 = mapper y salto al vector de reset del juego.
+;      (con .nes, antes de esos registros: trucos Game Genie de EDFC/GG/<nombre>.txt sobre la PRG copiada, gg.s)
 ; Volumen del sonido de expansión (reg 137): el paso del chip del mapper (vol_reg: FDS, VRC6, VRC7, 5B, N163, MMC5); un mapper
 ; sin chip lleva 4, el calibrado.
 ; Solo vuelve si algo falla: acarreo = 1 y l_error.
@@ -32,7 +33,7 @@
         .import sd_multi_ini, sd_parar, sd_base
         .import en_juego, vol_reg
         .import partida_nombre, partida_preparar, partida_marcar, partida_pendiente, pt_sect_nueva, pt_eep_tam
-        .import eep_cargar, eep_aviso, fds_carga, fds_pend, fds_bios
+        .import eep_cargar, eep_aviso, fds_carga, fds_pend, fds_bios, gg_aplicar
         .importzp sd_lba, nombre
         .import __RAMCOD_LOAD__, __RAMCOD_RUN__, __RAMCOD_SIZE__
 
@@ -381,7 +382,10 @@ lanzar:
 
         ; ---- 6. registros y salto
 @copiado:
-        ldx     #REG_PRG_TAM
+        lda     l_fds                   ; trucos Game Genie (EDFC/GG/<nombre>.txt) sobre la PRG ya copiada; un fallo no impide lanzar
+        bne     :+
+        jsr     gg_aplicar
+:       ldx     #REG_PRG_TAM
         lda     l_prg16
         sec
         sbc     #1

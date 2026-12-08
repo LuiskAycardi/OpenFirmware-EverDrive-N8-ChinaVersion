@@ -98,7 +98,7 @@ OVL_TAB   = OVL_RUN + $10       ; tabla de saltos (jmp, 3 bytes cada entrada)
 OVL_FDS   = 0                   ; fds_ovl.s: tabla = fds_cargar, fds_pendiente, fds_bios
 OVL_OPC   = 1                   ; opciones.s: tabla = opc_pantalla
 OVL_EEP   = 2                   ; eeprom.s: tabla = eep_cargar, eep_volcar, eep_aviso
-OVL_LIBRE = 3                   ; sin uso (Game Genie, más adelante)
+OVL_GG    = 3                   ; gg.s: tabla = gg_aplicar (trucos Game Genie al lanzar un .nes)
 ; códigos de ovl_cargar (el mensaje L_SD los enseña como «SD read error: xx», en fat_error)
 OVL_E_NOHAY = $F1               ; no está EDFC/OS.BIN, no mide 48 KiB o no está contiguo en la tarjeta
 OVL_E_OTRA  = $F2               ; la ranura no tiene cabecera N8OV, su id o el id de compilación del OS

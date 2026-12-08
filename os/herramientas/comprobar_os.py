@@ -65,7 +65,7 @@ if mapa:
         ('overlay 0 FDS (4 KiB)', tam('FDSOVL'), RANURA),
         ('overlay 1 opciones (4 KiB)', tam('OPCOVL'), RANURA),
         ('overlay 2 EEPROM (4 KiB)', tam('EEPOVL'), RANURA),
-        ('overlay 3 (4 KiB)', 0, RANURA),
+        ('overlay 3 Game Genie (4 KiB)', tam('GGOVL'), RANURA),
         ('GRANDE $E500-$FB3F', tam('GRANDE'), 0x1640),
         ('TRABAJO $D500-$E4FF', tam('TRABAJO'), 0x1000),
         ('ESTADO $FB40-$FBFF', tam('ESTADO'), 0xC0),
