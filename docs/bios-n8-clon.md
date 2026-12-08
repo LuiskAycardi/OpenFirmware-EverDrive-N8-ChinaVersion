@@ -75,6 +75,10 @@ Todos están comprobados en el modelo con la BIOS real (`estudio.py pruebas`):
   **termine en `0x1FFFF`**: 56 KiB van a `0x12000`, 16 KiB a `0x1C000` y 64 KiB a `0x10000`. Lo que no llena un
   banco entero se pierde: un archivo de 20 000 bytes carga solo 16 KiB. Más de 64 KiB invadiría la PRG-RAM de las
   partidas (`0x00000-0x0FFFF`).
+- **El OS propio mide 48 KiB** (16 KiB de overlays + la imagen de 32 KiB): la imagen cae en `0x18000-0x1FFFF` y los overlays
+  en los bancos 10-11 (`0x14000-0x17FFF`), que el OS no usa como código: los vuelve a leer del `OS.BIN` de la tarjeta al
+  banco 8 cuando los necesita (os/LEEME.md, «Overlays bajo demanda»). Por eso el archivo tiene que estar también contiguo
+  para el OS, no solo para la BIOS.
 - **La BIOS sirve `$8000-$FFFF` desde `0x18000-0x1FFFF` y salta a `$8000`.** El OS tiene que acabar en `$FFFF`
   y tener su entrada en `$8000`.
 - **`$FC00-$FFFF` es de la BIOS:** la copia encima del archivo. El OS no debe poner nada ahí; si quiere vectores

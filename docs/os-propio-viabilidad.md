@@ -70,6 +70,9 @@ Los dos son código de **cc65** (pila de C en `$28/$29`, `sta ($28),y` por todas
 
 ### 1.2 Mapa resultante
 
+> Nota: el OS propio ya no mide `0xE000` ni 32 KiB: el `OS.BIN` mide 48 KiB, con 16 KiB de overlays delante de la
+> imagen de 32 KiB (la imagen sigue en `0x18000`; ver os/LEEME.md, «Overlays bajo demanda»). La tabla describe el v13.
+
 Según [hardware-fpga.md](hardware-fpga.md) y `n8_os_iface.v`, con `bios_off` = 1, el 255.RBF sirve en
 `$8000-$FFFF` los 32 KiB de PRG-RAM `0x18000-0x1FFFF`. El `OS.BIN` mide `0xE000` y sus vectores caen en
 `$FFFA`, así que se carga con base `$2000`:

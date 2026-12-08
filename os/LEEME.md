@@ -21,8 +21,9 @@ CPU, en su propia imagen (`$8000-$FFFF`), en la PRG-RAM de las partidas y en la 
 make -C os
 ```
 
-Sale `os/build/OS.BIN`: 32 KiB, primer byte `SEI` y la página `$FC00` vacía. `comprobar_os.py` comprueba
-estos requisitos en cada compilación. También sale `os/build/LANG.BIN`, que va en `EDFC/` de la SD junto a `OS.BIN`
+Sale `os/build/OS.BIN`: 48 KiB (16 KiB de overlays y la imagen de 32 KiB, ver «Overlays bajo demanda»), primer byte
+`SEI` y la página `$FC00` vacía. `sellar_os.py` escribe el id de compilación y `comprobar_os.py` comprueba estos
+requisitos y la estructura de overlays en cada compilación, y enseña los bytes libres de cada zona. También sale `os/build/LANG.BIN`, que va en `EDFC/` de la SD junto a `OS.BIN`
 (español y portugués; ver «Idiomas»).
 
 Prueba con la BIOS real en el modelo de `tools/bios` (la BIOS no está en el repo, ver
@@ -45,8 +46,9 @@ Comprueba (19 casos) que:
 2. En la SD, copia `EDFC/OS.BIN` (el v13, md5 `f5ac5490…`) como `EDFC/OS_V13.BIN`. Guarda también una copia en
    el PC.
 3. Borra `EDFC/OS.BIN` y copia `os/build/OS.BIN` en su lugar. Deja el `255.RBF` de fábrica.
-4. **El archivo tiene que quedar contiguo** (docs/bios-n8-clon.md §3). Con 32 KiB, basta con que el clúster de la
-   SD mida 32 KiB o más. Para ver el tamaño del clúster:
+4. **El archivo tiene que quedar contiguo** (docs/bios-n8-clon.md §3): la BIOS lo exige y el OS también (lee de él los
+   overlays: si no lo está, las opciones, los discos FDS y las partidas de EEPROM dan «SD read error: F1»). Con los
+   clústeres de 32 KiB o más y la SD recién formateada lo es. Para ver el tamaño del clúster:
    ```bash
    stat -f -c %S /run/media/tester/SD_N8
    ```
@@ -341,7 +343,7 @@ mayúsculas de ASCII. Varias ROMs con el mismo nombre en carpetas distintas comp
    («Sin guardar la anterior: nn»), porque el juego nuevo podría pisar la PRG-RAM.
 
 La marca está fuera de los 64 KiB de las partidas (todos los mappers ponen su RAM ahí, casi todos en el banco 0),
-fuera de lo que carga la BIOS (nuestro OS.BIN ocupa `0x18000-0x1FFFF`; el v13, `0x12000-0x1FFFF`) y ningún mapper
+fuera de lo que carga la BIOS (la imagen de nuestro OS.BIN ocupa `0x18000-0x1FFFF` y su cola de overlays `0x14000-0x17FFF`; el v13, `0x12000-0x1FFFF`) y ningún mapper
 la ve.
 
 **Escritura segura:**
@@ -396,7 +398,7 @@ y en Battle Rush, el único con pila, otra 24C01 en el cartucho). El 16 sin pila
   Si se apaga dentro del juego, al encender sale «EEPROM perdida al apagar» (la partida de esa sesión se pierde; el
   `.srm` se queda como estaba). Si se recogió pero no se pudo escribir (tarjeta protegida), la copia del banco 8 tiene
   pila y se guarda en el encendido siguiente.
-- El código va en el overlay del banco 8 (`FDSOVL`, con el FDS y las opciones): la ROM del OS está casi llena.
+- El código va en su propio overlay (`EEPOVL`, overlay 2: ver «Overlays bajo demanda»): la ROM del OS está casi llena.
 - **Pruebas** (`herramientas/probar_os.py`; el modelo de `tools/bios/maquina.py` tiene la ventana en el 100.RBF):
   crear, pasar a la EEPROM, recoger y guardar al volver, volver a cargar los cuatro tamaños (159, 16, 157 y 157 con
   pila), el 16 sin pila, un `.srm` antiguo de 8 KiB, apagado sin RESET, recogida con la tarjeta protegida y guardado al
@@ -624,11 +626,11 @@ no guardada: nn») y se reintenta en el siguiente arranque o lanzamiento.
 **Apagar sin RESET pierde lo que el juego escribió en el disco:** la SRAM PRG no tiene pila. Al encender, la marca
 se borra sin tocar la SD.
 
-**Dónde vive el código:** no cabe en la ROM del OS (le quedaban ~400 bytes). Va en el OS.BIN en el sitio de la zona
-de trabajo (`$D500`) y, al encender, antes de usar esa zona, se copia al banco 8 de la PRG-RAM, en `$7000-$7FFF`
-(con pila: sobrevive a los resets); corre desde ahí con el banco 8 en la ventana `$6000`. Banco 8: `$6000` N8SV,
-`$6040` último juego, `$6120` N8OP (opciones), `$6180` N8FD, `$6200` N8BK, `$6300` lista de cambios, `$6600`
-búfer de un sector, `$6800` variables y `$7000` el código (detrás, la pantalla de opciones).
+**Dónde vive el código:** no cabe en la ROM del OS. Es el overlay 0 (`FDSOVL`, ver «Overlays bajo demanda»): se lee del
+OS.BIN de la tarjeta al banco 8 de la PRG-RAM, en `$7000-$7FFF`, justo antes de cada uso, y corre desde ahí con el banco 8
+en la ventana `$6000`. Banco 8: `$6000` N8SV, `$6040` último juego, `$6120` N8OP (opciones), `$6180` N8FD, `$6200` N8BK,
+`$6300` lista de cambios, `$6600` búfer de un sector, `$6800` variables de los overlays (compartidas), `$6E00` búfer de la
+EEPROM y `$7000` el overlay en uso.
 
 Banco: `probar_os.py` lanza un disco sintético de 2 caras con cabecera fwNES (lecturas de `$403x` en un PRG, a
 caballo entre bancos de la ventana, en un CHR, que no se toca, y en un PRG oculto) y comprueba la SRAM entera frente
@@ -705,9 +707,10 @@ de etiqueta y valor (`vol_fila`).
   se llenó: `opc_idioma`, `opc_aviso` y `opc_color` están en la ROM (segmento `CODE` de `opciones.s`; corren con el
   overlay puesto), y la ROM creció hasta `$D4BF` (ver abajo). En la ROM también quedan `opc_cargar`, el salto,
   `pintar_fijos` (las filas 3, 5 y 27 según el diagnóstico) y la escritura del reg 137.
-- **Presupuesto de memoria (con el volumen por chip y el nombre que se desplaza):** ROM del OS (`$8000-$D4FF`): véase el mapa de `make`; FDSOVL (banco 8): 42
-  libres; GRANDE (`$E500-$FB3F`): 5 libres. La ROM ganó 192 bytes a costa de GRANDE (que sobraba): TRABAJO,
-  el código del FDS en el archivo (`OVLF`) y GRANDE se movieron 192 bytes más arriba (`n8os.cfg`, `idioma.s: TRAB`).
+- **Presupuesto de memoria (con el volumen por chip y el nombre que se desplaza):** ROM del OS (`$8000-$D4FF`): véase el mapa de `make`; GRANDE (`$E500-$FB3F`): 5
+  libres. La ROM ganó 192 bytes a costa de GRANDE (que sobraba): TRABAJO, el hueco que ocupaba el código del FDS en el
+  archivo y GRANDE se movieron 192 bytes más arriba (`n8os.cfg`, `idioma.s: TRAB`). (Con los overlays bajo demanda, esa zona del
+  archivo va a ceros y cada overlay tiene su ranura de 4 KiB: `make` enseña los bytes libres de cada una.)
 
 ## Cursor tras un RESET y repetición de las flechas
 
@@ -758,7 +761,7 @@ opción de Select+Start y se guarda en `N8OP` (bits 4-5 de las opciones).
   «Raiz» y «(empty folder)»/…), con el cursor donde estaba.
 - **Fuente:** `ã õ â ê ô ç à Â` ocupan los códigos `$96-$9D` (`os.inc`: `C_at` ... `C_AC`). Los nombres de archivo con
   esas letras Latin-1 (`fat.s`: `latin1`) salen con ellas y se ordenan como la letra sin acento (`orden.s`).
-- **Presupuesto (con los textos de hoy):** ROM del OS (`$8000-$D4FF`): véase el mapa de `make`; FDSOVL (banco 8): 42 libres;
+- **Presupuesto (con los textos de hoy):** ROM del OS (`$8000-$D4FF`): véase el mapa de `make`; overlays: ver «Overlays bajo demanda»;
   GRANDE (`$E500-$FB3F`): 5 libres; ranura: 2464 bytes (6 sin usar en el bloque más largo; la tabla de punteros llega a
   127 textos y hay 117).
 
@@ -818,3 +821,40 @@ registra ahora los LATCH en `Maquina.latches`).
 **Nota:** el N8 de Famicom de estas pruebas tiene la **pila agotada**. No influye en los resets (la consola sigue
 encendida y la PRG-RAM se conserva), pero al apagar pierde lo que guarda el banco 8: volumen, posición del modo banco,
 marca del disco FDS y partidas. El OS valida firma y suma, así que arranca con los valores por defecto.
+
+## Overlays bajo demanda (`src/overlay.s`)
+La ROM del OS (`$8000-$D4FF`) está casi llena, así que lo que no cabe va en **overlays**: código que corre en el banco 8 de
+la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la tarjeta justo antes de usarlo.
+
+- **OS.BIN mide 48 KiB** = `[16 KiB de overlays][32 KiB de imagen]` (`n8os.cfg`). La BIOS alinea el archivo para que acabe en
+  `0x1FFFF` (docs/bios-n8-clon.md §3): la imagen sigue en `0x18000` (`$8000`) y la cola cae en los bancos 10-11 de la
+  PRG-RAM, que solo se usan para el orden alfabético (se rehacen en cada carpeta: inofensivo). Esa copia no se ejecuta:
+  los overlays se leen siempre del `EDFC/OS.BIN` de la tarjeta. (64 KiB no valdría: pisaría el banco 8.)
+- **Cuatro ranuras de 4 KiB**, todas enlazadas para `$7000`; la ranura *n* está en el offset de archivo *n* x 4096: 0 = FDS
+  (`fds_ovl.s`), 1 = opciones (`opciones.s`, con sus listas y tablas), 2 = EEPROM (`eeprom.s`), 3 = libre (Game Genie, más
+  adelante). Cada una empieza con la cabecera `"N8OV"`, su id, el id de compilación (4 bytes) y relleno hasta `$7010`, y
+  desde `$7010` la tabla de saltos de sus entradas. Las variables de los overlays están en `$6800-$6DFF` (compartidas;
+  ninguna sobrevive a un reset ni hace falta); `$6E00-$6FFF` es el búfer de la EEPROM.
+- **Id de compilación:** `herramientas/sellar_os.py` calcula, tras `ld65`, el CRC32 de todo el OS.BIN con los campos del id a
+  cero y lo escribe en la constante `id_compilacion` de la imagen y en la cabecera de cada ranura (compilación
+  reproducible). `ovl_cargar` rechaza una ranura de otra compilación (un OS.BIN de la tarjeta distinto del que arrancó).
+- **Una vez por arranque** (frío, reset y vuelta), tras montar la FAT, `ovl_localizar` busca `EDFC/OS.BIN`, exige 49152 bytes y
+  contiguo y guarda su primer sector. Si falla no pasa nada: el menú funciona, pero los overlays dan error.
+- **`ovl_cargar` (A = id):** pone el banco 8 y lee los 8 sectores de la ranura a `$7000` (unos 50 ms; sin caché, así que una
+  copia dañada de la PRG-RAM no se usa nunca), con `sd_leer_sector`, sin tocar `sector` ni el estado de `arch_*`/`dir_*`.
+  Los trampolines residentes (`fds_carga`, `fds_pend`, `fds_bios`, `eep_cargar`, `eep_volcar`, `eep_aviso` en `overlay.s`
+  y `opciones` en `principal.s`) cargan el overlay y saltan a su entrada. `fds_pend` no lee el overlay si no hay marca N8FD.
+- **Errores:** el mensaje de siempre, «SD read error: xx» (no hay sitio para textos nuevos), con códigos propios en `xx`:
+
+  | Código | Significa |
+  |---|---|
+  | `F1` | `EDFC/OS.BIN` no encontrado, no mide 48 KiB o no está contiguo en la tarjeta |
+  | `F2` | la ranura no tiene la cabecera `N8OV` / su id, o es de otra compilación: copia el `OS.BIN` de esta versión |
+  | `F3` | error de lectura de la tarjeta al leer el overlay |
+
+  Las opciones y los discos FDS enseñan el mensaje y el menú sigue; una partida de EEPROM no se lanza (`eep_cargar`), y si
+  falla al guardar (`eep_volcar`) la marca se queda para otro intento.
+- **Regla del banco 8:** una rutina residente que llame un overlay y cambie el reg 129 (`releer_lista`: `escanear` y
+  `leer_pagina` usan los bancos 0-11) debe dejar el banco 8 al volver.
+- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 311,
+  overlay 0 (FDS) 1343, overlay 1 (opciones) 2370, overlay 2 (EEPROM) 3922, overlay 3 4096 (libre) y GRANDE 5.
