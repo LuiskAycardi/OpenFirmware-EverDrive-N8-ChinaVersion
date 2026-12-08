@@ -46,7 +46,7 @@ g_rest:     .res 2              ; bytes del archivo que faltan por servir
 g_pos:      .res 2              ; posición en el búfer (512 = vacío)
 g_ini:      .res 1              ; 0 = aún no se ha leído el primer sector
 g_len:      .res 1              ; caracteres de la línea
-linea:      .res 32             ; la línea (31 caracteres como mucho, y $00)
+linea:      .res 97             ; la línea (96 caracteres como mucho, y $00)
 gn:         .res 8              ; las letras del código, 0-15
 g_n:        .res 1              ; letras / posición
 g_addr:     .res 2
@@ -259,7 +259,7 @@ getc:   lda     g_rest
 @eof:   sec
         rts
 
-; Una línea en `linea` (31 caracteres como mucho, acabada en $00; sin CR). Acarreo = 1 si no queda nada.
+; Una línea en `linea` (96 caracteres como mucho, acabada en $00; sin CR). Acarreo = 1 si no queda nada.
 leer_linea:
         lda     #0
         sta     g_len
@@ -270,7 +270,7 @@ leer_linea:
         cmp     #13
         beq     @c
         ldx     g_len
-        cpx     #31
+        cpx     #96
         bcs     @c                      ; lo que sobra se descarta
         sta     linea,x
         inc     g_len

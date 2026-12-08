@@ -839,7 +839,7 @@ fallo**: sin overlay legible, sin carpeta o sin archivo, el juego se lanza igual
     (`SXIOPO  vidas infinitas`; también `#`). Una línea vacía o que empieza por `#` o `;` se ignora. Cuentan como «no válidos»
     (y acaban la línea) un token de solo letras Game Genie de otra longitud (10 o 12 pegadas, o una palabra como «esto»)
     y un crudo con dirección menor de `$8000`; por eso conviene no empezar un comentario con una palabra hecha solo de esas letras.
-  Se leen como mucho **32 códigos** (no líneas); los siguientes se ignoran.
+  Se leen como mucho **32 códigos** (no líneas); los siguientes se ignoran. Cada línea se lee hasta 96 caracteres; lo que sigue se descarta.
 - **Reglas de aplicación** (P = tamaño de la PRG):
   - con comparación (8 letras o `?CC`): en **cada página de 8 KiB**, si el byte de `A & $1FFF` vale `CC`, pasa a `VV`;
     cuenta como aplicado si cambió en alguna. Puede tocar otros bancos que tengan los mismos bytes;
