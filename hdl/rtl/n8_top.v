@@ -130,6 +130,18 @@ module n8_top (
         .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
         .ciram_a10(BUS[1]), .irq(BUS[0]) );
 
+    // Igual que N8_MAPPER, con el submapper NES 2.0 (reg 141, bits 7-4).
+`define N8_MAPPER_SM(MOD, INST, BUS) \
+    wire [26:0] BUS; \
+    assign BUS[26] = 1'b0; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .submapper(submapper), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]) );
+
     // Igual, para módulos con sonido de expansión: salida snd (nivel 0-1023 para audio_dac.v).
 `define N8_MAPPER_S(MOD, INST, BUS, SND) \
     wire [26:0] BUS; \
@@ -305,6 +317,7 @@ module n8_top (
     `N8_MAPPER_XD(mapper_misc4, m499, bus_499, do_499, doe_499)
     `N8_MAPPER(mapper_hp898f, m319, bus_319)   // NES 2.0 319 (HP-898F)
     `N8_MAPPER(mapper_bs5, m286, bus_286)      // NES 2.0 286 (Waixing BS-5)
+    `N8_MAPPER_SM(mapper_coolboy, m268, bus_268)   // NES 2.0 268 (Coolboy; submapper: PRG-RAM)
 `endif
 `ifdef N8_RBF_105
     `N8_MAPPER_XD(mapper_jy, m590, bus_590, do_590, doe_590)
@@ -404,6 +417,7 @@ module n8_top (
             8'd99,8'd111,8'd186,8'd234:        g = bus_499;
             12'd319:                           g = bus_319;
             12'd286:                           g = bus_286;
+            12'd268:                           g = bus_268;
 `endif
 `ifdef N8_RBF_105
             8'd90,8'd209,8'd211:               g = bus_590;

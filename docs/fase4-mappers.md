@@ -656,3 +656,33 @@ se quede el nuevo hay que dejarle la misma fecha que tenía el anterior (`touch 
   F-4001…F-4010; 128 KB de PRG y 64 KB de CHR).
 - Banco de pruebas: `tb_nes20.v` (sección 286).
 
+### Mapper 268 (Coolboy / MINDKIDS, MMC3 con registros exteriores en $6000) — `mapper_coolboy.v`
+- MMC3 completo (mismos registros e IRQ por A12 con `a12_filter` que `mapper_mmc3.v`, pero con registros de banco de 8 bits)
+  más cuatro registros exteriores X0-X3 en cualquier escritura de $6000-$7FFF (X[A1-A0] = dato; se bloquean con X3 D7 = 1 y
+  D4 = 0). Reducen o sustituyen los bits altos del banco de PRG y CHR (máscara y base de X0/X1, modo X3 D4 con banco fijo
+  por X3/X2, X3 D6 con las ventanas de CHR y los últimos bancos); las fórmulas están en la cabecera del módulo. Se calcula
+  con 6 bits de PRG (512 KB) y 8 bits de CHR de 1 KB (256 KB): las ROMs de más de 512 KB de PRG no caben en el N8 (31 de las
+  86 ROMs de la colección con este mapper sí caben, las demás van de 1 a 32 MB).
+- **CHR-RAM de 256 KB** (Mesen2 la da siempre que la ROM no lleva CHR-ROM): se usa tal cual, con la máscara abierta del OS
+  (reg 133 = $FF).
+- **Submapper (reg 141):** Mesen2 solo lo mira para una cosa: con submapper 0 el $A001 D7 enciende la PRG-RAM; con otro
+  la RAM queda siempre mapeada (y D7 solo decide la escritura). El RTL recibe `submapper` (nueva macro `N8_MAPPER_SM`
+  en `n8_top.v`). Mesen2 solo tiene PRG-RAM si la cabecera la declara; el N8 siempre tiene el chip y la FPGA no recibe el
+  tamaño (solo el bit de batería, `cfg[1]`), así que **con submapper != 0 y sin batería se da por hecho que no hay RAM**
+  (bus abierto) y con batería se lee siempre; con submapper 0 la RAM se ve cuando el juego la activa. Es una heurística: un
+  submapper != 0 con RAM sin batería (en la colección solo hay de más de 512 KB, que no caben) perdería su RAM. Hizo falta
+  por **Kira Kira Star Night DX** (submapper 1, sin RAM en la cabecera): escribe $55 y $AA en $6000 y comprueba que lo
+  leído no coincide; con la RAM presente tomaba el otro camino y salía distinto a Mesen2 desde el fotograma 229 (con la
+  RAM oculta, idéntico).
+- Difftest contra Mesen2 (`MMC3_Coolboy.h` y `MMC3.h`, solo leídos), 1200 fotogramas: **las 31 ROMs de la colección que
+  caben**: 27 idénticas y 4 con diferencias menores (**Gardman**, **Fengchen Yixialu**, **Saiwai Qixia Zhuan** y
+  **Wulin Waizhuan**: 8-12 fotogramas de 1200 con 6-14 píxeles distintos en una sola línea; la IRQ del MMC3 con el filtro
+  de A12 frente a la instantánea de Mesen2, como en los demás MMC3, ver arriba). Submapper 1: Dai-2-ji Chaoji Jiqiren Dazhan,
+  Hejin Fengbao y Kira Kira (las tres idénticas); los submapper 3, 6 y 8 de la colección son de más de 512 KB.
+- Banco de pruebas: `tb_nes20.v` (sección 268: MMC3, X0-X3, bloqueo, PRG-RAM por submapper e IRQ).
+
+### Ocupación y RBF (2026-12-09)
+`104.RBF`: 2129 LE (46 %; antes 1843), margen de tiempo en `clk` +11,5 ns (periodo 20 ns), 88 de 89 pines. Los tres
+mappers suman 286 LE. MAPROUT (`gen_maprout.py`): 268, 286 y 319 apuntan al 104 en el sector 1 (bytes 524, 542 y 575 = 512 + mapper - 256); el
+resto del MAPROUT no cambia.
+

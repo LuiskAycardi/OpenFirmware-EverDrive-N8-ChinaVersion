@@ -69,6 +69,68 @@ initial begin
     cpu_write(16'h9403, 8'h00);                        // $9000-$9FFF: nada
     expect_chr(14'h0800, 19'h01800, "286: $9403 no escribe");
 
+    // ================================================= 268: PRG 512 KB, CHR 256 KB
+    back_to_menu;
+    start_game12(12'd268, 4'd0, 5'h1F, 8'd31, 8'd0);
+    cpu_write(16'h8000, 8'd6); cpu_write(16'h8001, 8'd3);
+    expect_prg(16'h8000, 19'h06000, "268: MMC3: R6 en $8000");
+    cpu_write(16'h8000, 8'd7); cpu_write(16'h8001, 8'd5);
+    expect_prg(16'hA000, 19'h0A000, "268: MMC3: R7 en $A000");
+    expect_prg(16'hC000, 19'h7C000, "268: MMC3: penúltimo en $C000");
+    expect_prg(16'hE000, 19'h7E000, "268: MMC3: último en $E000");
+    cpu_write(16'h8000, 8'd0); cpu_write(16'h8001, 8'h25);   // R0 = $24 (el bit 0 se ignora)
+    expect_chr(14'h0000, 19'h09000, "268: MMC3: R0 en $0000");
+    expect_chr(14'h0400, 19'h09400, "268: MMC3: R0 + 1 en $0400");
+    cpu_write(16'h6000, 8'h41);                        // X0: D6 = 1 deja pasar X0 D0 como A4
+    expect_prg(16'h8000, 19'h26000, "268: X0 = $41: banco 3 con A4 = 1");
+    expect_prg(16'hC000, 19'h7C000, "268: X0 = $41: penúltimo igual");
+    cpu_write(16'h6003, 8'h80);                        // X3 D7 = 1, D4 = 0: bloquea
+    cpu_write(16'h6000, 8'h00);
+    expect_prg(16'h8000, 19'h26000, "268: X bloqueados");
+    back_to_menu;
+    start_game12(12'd268, 4'd0, 5'h1F, 8'd31, 8'd0);
+    cpu_write(16'h8000, 8'd6); cpu_write(16'h8001, 8'd3);
+    cpu_write(16'h6003, 8'h10);                        // X3 D4 = 1: bancos por X3
+    expect_prg(16'h8000, 19'h00000, "268: X3 D4: $8000 = banco 0");
+    expect_prg(16'hA000, 19'h02000, "268: X3 D4: $A000 = banco 1");
+    expect_prg(16'hC000, 19'h60000, "268: X3 D4: $C000 = banco $30");
+    expect_prg(16'hE000, 19'h62000, "268: X3 D4: $E000 = banco $31");
+    cpu_write(16'h6002, 8'h05);
+    expect_chr(14'h0400, 19'h0A400, "268: X3 D4: CHR = {X2, ventana}");
+    cpu_read(16'h6000);
+    check(!last_ram_ce, "268: submapper 0: PRG-RAM apagada al encender");
+    cpu_write(16'hA001, 8'h80);
+    cpu_read(16'h6000);
+    check(last_ram_ce && !last_prg_ce, "268: $A001 D7: PRG-RAM encendida");
+    cpu_write(16'h6000, 8'h00);
+    check(last_ram_ce && last_ram_we, "268: PRG-RAM escribible");
+    cpu_write(16'hA001, 8'hC0);
+    cpu_write(16'h6000, 8'h00);
+    check(!last_ram_we, "268: submapper 0: $A001 D6 protege la escritura");
+    // IRQ del MMC3
+    cpu_write(16'hC000, 8'd2); cpu_write(16'hC001, 8'd0); cpu_write(16'hE001, 8'd0);
+    line; check(irq_n === 1, "268: IRQ cuenta 1");
+    line; check(irq_n === 1, "268: IRQ cuenta 2");
+    line; check(irq_n === 0, "268: IRQ a la tercera");
+    cpu_write(16'hE000, 8'd0); #100;
+    check(irq_n === 1, "268: $E000 reconoce la IRQ");
+    back_to_menu;
+    start_game12(12'd268, 4'd1, 5'h1F, 8'd31, 8'd0);
+    cpu_read(16'h6000);
+    check(!last_ram_ce, "268: submapper 1 sin batería: sin PRG-RAM");
+    cpu_write(16'hA001, 8'h80);
+    cpu_read(16'h6000);
+    check(!last_ram_ce, "268: submapper 1 sin batería: sin PRG-RAM ni con $A001 D7");
+    ram_write(16'h6000, 0, "268: submapper 1 sin batería: no se escribe");
+    back_to_menu;
+    start_game12(12'd268, 4'd1, 5'h1F, 8'd31, 8'h02);
+    cpu_read(16'h6000);
+    check(last_ram_ce, "268: submapper 1 con batería: PRG-RAM siempre encendida para leer");
+    cpu_write(16'h6000, 8'h00);
+    check(!last_ram_we, "268: submapper 1: sin $A001 D7 no se escribe");
+    cpu_write(16'hA001, 8'hC0);
+    cpu_write(16'h6000, 8'h00);
+    check(last_ram_we, "268: submapper 1: D6 no protege (Mesen2)");
     back_to_menu;
 
     if (errors) $fatal(1, "tb_nes20: %0d errores", errors);
