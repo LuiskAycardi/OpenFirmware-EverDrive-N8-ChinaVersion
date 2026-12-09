@@ -25,6 +25,9 @@ import sys
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import simtop  # noqa: E402  (selector de n8_top.v: qué mappers tienen RTL)
+
 RUN = HERE / "run"
 LUA = HERE / "run_test.lua"
 HOMES = HERE / "homes"
@@ -244,8 +247,6 @@ def build_instance_models(mappers, rtl_dir, jobs):
     """Un modelo Verilator por instancia de mapper (simtop.py): solo la instancia del juego, el resto del
     top igual. Se guardan en models/<hash del RTL>/ y se reutilizan mientras el RTL no cambie."""
     import hashlib
-    sys.path.insert(0, str(HERE))
-    import simtop
     rtl = sorted(pathlib.Path(rtl_dir).glob("*.v"))
     h = hashlib.md5()
     for f in rtl + [HERE / "n8_sim_top.v", HERE / "n8model.cpp", HERE / "n8model.h", HERE / "simtop.py"]:
