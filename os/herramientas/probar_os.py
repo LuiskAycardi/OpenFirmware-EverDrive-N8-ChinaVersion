@@ -2127,7 +2127,7 @@ def menu_diag(img, nombre, diag):
 
 volcados = []
 for diag in (False, True):
-    for nombre, num, extra in (('NOTAS.TXT', 1, ''), ('SINRBF.NES', 4, '41'), ('FALTA.NES', 5, '101')):
+    for nombre, num, extra in (('NOTAS.TXT', 1, ''), ('SINRBF.NES', 4, '65'), ('FALTA.NES', 5, '101')):
         m = menu_diag(img3, nombre, diag)
         v = Vigilante(m)
         lanzar(m)
