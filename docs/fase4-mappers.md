@@ -646,3 +646,13 @@ se quede el nuevo hay que dejarle la misma fecha que tenía el anterior (`touch 
   colección: Super Game 4-in-1 KG-410…KG-497, Olympic 2000 y 9999999-in-1; 128 KB de PRG y 64 KB de CHR).
 - Banco de pruebas: `tb_nes20.v` (sección 319).
 
+### Mapper 286 (Waixing BS-5, multicart de 4 juegos) — `mapper_bs5.v`
+- Cuatro ventanas de PRG de 8 KB y cuatro de CHR de 2 KB; la ventana la elige A11-A10 de la **dirección** de escritura
+  (no el dato): $8000-$8FFF = CHR 2 KB = A4-A0; $A000-$AFFF = PRG 8 KB = A3-A0, solo si A(4 + DIP) = 1.
+- **DIP:** la placa tiene 2 interruptores y Mesen2 los toma de la configuración del juego; el RTL fija el valor por
+  defecto de Mesen2 (0), o sea que la escritura de PRG necesita A4 = 1. Las 10 ROMs de la colección se comportan igual con
+  ese valor. Al encender las ocho ventanas apuntan a la última página, como Mesen2. Sin PRG-RAM.
+- Difftest contra Mesen2 (`Bs5.h`, solo leído), 1200 fotogramas: **10 de 10 ROMs idénticas** (Super Game 4-in-1
+  F-4001…F-4010; 128 KB de PRG y 64 KB de CHR).
+- Banco de pruebas: `tb_nes20.v` (sección 286).
+
