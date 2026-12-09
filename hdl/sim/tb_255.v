@@ -86,6 +86,40 @@ module tb_255;
         check(dut.os_mode == 0 && last_prg_ce && last_prg_addr == 19'h04010 && irq_n === 1'b1,
               "255: mapper sin modulo -> NROM, sin IRQ");
 
+        // NES 2.0: el reg 141 (hi | submapper << 4) queda pendiente hasta el reg 131
+        m2 = 0;
+        #(20 * 200);
+        repeat (2) cpu_read(16'h0000);
+        check(dut.os_mode == 1 && dut.mapper_hi == 0 && dut.submapper == 0, "255: vuelta al OS: mapper_hi y submapper a 0");
+        os_reg(8'd141, 8'h31);
+        check(dut.os_mode == 1 && dut.mapper_hi == 0 && dut.submapper == 0,
+              "255: reg 141 queda pendiente: sigue en modo OS, mapper_hi = 0");
+        os_reg(8'd131, 8'd12);
+        cpu_read(16'hC010);
+        check(dut.os_mode == 0 && dut.mapper_hi == 4'd1 && dut.submapper == 4'd3 && dut.mapper_id == 12'd268,
+              "255: reg 141 = $31 y reg 131 = 12 -> mapper 268, submapper 3");
+        check(last_prg_ce && last_prg_addr == 19'h04010 && irq_n === 1'b1, "255: mapper 268 sin modulo -> NROM (no confunde con el 12)");
+        m2 = 0;
+        #(20 * 200);
+        repeat (2) cpu_read(16'h0000);
+        check(dut.os_mode == 1 && dut.mapper_hi == 0 && dut.submapper == 0 && dut.mapper_id == 12'h0FF,
+              "255: el reset de vuelta al OS pone mapper_hi y submapper a 0");
+        // mapper 511 ($1FF): mapper_lo = $FF pero mapper_hi = 1, no es el modo OS
+        os_reg(8'd141, 8'h01);
+        os_reg(8'd131, 8'hFF);
+        check(dut.os_mode == 0 && dut.mapper_id == 12'h1FF, "255: mapper 511 no es el modo OS");
+        m2 = 0;
+        #(20 * 200);
+        repeat (2) cpu_read(16'h0000);
+        check(dut.os_mode == 1 && dut.mapper_hi == 0, "255: del 511 se vuelve al OS");
+        // un OS que no escribe el reg 141 (el v13 de fábrica): mapper_hi = 0, aunque antes se escribiera sin el 131
+        os_reg(8'd141, 8'h05);
+        m2 = 0;
+        #(20 * 200);
+        repeat (2) cpu_read(16'h0000);
+        os_reg(8'd131, 8'd4);
+        check(dut.os_mode == 0 && dut.mapper_id == 12'd4 && dut.submapper == 0, "255: el reg 141 pendiente no sobrevive al reset");
+
         if (errors == 0) $display("OK: todas las pruebas pasaron");
         else             $display("ERRORES: %0d", errors);
         $finish;

@@ -3,7 +3,11 @@
 // Comportamiento según docs/hardware-fpga.md, "Protocolo OS <-> FPGA".
 //
 // - Registros: $4400 = selección de registro (cualquier modo), $4401 = dato (solo modo OS).
-// - mapper_id = 0xFF => modo OS (menú). Escribir otro valor en el reg 131 arranca el juego.
+// - mapper_id = 0xFF con mapper_hi = 0 => modo OS (menú). Escribir otro valor en el reg 131 arranca el juego.
+// - Reg 141 (propio): bits 3-0 = mapper_hi (bits 8-11 del número de mapper NES 2.0), bits 7-4 = submapper. Queda
+//   pendiente y pasa a mapper_hi/submapper cuando se escribe el reg 131 (así mapper_hi no saca a la interfaz del modo
+//   OS antes de tiempo). Con el reset de vuelta al OS valen 0 igual que mapper_id vale $FF. Un OS que no lo escriba
+//   (el v13 de fábrica) deja mapper_hi = 0 y submapper = 0.
 // - Vigilancia de M2: si M2 deja de oscilar se apagan las memorias y, pasado el umbral,
 //   se vuelve al modo OS (reset de la consola => menú).
 // - En modo OS también genera el mapa de memoria que usa el menú para cargar la ROM.
@@ -23,7 +27,9 @@ module n8_os_iface (
     input  wire        ppu_wr_n,
 
     // configuración para el juego
-    output reg  [7:0]  mapper_id,
+    output reg  [7:0]  mapper_id,   // bits 7-0 del mapper
+    output reg  [3:0]  mapper_hi,   // bits 11-8 del mapper (NES 2.0; reg 141)
+    output reg  [3:0]  submapper,   // submapper NES 2.0 (reg 141)
     output wire        os_mode,
     output reg  [7:0]  cfg,         // bit 0 = mirroring vertical, bit 7 = CHR-RAM
     output reg  [4:0]  prg_size,    // máscara para PRG A18..A14
@@ -56,14 +62,17 @@ module n8_os_iface (
     localparam R_CFG      = 8'd134;
     localparam R_CART_CFG = 8'd136;
     localparam R_VOLUMEN  = 8'd137;
+    localparam R_MAPPER_HI = 8'd141;
 
     localparam SHORT_IDLE = 26'd128;          // ciclos de clk sin M2
     localparam LONG_IDLE  = 26'h2000000;      // 2^25
 
-    assign os_mode = (mapper_id == 8'hFF);
+    assign os_mode = (mapper_id == 8'hFF) && (mapper_hi == 4'd0);
 
     // ---------------------------------------------------------------- registros
     reg [7:0] reg_sel;
+    reg [3:0] hi_pend;      // reg 141: mapper_hi y submapper pendientes hasta el reg 131
+    reg [3:0] sub_pend;
     reg [7:0] prg_bank;     // ventana de 2 KB en $4800
     reg [5:0] ram_bank;     // ventana de 8 KB en $6000
     reg [6:0] chr_bank;     // bancos de 4 KB
@@ -77,6 +86,10 @@ module n8_os_iface (
     // valores tras la configuración de la FPGA
     initial begin
         mapper_id  = 8'hFF;
+        mapper_hi  = 4'd0;
+        submapper  = 4'd0;
+        hi_pend    = 4'd0;
+        sub_pend   = 4'd0;
         cfg        = 8'd0;
         prg_size   = 5'd0;
         chr_size   = 6'd0;
@@ -105,12 +118,21 @@ module n8_os_iface (
 
         if (map_reset) begin
             mapper_id <= 8'hFF;
+            mapper_hi <= 4'd0;
+            submapper <= 4'd0;
+            hi_pend   <= 4'd0;
+            sub_pend  <= 4'd0;
         end else if (reg_win && wr && cpu_a[1:0] == 2'd1 && os_mode) begin
             case (reg_sel)
                 R_PRG_BANK: prg_bank  <= cpu_d;
                 R_RAM_BANK: ram_bank  <= cpu_d[5:0];
                 R_CHR_BANK: chr_bank  <= cpu_d[6:0];
-                R_MAPPER:   mapper_id <= cpu_d;
+                R_MAPPER:   begin
+                    mapper_id <= cpu_d;
+                    mapper_hi <= hi_pend;
+                    submapper <= sub_pend;
+                end
+                R_MAPPER_HI: begin hi_pend <= cpu_d[3:0]; sub_pend <= cpu_d[7:4]; end
                 R_PRG_SIZE: prg_size  <= cpu_d[4:0];
                 R_CHR_SIZE: begin chr_size <= cpu_d[5:0]; cfg[7] <= cpu_d[7]; end
                 R_CFG:      cfg[6:0]  <= cpu_d[6:0];
