@@ -217,7 +217,9 @@ En la lista, **A o Start** sobre un juego lo lanzan (las carpetas: etapa 4). Con
 lanza nada: Select y luego Select+A es el reset del kit Lava.
 
 1. **Cabecera iNES:** PRG (hasta 512 KiB), CHR (hasta 512 KiB), mapper y byte 6. Si hay «trainer», se salta.
-2. **`EDFC/MAPROUT.BIN`:** el byte número *mapper* da el RBF (`$FF` = no hay).
+2. **`EDFC/MAPROUT.BIN`:** el byte número *mapper* da el RBF (`$FF` = no hay). Con NES 2.0 el mapper es de 12 bits: los
+   256-767 se buscan en el sector 1 de un MAPROUT de 1 KiB (índice mapper − 256); con uno de 512 bytes, o con un mapper
+   de 768 en adelante, «Mapper no soportado: N» (en decimal).
 3. **`EDFC/MAPS/NNN.RBF`:** tiene que estar contiguo en la tarjeta (se comprueba en la FAT); se pasa al FPGA con una
    lectura múltiple.
 4. **Carga del FPGA**, desde la RAM de la CPU (`$0200`), porque mientras tanto no hay nada en `$8000-$FFFF`: reg 9 a 0,
@@ -314,8 +316,8 @@ volver a él con RESET; volver a la raíz con B.
   colección de pruebas, 93 tienen esa cabecera y salían con el mapper equivocado.
 
 **Cabecera** (`lanzar.s`, paso 1), según la regla de nesdev.org: si los bits 3-2 del byte 7 valen `10` es NES 2.0 y
-el nibble alto del byte 7 vale siempre (si el byte 8 pide un mapper de más de 8 bits: «Mapper sin RBF»; si el byte
-9 pide más tamaño: «Tamaño de ROM no admitido»). Si valen `00` y los bytes 12-15 son cero, iNES: también vale. En
+el nibble alto del byte 7 vale siempre; el byte 8 (bits 8-11 del mapper y submapper) se guarda entero y va al reg 141
+del FPGA antes del 131 (siempre, 0 incluido; en iNES vale 0); si el 9 pide más tamaño: «Tamaño de ROM no admitido»). Si valen `00` y los bytes 12-15 son cero, iNES: también vale. En
 otro caso (como «DiskDude!»), solo el nibble bajo del byte 6.
 
 ## Etapa 5: partidas con pila (`src/partida.s`, escritura en `src/sd.s` y `src/fat.s`)
@@ -892,5 +894,5 @@ la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la 
   falla al guardar (`eep_volcar`) la marca se queda para otro intento.
 - **Regla del banco 8:** una rutina residente que llame un overlay y cambie el reg 129 (`releer_lista`: `escanear` y
   `leer_pagina` usan los bancos 0-11) debe dejar el banco 8 al volver.
-- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 277,
+- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 190,
   overlay 0 (FDS) 1343, overlay 1 (opciones) 2370, overlay 2 (EEPROM) 3922, overlay 3 (Game Genie) 2804 y GRANDE 5.

@@ -92,6 +92,7 @@ PRG de SUROM) desplazan la CHR-RAM. Este fue el fallo gráfico de Dragon Warrior
 | 135 | GG | — | carga de hasta 5 códigos Game Genie (escrituras byte a byte) |
 | 136 | CART_CFG | 0 | modo de reset (corto/largo) |
 | 137 | VOLUMEN | 3:0 | **propio** (2026-11-24): paso del volumen del sonido de expansión, 0-8 (4 = calibrado, el valor al configurar la FPGA; >8 = 4). Ver docs/sonido-volumen.md |
+| 141 | MAPPER_HI | 7:0 | **propio** (2026-12-08): mapper NES 2.0 de 12 bits y submapper. Bits 3:0 = bits 11-8 del mapper, bits 7:4 = submapper (el byte 8 de la cabecera NES 2.0 tal cual). **Queda pendiente y pasa a la FPGA al escribir el reg 131**: así `mapper_hi` no saca a la interfaz del modo OS (`os_mode` = reg 131 `$FF` y `mapper_hi` 0) antes de escribir el mapper. Hay que escribirlo antes que el 131, siempre (también 0). Con el reset de vuelta al OS, `mapper_hi`, `submapper` y lo pendiente vuelven a 0. Un OS que no lo escriba (el v13 de fábrica) deja 0. En `n8_top.v`, `mapper_id` mide 12 bits (`{mapper_hi, reg131}`), `submapper` queda a mano de los mappers que lo usen y los módulos reciben solo los 8 bits bajos de `map_id` |
 
 **MAP_CFG y la cabecera iNES (OS v13, `$BDFB`):** el OS guarda `cabecera[6] & $1B`
 (bits 0 mirroring, 1 batería, 3 cuatro pantallas, 4) en su estructura de la ROM. Una rutina con
@@ -163,7 +164,7 @@ testbenches vigilan esas reglas en todos los ciclos (tb_bus.vh) y hay mutaciones
 
 **Registros que usa el OS v13 en `$4400`:** 9, 10, 128–130, 132–134, 136, 138–140, más el 131
 (escrito de forma indirecta). 138 se **lee** en `$4401`, y la FPGA nunca conduce el bus, así que
-138–140 (y 9–10) son del CPLD. Libres conocidos: 135 (GG), 141 en adelante (el 137 es el volumen, propio).
+138–140 (y 9–10) son del CPLD. Libres conocidos: 135 (GG), 142 en adelante (el 137 es el volumen y el 141 el mapper alto con el submapper, propios).
 
 **/RD de la PPU no sirve como reloj (hecho de hardware, 2026-11-05):** el primer MMC2/MMC4 cambiaba
 sus latches con el flanco de subida de /RD tomando `ppu_a` en ese instante. En el banco era idéntico a
@@ -239,4 +240,8 @@ Como hay pocos pines libres, los bancos PRG/CHR están limitados a **512 KB cada
   con save state. Índice = número de mapper; valor = nombre del .RBF en decimal
   (0 → `000.RBF`); 0xFF = no soportado. El registro 0xFF está reservado (siempre 0xFF);
   el 0xFE es para FDS.
+- **MAPROUT.BIN propio de 1 KiB (2026-12-08):** el sector 1 (offsets 0x200-0x3FF) es la tabla de los mappers NES 2.0
+  256-767 (índice = mapper − 256). El OS de fábrica solo lee los primeros 512 B y no se entera; el OS propio, con un
+  MAPROUT de 512 B, da «Mapper no soportado» a los mappers de 256 en adelante, y a los de 768 en adelante con
+  cualquiera. `hdl/tools/gen_maprout.py` lo genera de 1 KiB (las etiquetas `12'dNNN` del selector de `n8_top.v`).
 - Por USB se puede cargar un .RBF directo a la FPGA sin tocar la SD (hasta el reset).

@@ -6,9 +6,9 @@
 **ES** — Novedades de cada versión publicada, de la más reciente a la más antigua. Las descargas están en
 [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases).
 
-🧩 **EN — Unreleased:** **Game Genie cheats** for `.nes` games: a text file `EDFC/GG/<ROM name>.txt` (6/8-letter codes or raw `HHHH:VV` / `HHHH?CC:VV`, up to 32) is applied to the PRG when the game is launched. Own OS only; no new FPGA files.
+🧩 **EN — Unreleased:** **NES 2.0: mappers 256-767 and submapper** (infrastructure only, no new mapper yet): the OS no longer rejects NES 2.0 headers with mapper bits 8-11 and sends them to the FPGA (new reg 141 = mapper high bits + submapper, taken in at reg 131); `MAPROUT.BIN` grows to 1 KiB (sector 1 = mappers 256-767; a 512-byte one still works for everything below 256). **Game Genie cheats** for `.nes` games: a text file `EDFC/GG/<ROM name>.txt` (6/8-letter codes or raw `HHHH:VV` / `HHHH?CC:VV`, up to 32) is applied to the PRG when the game is launched. Own OS only; no new FPGA files.
 
-🧩 **ES — Sin publicar:** **Trucos Game Genie** para juegos `.nes`: un archivo `EDFC/GG/<nombre de la ROM>.txt` (códigos de 6/8 letras o crudos `HHHH:VV` / `HHHH?CC:VV`, hasta 32) se aplica a la PRG al lanzar el juego. Solo OS propio; sin RBF nuevos.
+🧩 **ES — Sin publicar:** **NES 2.0: mappers 256-767 y submapper** (solo infraestructura, aún sin ningún mapper nuevo): el OS ya no rechaza las cabeceras NES 2.0 con los bits 8-11 del mapper y se los pasa a la FPGA (reg 141 nuevo = bits altos del mapper + submapper, que recoge el reg 131); `MAPROUT.BIN` pasa a 1 KiB (sector 1 = mappers 256-767; uno de 512 bytes sigue valiendo para todo lo menor de 256). **Trucos Game Genie** para juegos `.nes`: un archivo `EDFC/GG/<nombre de la ROM>.txt` (códigos de 6/8 letras o crudos `HHHH:VV` / `HHHH?CC:VV`, hasta 32) se aplica a la PRG al lanzar el juego. Solo OS propio; sin RBF nuevos.
 
 🛠️ **EN — News (3 Dec 2026): v1.1.1, minor revision.** **Mapper 208** (Gouder 37017, Street Fighter IV) in `105.RBF`,
 contributed by Cappuccin0PT ([#6](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/6)): 32 KiB PRG and

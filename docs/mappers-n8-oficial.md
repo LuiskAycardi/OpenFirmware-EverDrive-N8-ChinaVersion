@@ -70,7 +70,7 @@ Completar los 177 de la v1.26 aporta poco: de los 27 mappers oficiales que falta
 nuestros (132, 136, 172, 173); los otros 23 (incluido el 90) suman 8 ROMs: 168 Racermate (6, necesita su
 bicicleta), 144 (1) y 190 (1). Los otros 20 no tienen ningún juego en la colección.
 Fuera de la combinada quedan 37 ROMs: 157 Datach (7, lector de códigos), 159 EEPROM (6), 168 (6), mappers
-≥ 256 que el MAPROUT de 1 byte de v13 no puede asignar (547 ×4, 516 ×2, 521, 515, 262), 116 (3), 192 (2),
+≥ 256 que el MAPROUT de 1 byte de v13 no puede asignar (nuestro OS ya los direcciona: MAPROUT de 1 KiB, sector 1 para el 256-767, y reg 141; sin RBF todavía) (547 ×4, 516 ×2, 521, 515, 262), 116 (3), 192 (2),
 144, 190, 179 y 153. Casi todo eso necesita nuestro OS (mappers ≥ 256, guardar la EEPROM) o accesorios.
 Fábrica y no nuestros: 63 ROMs, la mitad MMC5 (30).
 

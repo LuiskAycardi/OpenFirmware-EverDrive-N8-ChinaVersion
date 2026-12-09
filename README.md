@@ -328,7 +328,7 @@ What it does today:
   only thing it writes is saved games.
 - It browses the card's folders (21 entries per page; A enters, B goes back; see [Controls](#controls)) and shows long file names with its
   own font, designed for CRT TVs and with Spanish and Portuguese characters.
-- **It launches games**: it reads the iNES header, looks up the RBF in `EDFC/MAPROUT.BIN`, loads the RBF into
+- **It launches games**: it reads the iNES or NES 2.0 header (mapper numbers up to 767 and the submapper reach the FPGA), looks up the RBF in `EDFC/MAPROUT.BIN` (1 KiB; 512 bytes still work below mapper 256), loads the RBF into
   the FPGA, copies the PRG and CHR data and jumps to the game with the header's mapper number, untranslated.
 
 - **Battery saves** (since v0.5.0-beta): `EDFC/SAVE/<ROM name>.srm`, the same format as emulator `.sav`
@@ -737,7 +737,7 @@ Qué hace hoy:
 - Lee la microSD con un controlador propio: FAT16 y FAT32, SDHC y SDSC, con o sin MBR. Solo escribe las partidas.
 - Recorre las carpetas de la tarjeta (21 entradas por página; A entra, B vuelve; ver [Controles](#controles)) y muestra los nombres largos con una
   fuente propia, pensada para televisores CRT y con caracteres españoles y portugueses.
-- **Lanza juegos**: lee la cabecera iNES, busca el RBF en `EDFC/MAPROUT.BIN`, carga el RBF en el FPGA, copia la
+- **Lanza juegos**: lee la cabecera iNES o NES 2.0 (el mapper hasta el 767 y el submapper llegan a la FPGA), busca el RBF en `EDFC/MAPROUT.BIN` (1 KiB; con 512 bytes vale hasta el mapper 255), carga el RBF en el FPGA, copia la
   PRG y la CHR y salta al juego con el número de mapper de la cabecera, sin traducirlo.
 
 - **Partidas con pila** (desde la v0.5.0-beta): `EDFC/SAVE/<nombre de la ROM>.srm`, el mismo formato
