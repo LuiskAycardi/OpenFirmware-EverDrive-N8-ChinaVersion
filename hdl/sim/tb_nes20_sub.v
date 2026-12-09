@@ -130,6 +130,24 @@ initial begin
     expect_a10(14'h2000, 0, "78.0: con la marca de 4 pantallas, Holy Diver");
     back_to_menu;
 
+    // ================================================= 4: MC-ACC (sub 3): una IRQ de cada 8 bajadas de A12
+    begin : mcacc
+        integer n;
+        back_to_menu;
+        start_game12(12'd4, 4'd0, 5'd7, 8'd7, 8'd0);
+        cpu_write(16'hC000, 8'd1); cpu_write(16'hC001, 8'd0); cpu_write(16'hE001, 8'd0);
+        n = 0; while (irq_n !== 0 && n < 40) begin line; n = n + 1; end
+        check(n == 2, "4.0: MMC3: la IRQ salta a la segunda subida");
+        back_to_menu;
+        start_game12(12'd4, 4'd3, 5'd7, 8'd7, 8'd0);
+        cpu_write(16'hC000, 8'd1); cpu_write(16'hC001, 8'd0); cpu_write(16'hE001, 8'd0);
+        n = 0; while (irq_n !== 0 && n < 40) begin line; n = n + 1; end
+        check(n == 9, "4.3: MC-ACC: cuenta una de cada 8 bajadas de A12 (la 1.ª y la 9.ª)");
+        cpu_write(16'hE000, 8'd0); #100;
+        check(irq_n === 1, "4.3: $E000 reconoce la IRQ");
+        back_to_menu;
+    end
+
     if (errors) $fatal(1, "tb_nes20_sub: %0d errores", errors);
     $display("OK: submappers NES 2.0 en los mappers existentes");
     $finish;

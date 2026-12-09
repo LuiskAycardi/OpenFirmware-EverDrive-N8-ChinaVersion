@@ -50,7 +50,7 @@ def generate(text, keep):
             continue
         extras = [e.strip() for e in extra.split(",") if e.strip()]
         decl = [f"wire [26:0] {bus} = 27'd0;"]
-        if macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_XDP"):
+        if macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_XDP", "N8_MAPPER_XDSM"):
             decl += [f"wire [7:0] {extras[0]} = 8'd0;", f"wire [7:0] {extras[1]} = 8'd0;"]
         elif macro == "N8_MAPPER_S":
             decl += [f"wire [9:0] {extras[0]} = 10'd0;"]

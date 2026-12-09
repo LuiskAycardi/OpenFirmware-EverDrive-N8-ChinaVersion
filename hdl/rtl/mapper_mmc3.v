@@ -70,6 +70,7 @@ module mapper_mmc3 #(
     input  wire        clk,
     input  wire [7:0]  map_id,     // número de mapper (variantes de una misma familia)
     input  wire [5:0]  chr_size,   // máscara CHR del OS (sin uso aquí)
+    input  wire [3:0]  submapper,  // NES 2.0 (reg 141): solo el mapper 4: 3 = MC-ACC (IRQ cada 8 bajadas de A12)
 
     output wire [18:10] prg_a,
     output wire        prg_rom_en,
@@ -943,7 +944,15 @@ module mapper_mmc3 #(
     reg [6:0] a13_age = 7'd127;
     reg [5:0] hold208 = 6'd0;
     wire render208 = a13_age < 7'd120;                    // A13 changed less than ~2.4 us ago
-    wire a12_clk = a12_clk_f && (!M208 || (render208 && hold208 == 6'd0));
+    // Mapper 4, submapper 3 (MC-ACC, de Krikzz): cuenta una de cada 8 bajadas de A12 (la primera tras el reset del
+    // preescalador; $C001 lo reinicia) en lugar de cada subida filtrada. Mismo filtro de 3 muestras que a12_filter.
+    wire MCACC = M4 && (submapper == 4'd3);
+    reg [3:0] ac_sh = 4'd0;
+    reg       ac_a12 = 1'b0;
+    reg [2:0] ac_cnt = 3'd0;
+    wire      ac_fall = (ac_sh[3:1] == 3'b000) && ac_a12;
+    wire      ac_clk  = ac_fall && (ac_cnt == 3'd0);
+    wire a12_clk = MCACC ? ac_clk : (a12_clk_f && (!M208 || (render208 && hold208 == 6'd0)));
     always @(posedge clk) begin
         a13_sh <= {a13_sh[1:0], ppu_a[13]};
         if (a13_sh[2] != a13_sh[1]) a13_age <= 7'd0;
@@ -958,6 +967,14 @@ module mapper_mmc3 #(
     reg       reload  = 1'b0;
     reg       pending = 1'b0;
     wire en_now   = en_s[1];
+
+    always @(posedge clk) begin
+        ac_sh <= {ac_sh[2:0], ppu_a[12]};
+        if (ac_sh[3:1] == 3'b111)      ac_a12 <= 1'b1;
+        else if (ac_sh[3:1] == 3'b000) ac_a12 <= 1'b0;
+        if (rel_s[2] != rel_s[1])      ac_cnt <= 3'd0;               // $C001
+        else if (ac_fall)              ac_cnt <= ac_cnt + 3'd1;      // 8 bajadas = vuelta completa
+    end
 
     wire [7:0] next = (counter == 8'd0 || reload) ? irq_latch : counter - 8'd1;
     // MMC3A (114): no IRQ when the counter is reloaded with 0 unless it was a $C001 reload

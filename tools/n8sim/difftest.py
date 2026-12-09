@@ -284,7 +284,7 @@ def build_instance_models(mappers, rtl_dir, jobs):
         macro, mod, bus = mm.group(2), mm.group(3), mm.group(5)
         src = (rtl_dir / f"{mod}.v").read_text()
         uses_clk = "posedge clk" in src or "a12_filter" in src or "snd_5b" in src
-        if uses_clk or macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_DS", "N8_MAPPER_XDP"):
+        if uses_clk or macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_DS", "N8_MAPPER_XDP", "N8_MAPPER_XDSM"):
             clk50.add(bus)
     clks = {m: (50.0 if b in clk50 else 25.0) for m, b in buses.items()}
     return {m: cache / f"lib_{b}.so" for m, b in buses.items()}, clks

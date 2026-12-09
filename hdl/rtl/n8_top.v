@@ -153,6 +153,18 @@ module n8_top (
         .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
         .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]) );
 
+    // Con el submapper, lectura de registros y chr_raw (MMC3).
+`define N8_MAPPER_XDSM(MOD, INST, BUS, DO, DOE) \
+    wire [26:0] BUS; \
+    wire [7:0]  DO, DOE; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .chr_size(chr_size), .submapper(submapper), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]), .cpu_dout(DO), .cpu_doe(DOE) );
+
     // Igual, para módulos con sonido de expansión: salida snd (nivel 0-1023 para audio_dac.v).
 `define N8_MAPPER_S(MOD, INST, BUS, SND) \
     wire [26:0] BUS; \
@@ -256,7 +268,7 @@ module n8_top (
     `N8_MAPPER(mapper_mmc1,  m001, bus_001)     // también 155
     `N8_MAPPER(mapper_uxrom, m002, bus_002)     // también 180
     `N8_MAPPER_SM(mapper_cnrom, m003, bus_003)     // también 185
-    `N8_MAPPER_XD(mapper_mmc3, m004, bus_004, do_004, doe_004)   // también 37, 47, 115, 118, 119, 189
+    `N8_MAPPER_XDSM(mapper_mmc3, m004, bus_004, do_004, doe_004)   // también 37, 47, 115, 118, 119, 189
     `N8_MAPPER(mapper_axrom, m007, bus_007)
     // fase 3a: discretos y similares
     `N8_MAPPER(mapper_colordreams, m011, bus_011)
