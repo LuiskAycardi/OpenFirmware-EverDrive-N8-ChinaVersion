@@ -93,6 +93,7 @@ PRG de SUROM) desplazan la CHR-RAM. Este fue el fallo gráfico de Dragon Warrior
 | 136 | CART_CFG | 0 | modo de reset (corto/largo) |
 | 137 | VOLUMEN | 3:0 | **propio** (2026-11-24): paso del volumen del sonido de expansión, 0-8 (4 = calibrado, el valor al configurar la FPGA; >8 = 4). Ver docs/sonido-volumen.md |
 | 141 | MAPPER_HI | 7:0 | **propio** (2026-12-08): mapper NES 2.0 de 12 bits y submapper. Bits 3:0 = bits 11-8 del mapper, bits 7:4 = submapper (el byte 8 de la cabecera NES 2.0 tal cual). **Queda pendiente y pasa a la FPGA al escribir el reg 131**: así `mapper_hi` no saca a la interfaz del modo OS (`os_mode` = reg 131 `$FF` y `mapper_hi` 0) antes de escribir el mapper. Hay que escribirlo antes que el 131, siempre (también 0). Con el reset de vuelta al OS, `mapper_hi`, `submapper` y lo pendiente vuelven a 0. Un OS que no lo escriba (el v13 de fábrica) deja 0. En `n8_top.v`, `mapper_id` mide 12 bits (`{mapper_hi, reg131}`), `submapper` queda a mano de los mappers que lo usen y los módulos reciben solo los 8 bits bajos de `map_id` |
+| 142 | FILA_ROJA | 7:0 | **propio** (2026-12-09, solo modo OS): fila de tiles del fondo que se sirve desde el banco de los sprites (`chr_bank`, tabla $1000) en vez de `chr_bank - 1`. Bits 4-0 = fila (0-29), bit 6 = 1 también la fila siguiente (fila y fila+1), bit 7 = 1 apagado (manda sobre el bit 6). Vale `$FF` (apagado) al arrancar y al volver al OS. La FPGA guarda la fila (A9-A5) de la última lectura de nametable (A13 = 1, no la tabla de atributos, A9-A6 != 1111) con /RD bajo y estable 3 ciclos de clk; el valor caduca a los 128 ciclos (2,56 us), así que con la pantalla apagada o en VBlank las escrituras por PPUDATA no ven la sustitución. Solo cambia las lecturas con A13 = 0 y A12 = 0; los patrones de sprites (A12 = 1) no se tocan |
 
 **MAP_CFG y la cabecera iNES (OS v13, `$BDFB`):** el OS guarda `cabecera[6] & $1B`
 (bits 0 mirroring, 1 batería, 3 cuatro pantallas, 4) en su estructura de la ROM. Una rutina con
@@ -164,7 +165,7 @@ testbenches vigilan esas reglas en todos los ciclos (tb_bus.vh) y hay mutaciones
 
 **Registros que usa el OS v13 en `$4400`:** 9, 10, 128–130, 132–134, 136, 138–140, más el 131
 (escrito de forma indirecta). 138 se **lee** en `$4401`, y la FPGA nunca conduce el bus, así que
-138–140 (y 9–10) son del CPLD. Libres conocidos: 135 (GG), 142 en adelante (el 137 es el volumen y el 141 el mapper alto con el submapper, propios).
+138–140 (y 9–10) son del CPLD. Libres conocidos: 135 (GG), 143 en adelante (el 142 es la fila roja, el 137 es el volumen y el 141 el mapper alto con el submapper, propios).
 
 **/RD de la PPU no sirve como reloj (hecho de hardware, 2026-11-05):** el primer MMC2/MMC4 cambiaba
 sus latches con el flanco de subida de /RD tomando `ppu_a` en ese instante. En el banco era idéntico a

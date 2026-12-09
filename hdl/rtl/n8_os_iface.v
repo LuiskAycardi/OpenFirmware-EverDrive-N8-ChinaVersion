@@ -25,6 +25,7 @@ module n8_os_iface (
     input  wire        bios_off,    // desde el CPLD: 1 = el OS corre desde PRG-RAM
     input  wire [13:0] ppu_a,
     input  wire        ppu_wr_n,
+    input  wire        ppu_rd_n,
 
     // configuración para el juego
     output reg  [7:0]  mapper_id,   // bits 7-0 del mapper
@@ -63,6 +64,7 @@ module n8_os_iface (
     localparam R_CART_CFG = 8'd136;
     localparam R_VOLUMEN  = 8'd137;
     localparam R_MAPPER_HI = 8'd141;
+    localparam R_FILA_ROJA = 8'd142;   // fila de tiles del fondo que se sirve desde el banco de los sprites
 
     localparam SHORT_IDLE = 26'd128;          // ciclos de clk sin M2
     localparam LONG_IDLE  = 26'h2000000;      // 2^25
@@ -76,6 +78,7 @@ module n8_os_iface (
     reg [7:0] prg_bank;     // ventana de 2 KB en $4800
     reg [5:0] ram_bank;     // ventana de 8 KB en $6000
     reg [6:0] chr_bank;     // bancos de 4 KB
+    reg [7:0] fila_roja;    // reg 142: bits 4-0 = fila de tiles (0-29), bit 6 = 1 también la fila siguiente, bit 7 = 1 apagado
     reg       long_reset;
     reg       m2_toggle;
 
@@ -98,6 +101,7 @@ module n8_os_iface (
         prg_bank   = 8'd0;
         ram_bank   = 6'd0;
         chr_bank   = 7'd0;
+        fila_roja  = 8'hFF;
         long_reset = 1'b0;
         m2_toggle  = 1'b0;
         m2_hist    = 4'd0;
@@ -122,6 +126,7 @@ module n8_os_iface (
             submapper <= 4'd0;
             hi_pend   <= 4'd0;
             sub_pend  <= 4'd0;
+            fila_roja <= 8'hFF;
         end else if (reg_win && wr && cpu_a[1:0] == 2'd1 && os_mode) begin
             case (reg_sel)
                 R_PRG_BANK: prg_bank  <= cpu_d;
@@ -133,6 +138,7 @@ module n8_os_iface (
                     submapper <= sub_pend;
                 end
                 R_MAPPER_HI: begin hi_pend <= cpu_d[3:0]; sub_pend <= cpu_d[7:4]; end
+                R_FILA_ROJA: fila_roja <= cpu_d;
                 R_PRG_SIZE: prg_size  <= cpu_d[4:0];
                 R_CHR_SIZE: begin chr_size <= cpu_d[5:0]; cfg[7] <= cpu_d[7]; end
                 R_CFG:      cfg[6:0]  <= cpu_d[6:0];
@@ -174,8 +180,29 @@ module n8_os_iface (
     assign prg_ram_en = m2 && (win_6000 || (bios_off && win_8000));
     assign prg_wr     = wr && m2;
 
+    // Fila roja: la PPU lee la nametable (A13 = 1, no la tabla de atributos) justo antes de los patrones de cada tile,
+    // así que la fila de la última lectura de NT (A9-A5) es la del tile cuyo patrón se pide a continuación. Con /RD
+    // bajo y estable 3 ciclos de clk (como mapper_mmc2) se guarda; el valor caduca a los 128 ciclos (2,56 us, más que
+    // los ~1,1 us entre la lectura de NT y la del plano alto) para que, con la pantalla apagada o en VBlank, una
+    // escritura por PPUDATA nunca vea la sustitución. Los patrones de sprites van con A12 = 1: no cambian.
+    reg [2:0] rd_s;
+    reg [4:0] nt_fila;
+    reg [6:0] nt_vigente;
+    initial begin rd_s = 3'b111; nt_fila = 5'd0; nt_vigente = 7'd0; end
+    always @(posedge clk) begin
+        rd_s <= {rd_s[1:0], ppu_rd_n};
+        if (rd_s == 3'b000 && ppu_a[13] && ppu_a[9:6] != 4'b1111) begin
+            nt_fila    <= ppu_a[9:5];
+            nt_vigente <= 7'd127;
+        end else if (nt_vigente != 7'd0)
+            nt_vigente <= nt_vigente - 7'd1;
+    end
+    wire [4:0] fila_sig = fila_roja[4:0] + 5'd1;
+    wire rojo = !fila_roja[7] && (nt_vigente != 7'd0) &&
+                ((nt_fila == fila_roja[4:0]) || (fila_roja[6] && nt_fila == fila_sig));
+
     wire [6:0] chr_bank_lo = chr_bank - 7'd1;
-    assign chr_a     = {ppu_a[12] ? chr_bank : chr_bank_lo, ppu_a[11:10]};
+    assign chr_a     = {(ppu_a[12] || (rojo && !ppu_a[13])) ? chr_bank : chr_bank_lo, ppu_a[11:10]};
     assign chr_en    = !ppu_a[13];
     assign chr_wr    = !ppu_wr_n && !ppu_a[13];
     assign ciram_en  = ppu_a[13];
