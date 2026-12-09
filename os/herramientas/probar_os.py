@@ -416,7 +416,7 @@ for nombre, prg16, chr8, mapper, r132, r133, r134, rbf in (
         comprobar('Inicio: vuelta de juego' in pan and contadores(m) == (2, 0, 1) and cursor_en(pan, nombre.split('.')[0]),
                   f'{nombre}: tras el reset, «vuelta de juego» 2/0/1 y el cursor sobre el juego')
 
-for nombre, mensaje in (('NOTAS.TXT', tx('m1')), ('SINRBF.NES', tx('m4') + '41'), ('FALTA.NES', tx('m5') + '101')):
+for nombre, mensaje in (('NOTAS.TXT', tx('m1')), ('SINRBF.NES', tx('m4') + '65'), ('FALTA.NES', tx('m5') + '101')):
     m = menu3(img3, nombre)
     ok = lanzar(m)
     m.correr(200_000, nmi_cada=9000)
@@ -2879,6 +2879,68 @@ m, ok = lanzar_gg(imgg, 'SMB.NES', estropear)
 prg_ok(m, ROM_SMB[1], 'GG con el overlay de otra compilación: el juego se lanza igual, sin parches')
 comprobar(ok and m.mapper == 0 and bytes(m.prgram[0x10280:0x10284]) != b'N8GG' and not m.sd.escrituras,
           'GG con el overlay ilegible: el registro de la vez anterior se invalida y no se escribe nada')
+
+# ------------------------------------------------------------------ NES 2.0: mappers 256-767 y submapper (reg 141)
+# MAPROUT.BIN de 1 KiB: el sector 1 tiene los RBF de los mappers 256-767 (índice = mapper - 256). El de 512 bytes (el de
+# todas las pruebas de arriba) no tiene sitio para ellos.
+def cab20(mapper, sub, semilla):
+    """ROM NES 2.0 de prueba: mapper de 12 bits y submapper en los bytes 6-8."""
+    return rom(2, 1, mapper, semilla=semilla, cola=[0x08 | (mapper & 0xF0), (sub << 4) | (mapper >> 8)] + [0] * 7)
+
+ROMS_N20 = [('M268.NES', cab20(268, 1, 11)), ('M524.NES', cab20(524, 3, 12)), ('M270.NES', cab20(270, 0, 13)),
+            ('M800.NES', cab20(800, 0, 14)),
+            # iNES 1.0 con basura en el byte 8 (tamaño de la PRG-RAM): no es NES 2.0, así que el reg 141 va a 0
+            ('INES.NES', rom(2, 1, 0, semilla=15, cola=[0, 0x55] + [0] * 7))]
+
+def imagen_n20(nombre, maprout_n20):
+    (t / 'edfc/MAPROUT.BIN').write_bytes(maprout_n20)
+    img = t / nombre
+    subprocess.run(['sh', str(RAIZ / 'tools/bios/hacer_sd.sh'), str(img), '32', 'si', str(t / 'edfc')], check=True,
+                   stdout=subprocess.DEVNULL)
+    dest = f'{img}@@{8192 * 512}'
+    for n, datos in (('EDFC/MAPS/100.RBF', rbf100), ('EDFC/MAPS/105.RBF', rbf105)) + tuple((n, r[0]) for n, r in ROMS_N20):
+        f = t / 'tmp.bin'
+        f.write_bytes(datos)
+        subprocess.run(['mcopy', '-i', dest, str(f), f'::{n}'], check=True)
+    (t / 'edfc/MAPROUT.BIN').write_bytes(maprout)             # el de 512 bytes de siempre
+    return img
+
+mp1k = bytearray([0xFF]) * 1024
+mp1k[0] = 100
+mp1k[512 + 12] = 100                      # mapper 268 -> 100.RBF
+mp1k[512 + 256 + 12] = 105                # mapper 524 -> 105.RBF
+img_n20 = imagen_n20('n20.img', mp1k)
+for nombre, mapper, reg141, rbf in (('M268.NES', 12, 0x11, rbf100), ('M524.NES', 12, 0x32, rbf105), ('INES.NES', 0, 0, rbf100)):
+    m = menu3(img_n20, nombre)
+    ok = lanzar(m)
+    comprobar(ok and m.mapper == mapper and m.fpga.get(141) == reg141 and m.cpu.pc < 0x0800,
+              f'NES 2.0 {nombre}: reg 141 = {reg141:02X} y reg 131 = {mapper} ({m.fpga.get(141)}, {m.mapper})')
+    cfg = m.fpga_cfgs[m.n_cfg:]
+    comprobar(len(cfg) == 1 and bytes(cfg[0][:len(rbf)]) == rbf, f'NES 2.0 {nombre}: el FPGA recibe el RBF del MAPROUT de 1 KiB')
+    prg = dict(ROMS_N20)[nombre][1]
+    comprobar(bytes(m.prgrom[:len(prg)]) == prg, f'NES 2.0 {nombre}: la PRG llega igual')
+    comprobar(not [e for e in m.log[m.n_log:] if e[0] == 'ESCRITURA_EN_FLASH'], f'NES 2.0 {nombre}: nada escrito en la flash')
+for nombre, mensaje in (('M270.NES', '270'), ('M800.NES', '800')):
+    m = menu3(img_n20, nombre)
+    ok = lanzar(m)
+    m.correr(200_000, nmi_cada=9000)
+    comprobar(not ok and tx('m4') + mensaje in m.pantalla() and not m.fpga_cfgs[m.n_cfg:] and m.mapper == 0xFF,
+              f'NES 2.0 {nombre}: sin RBF, «{tx("m4")}{mensaje}», el FPGA no se toca')
+m = menu3(img_n20, 'M268.NES')
+m.correr(200_000, nmi_cada=9000)
+comprobar(fila25(m.pantalla()).startswith('Mapper 268 '), f'NES 2.0 M268.NES: la información dice «Mapper 268» ({fila25(m.pantalla())})')
+
+img_n20v = imagen_n20('n20v.img', maprout)                    # MAPROUT antiguo, de 512 bytes
+for nombre in ('M268.NES', 'M524.NES'):
+    m = menu3(img_n20v, nombre)
+    ok = lanzar(m)
+    m.correr(200_000, nmi_cada=9000)
+    n = {'M268.NES': '268', 'M524.NES': '524'}[nombre]
+    comprobar(not ok and tx('m4') + n in m.pantalla() and not m.fpga_cfgs[m.n_cfg:] and m.mapper == 0xFF,
+              f'MAPROUT de 512 bytes: {nombre} da «{tx("m4")}{n}» y no toca el FPGA')
+m = menu3(img_n20v, 'INES.NES')
+ok = lanzar(m)
+comprobar(ok and m.mapper == 0 and m.fpga.get(141) == 0, 'MAPROUT de 512 bytes: un juego iNES se lanza igual')
 
 print('--- volcados de m.pantalla() (filas 26 y 27) ---')
 for titulo, pan in volcados:
