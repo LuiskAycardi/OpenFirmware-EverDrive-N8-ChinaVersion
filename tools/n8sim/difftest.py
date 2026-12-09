@@ -68,11 +68,21 @@ def ines(path):
             "byte6": h[6], "four_screen": bool(h[6] & 8), "battery": bool(h[6] & 2)}
 
 
+_RTL_MAPPERS = []
+
+
+def rtl_mappers():
+    """Los mappers que el selector de n8_top.v conoce (con RTL), por si hay alguno de 256 en adelante (NES 2.0)."""
+    if not _RTL_MAPPERS:
+        _RTL_MAPPERS.append(set(simtop.mapper_table(simtop.TOP.read_text())))
+    return _RTL_MAPPERS[0]
+
+
 def supported(info):
     if info is None:
         return "no es iNES"
-    if info["mapper"] > 255:
-        return "mapper >= 256"
+    if info["mapper"] > 255 and info["mapper"] not in rtl_mappers():
+        return "mapper >= 256 sin RTL"
     if info["prg_kb"] == 0 or info["prg_kb"] > 512:
         return "PRG > 512 KB"
     if info["chr_kb"] > 512:

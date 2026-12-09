@@ -27,7 +27,7 @@ def mapper_table(text):
         line = line.split("//", 1)[0]
         if line.strip().startswith("`"):
             continue
-        pending += [int(n) for n in re.findall(r"8'd(\d+)", line)]
+        pending += [int(n) for n in re.findall(r"(?:8|12)'d(\d+)", line)]
         m = re.search(r"g\s*=\s*(bus_\w+)", line)
         if m:
             for n in pending:

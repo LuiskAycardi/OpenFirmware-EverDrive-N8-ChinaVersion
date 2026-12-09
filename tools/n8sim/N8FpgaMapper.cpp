@@ -281,7 +281,11 @@ void N8FpgaMapper::InitMapper(RomData& romData)
 	NesHeader& h = romData.Info.Header;
 	uint8_t prg16 = h.PrgCount ? h.PrgCount : 1;
 	uint8_t chr8 = h.ChrCount;
-	uint8_t mapper = (uint8_t)((h.Byte6 >> 4) | (h.Byte7 & 0xF0));
+	// NES 2.0 (byte 7 bits 3-2 = 10): el byte 8 (mapper 11-8 y submapper) va tal cual al reg 141, como el OS propio
+	// (lanzar.s: l_n20). El mapper de 12 bits se compara entero: el 268 no es el 12.
+	bool nes20 = (h.Byte7 & 0x0C) == 0x08;
+	uint8_t n20 = nes20 ? h.Byte8 : 0;
+	uint16_t mapper = (uint16_t)(((h.Byte6 >> 4) | (h.Byte7 & 0xF0)) | ((n20 & 0x0F) << 8));
 	_mmc5=(mapper==5);
 	_ppuRam=_mmc5 || mapper==253;
 	_ppuRamFree=(mapper==253);
@@ -292,7 +296,9 @@ void N8FpgaMapper::InitMapper(RomData& romData)
 		{ 134, (uint8_t)(h.Byte6 & 0x1B) },
 		{ 136, 0 },
 		// El número de mapper de la cabecera, tal cual: como el OS propio (os/). El OS v13 cambiaba el 219 por 0 y
-		// el 220 por 4 (OS.BIN $B182); el RTL ya no deshace ese cambio.
+		// el 220 por 4 (OS.BIN $B182); el RTL ya no deshace ese cambio. El reg 141 (mapper alto y submapper) antes
+		// que el 131, que es el que lo recoge.
+		{ 141, n20 },
 		{ 131, (uint8_t)mapper },
 	};
 	// Solo el MMC2/MMC4 (9, 10) usa /RD en el RTL (latches con clk). Las reglas de tiempo de /RD del puente
