@@ -142,6 +142,17 @@ module n8_top (
         .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
         .ciram_a10(BUS[1]), .irq(BUS[0]) );
 
+    // Con el submapper y chr_raw (VRC2/4).
+`define N8_MAPPER_XSM(MOD, INST, BUS) \
+    wire [26:0] BUS; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .submapper(submapper), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]) );
+
     // Igual, para módulos con sonido de expansión: salida snd (nivel 0-1023 para audio_dac.v).
 `define N8_MAPPER_S(MOD, INST, BUS, SND) \
     wire [26:0] BUS; \
@@ -266,7 +277,7 @@ module n8_top (
     `N8_MAPPER(mapper_quattro,     m232, bus_232)
     // fase 3b: complejos (solo escrituras). Una instancia por familia: la variante sale de map_id.
     `N8_MAPPER(mapper_mmc2,        m009, bus_009)   // 9 y 10
-    `N8_MAPPER_X(mapper_vrc24,     m021, bus_021)   // 21, 22, 23, 25; 27, 183, 252
+    `N8_MAPPER_XSM(mapper_vrc24,    m021, bus_021)   // 21, 22, 23, 25; 27, 183, 252
     `N8_MAPPER_D(mapper_bandaifcg, m016, bus_016, do_016, doe_016)   // 16, 153, 157 y 159 (EEPROM serie)
     `N8_MAPPER(mapper_ss88006,     m018, bus_018)
     `N8_MAPPER_S(mapper_fme7,      m069, bus_069, snd_069)   // con el sonido Sunsoft 5B

@@ -42,6 +42,7 @@ module mapper_vrc24 (
     input  wire        rst,
     input  wire        clk,        // reloj del sistema (sin uso en este mapper)
     input  wire [7:0]  map_id,     // número de mapper (variantes de una misma familia)
+    input  wire [3:0]  submapper,  // NES 2.0 (reg 141): 21/23/25 con el chip exacto; 0 = heurística (OR)
 
     output wire [18:10] prg_a,
     output wire        prg_rom_en,
@@ -60,17 +61,22 @@ module mapper_vrc24 (
     wire IS21 = (map_id == 8'd21), IS22 = (map_id == 8'd22), IS23 = (map_id == 8'd23), IS25 = (map_id == 8'd25);
     wire IS27 = (map_id == 8'd27), IS183 = (map_id == 8'd183), IS252 = (map_id == 8'd252);
     wire A23 = IS183 || IS252;                                  // A0 = A2, A1 = A3
-    wire HAS_PRG_MODE = IS21 || IS25 || IS27;
-    wire HAS_IRQ      = !IS22;
+    // Submapper NES 2.0 (21: 1 VRC4a, 2 VRC4c; 23: 1 VRC4f, 2 VRC4e, 3 VRC2b; 25: 1 VRC4b, 2 VRC4d, 3 VRC2c). Con 0 (o
+    // iNES 1.0) se mezclan las dos conexiones posibles (OR) como siempre; con otro valor solo cuenta la del chip.
+    wire SM0   = (submapper == 4'd0);
+    wire SM2   = (submapper == 4'd2);                           // 21: VRC4c (A6/A7), 23: VRC4e (A2/A3), 25: VRC4d (A3/A2)
+    wire VRC2X = !SM0 && (IS23 || IS25) && (submapper == 4'd3); // VRC2b / VRC2c: sin IRQ ni modo de PRG, mirroring de 1 bit
+    wire HAS_PRG_MODE = IS27 || (!VRC2X && (SM0 ? (IS21 || IS25) : (IS21 || IS23 || IS25)));
+    wire HAS_IRQ      = !IS22 && !VRC2X;
 
     // ------------------------------------------------ traducción de A0/A1
-    wire a0 = IS21 ? (cpu_a[1] | cpu_a[6]) :
-              IS23 ? (cpu_a[0] | cpu_a[2]) :
-              IS25 ? (cpu_a[1] | cpu_a[3]) :
+    wire a0 = IS21 ? (SM0 ? (cpu_a[1] | cpu_a[6]) : SM2 ? cpu_a[6] : cpu_a[1]) :
+              IS23 ? (SM0 ? (cpu_a[0] | cpu_a[2]) : SM2 ? cpu_a[2] : cpu_a[0]) :
+              IS25 ? (SM0 ? (cpu_a[1] | cpu_a[3]) : SM2 ? cpu_a[3] : cpu_a[1]) :
               IS27 ? cpu_a[0] : A23 ? cpu_a[2] : cpu_a[1];
-    wire a1 = IS21 ? (cpu_a[2] | cpu_a[7]) :
-              IS23 ? (cpu_a[1] | cpu_a[3]) :
-              IS25 ? (cpu_a[0] | cpu_a[2]) :
+    wire a1 = IS21 ? (SM0 ? (cpu_a[2] | cpu_a[7]) : SM2 ? cpu_a[7] : cpu_a[2]) :
+              IS23 ? (SM0 ? (cpu_a[1] | cpu_a[3]) : SM2 ? cpu_a[3] : cpu_a[1]) :
+              IS25 ? (SM0 ? (cpu_a[0] | cpu_a[2]) : SM2 ? cpu_a[2] : cpu_a[0]) :
               IS27 ? cpu_a[1] : A23 ? cpu_a[3] : cpu_a[0];
     wire [2:0] page = cpu_a[14:12];          // $8000 -> 0 ... $F000 -> 7
     wire rom_wr = !romsel_n && !cpu_rw;
@@ -100,7 +106,7 @@ module mapper_vrc24 (
         end else if (rom_wr) begin
             case (page)
                 3'd0: prg0 <= cpu_d[4:0];
-                3'd1: if (!a1 || !HAS_PRG_MODE) mir <= IS22 ? {1'b0, cpu_d[0]} : cpu_d[1:0];
+                3'd1: if (!a1 || !HAS_PRG_MODE) mir <= (IS22 || VRC2X) ? {1'b0, cpu_d[0]} : cpu_d[1:0];
                       else prg_mode <= cpu_d[1];
                 3'd2: prg1 <= cpu_d[4:0];
                 3'd7: ;                                   // IRQ: vrc_irq
