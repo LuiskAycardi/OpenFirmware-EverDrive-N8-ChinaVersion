@@ -45,7 +45,7 @@
         .importzp ord_src, ord_k, ord_n
         .import leer_cabecera, l_prg16, l_chr8, l_cfg, arch_abrir, arch_leer
         .import fds_reconocer, fds_caras, fds_cod, fds_rev
-        .importzp l_mapper
+        .importzp l_mapper, l_n20
         .importzp dir_ent, dir_pos, clus
 
 ESC_ESPERA = 60                 ; fotogramas quieto con el nombre al principio antes de desplazarlo: 1 s
@@ -914,8 +914,12 @@ mensaje:
         pla
         cmp     #L_SINMAPPER
         bne     @m5
-        lda     l_mapper
-        jsr     hex_dst
+        lda     l_mapper                ; en decimal, con los bits 11-8 de NES 2.0
+        sta     w16
+        lda     l_n20
+        and     #$0F
+        sta     w16+1
+        jsr     dec16
         jmp     @sube
 @m5:    cmp     #L_SINRBF
         bne     @m7
@@ -1621,7 +1625,8 @@ info_de_ent:
         jsr     copia_src
         lda     l_mapper
         sta     w16
-        lda     #0
+        lda     l_n20
+        and     #$0F
         sta     w16+1
         jsr     dec16
         lda     #' '
@@ -1789,7 +1794,7 @@ copia_src:
 ; w16 (0-999) en decimal, sin ceros delante, en (dst) desde la columna Y (Y avanza).
 dec16:  lda     #0
         sta     impreso
-        ldx     #2
+        ldx     #3
 @d:     lda     #'0'
         sta     dig
 @s:     lda     w16                     ; ¿w16 >= 10^x?
@@ -2496,8 +2501,8 @@ nom_desp:
         .repeat PROF, i
         .byte   NOM * i
         .endrepeat
-pot10:  .byte   1, 10, 100
-pot10_hi: .byte 0, 0, 0
+pot10:  .byte   1, 10, 100, 1000 & $FF
+pot10_hi: .byte 0, 0, 0, 1000 >> 8
 n_punto: .byte  ".          "
 
 ; mensajes del lanzador (L_* de lanzar.s): sus textos y ayudas están en el bloque de idioma (textos.json: m1-m27, a1-a27)

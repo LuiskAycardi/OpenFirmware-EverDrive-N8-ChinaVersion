@@ -7,11 +7,11 @@
 ;   1. cabecera iNES: PRG, CHR, mapper, byte 6;
 ;      partidas (partida.s): primero se guarda la del juego anterior si quedó pendiente (si no se puede, no se
 ;      lanza nada); con pila (byte 6 bit 1), se busca o se crea EDFC/SAVE/<nombre>.srm y se copia a la PRG-RAM;
-;   2. EDFC/MAPROUT.BIN[mapper] = número del RBF ($FF = no hay);
+;   2. EDFC/MAPROUT.BIN[mapper] = número del RBF ($FF = no hay); 1 KiB: el sector 1 tiene los mappers 256-767 (NES 2.0);
 ;   3. EDFC/MAPS/NNN.RBF: tiene que estar contiguo, porque se pasa al FPGA con una sola lectura múltiple;
 ;   4. configurar el FPGA desde la RAM (ram_config): mientras se configura no hay nada en $8000-$FFFF;
 ;   5. copiar la PRG por la ventana $4800 (reg 128) y la CHR por la PPU (reg 130);
-;   6. regs 132 (PRG), 133 (CHR), 134 (byte 6 de la cabecera), 136 (reset corto), 137 (volumen), marca de partida pendiente (con
+;   6. regs 132 (PRG), 133 (CHR), 134 (byte 6 de la cabecera), 141 (byte 8 NES 2.0: mapper alto y submapper), 136 (reset corto), 137 (volumen), marca de partida pendiente (con
 ;      pila), marca en_juego y, desde la RAM, reg 131 = mapper y salto al vector de reset del juego.
 ;      (con .nes, antes de esos registros: trucos Game Genie de EDFC/GG/<nombre>.txt sobre la PRG copiada, gg.s)
 ; Volumen del sonido de expansión (reg 137): el paso del chip del mapper (vol_reg: FDS, VRC6, VRC7, 5B, N163, MMC5); un mapper
@@ -23,10 +23,10 @@
 
         .export l_sin_partida, r_ini, l_ent
         .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cfg, abrir_edfc
-        .exportzp l_mapper
+        .exportzp l_mapper, l_n20
         .import dir_abrir_raiz, dir_abrir, dir_buscar
         .import fds_reconocer, banco_marca, dir_lba, dir_idx
-        .import arch_abrir, arch_leer, arch_contiguo
+        .import arch_abrir, arch_leer, arch_avanzar, arch_contiguo
         .import arch_lba, arch_tam, arch_ini, fat_error, sector
         .import tramo_ini, tramo_sig, tr_lba, tr_n, tr_fin, fat_desp
         .importzp E_FIN, E_DATOS
@@ -43,6 +43,7 @@ REG_PRG_TAM  = 132
 REG_CHR_TAM  = 133
 REG_MAP_CFG  = 134
 REG_CART_CFG = 136
+REG_MAPPER_HI = 141             ; byte 8 de la cabecera NES 2.0: bits 3-0 = mapper 11-8, bits 7-4 = submapper (l_n20)
 REG_VOLUMEN  = 137              ; volumen del sonido de expansión: 0-8, 4 = calibrado (principal.s: opciones)
 VOL_CHIPS    = 7                ; mappers con chip de sonido de expansión (vol_mapper)
 VENTANA      = $4800
@@ -57,6 +58,7 @@ bloques:    .res 2              ; bloques que quedan del tramo
 cfg_n:      .res 2              ; bloques del RBF que faltan
 cfg_reg2:   .res 1              ; reg 2 durante la carga: tarjeta seleccionada y ráfaga
 l_mapper:   .res 1
+l_n20:      .res 1              ; NES 2.0: byte 8 de la cabecera (mapper alto y submapper); iNES, FDS: 0
 
         .segment "BSS"
 l_error:    .res 1
@@ -179,12 +181,36 @@ lanzar:
         jsr     arch_abrir
         jsr     arch_leer
         bcc     @tabla
-        jmp     falla_sd
-@tabla: ldx     l_mapper
-        lda     sector,x
-        sta     l_rbf
+@errsd: jmp     falla_sd
+        ; Sector 0: RBF de los mappers 0-255. Sector 1 (MAPROUT de 1 KiB): los de 256-767 (índice = mapper - 256).
+        ; Un MAPROUT de 512 bytes, o un mapper de 768 en adelante, no tiene RBF (L_SINMAPPER).
+@tabla: lda     l_n20
+        and     #$0F
+        beq     @leido
+        cmp     #3
+        bcs     @sinmap
+        lda     arch_tam+2
+        ora     arch_tam+3
+        bne     @s1
+        lda     arch_tam+1
+        cmp     #4
+        bcc     @sinmap
+@s1:    jsr     arch_avanzar
+        bcs     @errsd
+        jsr     arch_leer
+        bcs     @errsd
+        lda     l_n20
+        and     #$0F
+@leido: ldx     l_mapper                ; A = bits 11-8 del mapper (0, 1 o 2)
+        cmp     #2
+        bcs     @p2
+        lda     sector,x                ; (acarreo = 0: salta siempre)
+        bcc     @t
+@p2:    lda     sector+256,x
+@t:     sta     l_rbf
         cmp     #$FF
         bne     @rbf
+@sinmap:
         lda     #L_SINMAPPER
         jmp     falla
         ; ---- 3. EDFC/MAPS/NNN.RBF
@@ -402,16 +428,22 @@ lanzar:
         ldx     #REG_MAP_CFG
         lda     l_cfg
         jsr     fpga_reg
+        ldx     #REG_MAPPER_HI          ; siempre (también 0): que no quede el del juego anterior. Lo recoge el reg 131
+        lda     l_n20
+        jsr     fpga_reg
         ldx     #REG_CART_CFG
         lda     #0                      ; reset corto: el reset vuelve al OS
         jsr     fpga_reg
-        lda     l_mapper                ; el volumen del chip de sonido de este mapper (otros: 4, el calibrado)
+        lda     l_n20                   ; el volumen del chip de sonido de este mapper (otros: 4, el calibrado)
+        and     #$0F
+        bne     @vsin                   ; (mapper de 256 en adelante: sin chip)
+        lda     l_mapper
         ldy     #VOL_CHIPS - 1
 @vol:   cmp     vol_mapper,y
         beq     @vhay
         dey
         bpl     @vol
-        lda     #4
+@vsin:  lda     #4
         bne     @vreg
 @vhay:  ldx     vol_chip,y
         lda     vol_reg,x
@@ -449,6 +481,9 @@ tam_partida:
         lda     #0
         sta     pt_eep_tam
         sta     pt_eep_tam+1
+        lda     l_n20                   ; los mappers 256 en adelante (NES 2.0) no son los de 8 bits con el mismo nombre
+        and     #$0F
+        bne     @tam
         lda     l_mapper
         cmp     #159
         bne     @n16
@@ -497,16 +532,22 @@ tam_partida:
         asl
         dex
         jmp     @d
-@ines:  lda     l_mapper
+@ines:  lda     l_n20
+        and     #$0F
+        bne     @ya
+        lda     l_mapper
         cmp     #5
         bne     @ya
         lda     #64
 @fin:   sta     pt_sect_nueva
 @ya:    rts
 
-; Cabecera iNES / NES 2.0 que hay en `sector`: l_prg16, l_chr8, l_cfg (byte 6 & $1B), l_trainer y l_mapper.
+; Cabecera iNES / NES 2.0 que hay en `sector`: l_prg16, l_chr8, l_cfg (byte 6 & $1B), l_trainer, l_mapper (bits 7-0) y
+; l_n20 (byte 8 de NES 2.0).
 ; Acarreo = 1 si no se puede lanzar (A = L_NOINES, L_TAM o L_SINMAPPER). La usa también el menú (información).
 leer_cabecera:
+        lda     #0
+        sta     l_n20
         ldx     #3
 @firma: lda     sector,x
         cmp     firma_ines,x
@@ -542,7 +583,8 @@ leer_cabecera:
         sta     l_mapper
         ; Byte 7 (nibble alto del mapper), según el formato de la cabecera (regla de nesdev.org):
         ;   bits 3-2 = 10: NES 2.0. Vale siempre, aunque los bytes 12-15 tengan datos (región, mando...). Los
-        ;     bits 8-11 del mapper (byte 8) y los de tamaño (byte 9) tienen que ser 0: no hay RBF ni sitio para más.
+        ;     bits de tamaño (byte 9) tienen que ser 0 (no hay sitio para más). El byte 8 (mapper 11-8 y submapper)
+        ;     se guarda entero en l_n20: sin RBF para ese mapper, lanzar() da L_SINMAPPER.
         ;   bits 3-2 = 00 y bytes 12-15 a cero: iNES. Vale.
         ;   lo demás: cabecera antigua con basura en 7-15 («DiskDude!»): solo el nibble bajo.
         lda     sector+7
@@ -555,11 +597,8 @@ leer_cabecera:
         sec
         rts
 @n20:   lda     sector+8
-        and     #$0F
-        beq     @alto
-        lda     #L_SINMAPPER
-        sec
-        rts
+        sta     l_n20
+        jmp     @alto
 @ines:  cmp     #0
         bne     @ya
         lda     sector+12
