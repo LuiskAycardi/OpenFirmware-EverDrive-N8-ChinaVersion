@@ -686,3 +686,76 @@ se quede el nuevo hay que dejarle la misma fecha que tenía el anterior (`touch 
 mappers suman 286 LE. MAPROUT (`gen_maprout.py`): 268, 286 y 319 apuntan al 104 en el sector 1 (bytes 524, 542 y 575 = 512 + mapper - 256); el
 resto del MAPROUT no cambia.
 
+
+
+## Submapper NES 2.0 en los mappers que ya existían (fase A2, 2026-12-09)
+
+Con la fase A el OS pasa el submapper a la FPGA (reg 141, bits 7-4; `submapper` en `n8_top.v`). Esta fase lo usa donde cambia
+el comportamiento. **Con submapper 0 o iNES 1.0 cada mapper sigue con su heurística de siempre** (comprobado: copias de las ROMs
+con el submapper puesto a 0, hashes de fotograma del N8 idénticos entre el RTL de antes y el de ahora: VRC 13 de 13, 185/78/71/4
+9 de 9). Macros nuevas en `n8_top.v`: `N8_MAPPER_XSM` (con `chr_raw`) y `N8_MAPPER_XDSM` (con lectura de registros y `chr_raw`);
+`N8_MAPPER_SM` ya existía.
+
+**Método:** `difftest.py --instancias --clk-auto --rtl`, 1200 fotogramas, contra Mesen2 (que sí respeta el submapper), con las
+ROMs NES 2.0 de la colección con submapper != 0 que caben en el N8. «Antes» con el RTL del último commit; «después» con el
+nuevo. Si salían idénticas, el mapper no se toca.
+
+| Mapper / submapper | ROMs | Antes | Después | Cambio |
+|---|---|---|---|---|
+| 21.1/2, 23.1/2/3, 25.1/2/3 (+ 22) | 43 | 27 ok, 12 menor, 4 diverge | 27 ok, 13 menor, 3 diverge (Guardian 5, 25.1: diverge → menor) | sí: líneas de dirección exactas |
+| 185.4-7 | 11 | 10 ok, 1 diverge (Seicross) | 11 ok | sí: diodos de la protección |
+| 78.1/78.3 | 2 | Holy Diver diverge, Cosmo Carrier menor | Holy Diver ok, Cosmo Carrier menor (igual) | sí: placa por submapper |
+| 4.3 (MC-ACC) | 15 | 11 ok, 2 menor, 2 diverge | 13 ok, 2 menor (Mickey's Safari de diverge a menor) | sí: IRQ cada 8 bajadas de A12 |
+| 4.1 (MMC6), 4.2, 4.4, 4.5 | 9 | 9 ok | (no se toca) | no: ya idénticas |
+| 16.4/16.5 | 17 | 10 ok, 7 menor, 0 diverge | (no se toca) | no: ya decodifica por rango |
+| 34.1/34.2 | 11 (+4 sub 0) | 14 ok, 1 diverge (Kart Racer, submapper 0) | (no se toca) | no: `cfg[7]` ya distingue BNROM/NINA |
+| 210.1/210.2 | 14 | 14 ok | (no se toca) | no: ya idénticas |
+| 1.5 (SEROM) | 12 (+3 sub 0) | 15 ok | (no se toca) | no: ya idénticas |
+| 232.1 (Aladdin) | 7 (+1 sub 0) | 8 ok | (no se toca) | no: ya idénticas |
+| 71.1 (Fire Hawk) | 2 | 2 menor (8 px) | igual | no: se probó el control de pantalla de Mesen2 desde el principio y el N8 salió idéntico; se quitó |
+| 176.x | 14 (6 de sub 0) | 9 ok, 2 menor, 3 diverge | (no se toca) | no: Mesen2 no mira el submapper del FK23C; los que divergen son de otra causa |
+
+No hay ROMs con submapper != 0 en 2/3/7 (conflictos de bus: informativo), 19.x (mezcla de audio) ni 176.1/5 que quepan en el N8
+(PRG > 512 KB), y no se implementan.
+
+### VRC2/VRC4 (`mapper_vrc24.v`)
+- 21: 1 = VRC4a (A0 = A1, A1 = A2), 2 = VRC4c (A0 = A6, A1 = A7). 23: 1 = VRC4f y 3 = VRC2b (A0 = A0, A1 = A1), 2 = VRC4e (A0 = A2,
+  A1 = A3). 25: 1 = VRC4b y 3 = VRC2c (A0 = A1, A1 = A0), 2 = VRC4d (A0 = A3, A1 = A2). Con submapper 0 se mezclan (OR) como antes.
+- VRC2 (23.3 y 25.3): sin IRQ, sin modo de PRG y mirroring de 1 bit (D0). 23.1/23.2 y 25.1/25.2 son VRC4 (con modo de PRG e IRQ).
+- **Diferencia con Mesen2:** trata el 23.1 como VRC2b (sin IRQ ni modo de PRG); aquí es VRC4f, como dice NESdev. Las tres ROMs de 23.1
+  de la colección (Crisis Force muestra, World Hero y su variante) divergen igual que antes: en World Hero se ve que el N8 dibuja bien
+  el juego y Mesen2 no. Guardian 5 (25.1) sale con el mapa roto en Mesen2 y bien en el N8; con las líneas exactas baja de diverge a menor.
+- El `$6000` de microhilo del VRC2 (un bit de lectura) sigue sin implementar.
+
+### CNROM protegido, 185 (`mapper_cnrom.v`)
+- Submapper 4-7: la CHR se activa solo si D1-D0 de la escritura valen (submapper - 4); con 0, la regla de siempre ((D & $0F) != 0 y D != $13).
+  Seicross (185.4) escribe $21 y luego $20: con la regla de 0 queda sin CHR (pantalla en blanco), con la del submapper 4 arranca como en Mesen2.
+- Mesen2 emula el conflicto de bus (dato AND byte de la ROM); el N8 no ve la ROM durante una escritura, así que depende de que el juego escriba
+  valores sin conflicto (los de la colección lo hacen).
+
+### Jaleco JF-16 / Irem IF-12, 78 (`mapper_jaleco78.v`)
+- Submapper 3 = Holy Diver (D3: 1 vertical, 0 horizontal); 1 = Cosmo Carrier (D3: pantalla única); con 0 sigue mandando `cfg[3]` (la marca de
+  4 pantallas de las cabeceras iNES de Holy Diver). La cabecera NES 2.0 de Holy Diver no lleva esa marca, por eso salía mal.
+
+### MC-ACC, mapper 4 submapper 3 (`mapper_mmc3.v`)
+- Basado en la descripción pública (NESdev / investigación de Krikzz citada en Mesen2, solo leída): el contador del IRQ solo cuenta una de
+  cada 8 bajadas de A12 (la primera tras reiniciar el preescalador; `$C001` lo reinicia) en lugar de cada subida filtrada. Se usa un filtro de
+  3 muestras propio, igual que `a12_filter`. Resto como un MMC3 (puerto `submapper` nuevo; las instancias de los grupos 1 y 2 lo reciben a 0).
+- Resultado en la colección (15 ROMs): Crash Dummies de diverge a idéntico, Spider-Man de menor a idéntico, Mickey's Safari de diverge a
+  menor (1 píxel desde el fotograma 1032), Terminator 2 sigue en menor (6 px en vez de 8).
+- El MMC6 (4.1) no se toca: StarTropics I y II salen idénticos con la detección por `$8000` D5.
+
+### Trampa del banco de pruebas (importante)
+Cada carpeta `tools/n8sim/homes/wN` lleva **su propia copia de `MesenCore.so`**, que el ejecutable `Mesen` extrajo la primera vez de sus recursos
+(la versión vieja, sin el reg 141). Copiar el núcleo nuevo a `run/` no basta: hay que copiarlo también a cada `homes/wN` con `cp -p` (para conservar la
+fecha `2026-11-26 22:43:08` que `Mesen` compara). Con el núcleo viejo el submapper no llega a la FPGA y los difftest «después» salen idénticos a los de antes
+sin que el RTL esté mal (las primeras pasadas de esta fase salieron así). Comprobación: `cmp homes/w0/MesenCore.so run/MesenCore.so`.
+
+### Ocupación y RBF (2026-12-09)
+| RBF | Antes | Después | Uso | Holgura `clk` |
+|---|---|---|---|---|
+| 100 (VRC2/4, 185 y MMC3 con MC-ACC) | 3042 LE | **3105 LE** | 67 % | +8,5 ns |
+| 101 (78) | 2544 LE | **2546 LE** | 55 % | +4,5 ns |
+
+Los dos quedan por debajo del 85 % (3917 LE) y con 88 de 89 pines. `mapper_mmc3b` y `mapper_mmc3c` solo reciben `submapper` a 0 (sin cambio de
+lógica), así que sus RBF (102 y el que lleve el 3c) no se recompilaron. MAPROUT no cambia. Banco de pruebas: `hdl/sim/tb_nes20_sub.v`.
