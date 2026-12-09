@@ -21,7 +21,7 @@
         .include "os.inc"
 
         .import sector, arch_ini, arch_reabrir, arch_leer, arch_avanzar, arch_abrir, dir_buscar, fat_error
-        .import abrir_edfc, n_nsfplay, r_ini, l_prg16, l_chr8, l_cfg, pt_eep_tam, vol_reg
+        .import abrir_edfc, n_nsfplay, r_ini, l_prg16, l_chr8, l_cfg, pt_eep_tam, vol_reg, idioma_cargado
         .importzp nombre, l_mapper, l_nsf, nsf_volv, ns_atam, ns_e
 
 NSFOVL_SEC = 2                  ; sectores de este trozo (nsf.s; n8os.cfg: NSFO mide NSFOVL_SEC * 512)
@@ -126,7 +126,8 @@ prep:   ldx     #3
 
 ; ---- nsf_carga
 carga:
-        ; ---- el reproductor: EDFC/NSFPLAY.BIN, detrás de este trozo (8 sectores), a 0x7F000
+        ; ---- el reproductor: EDFC/NSFPLAY.BIN, detrás de este trozo (8 sectores por idioma: inglés, español y
+        ;      portugués; el del idioma del menú), a 0x7F000
         jsr     abrir_edfc
         bcc     :+
         jmp     @sd
@@ -145,7 +146,14 @@ carga:
         sec
         rts
 @hay:   jsr     arch_abrir
-        lda     #NSFOVL_SEC             ; (los primeros sectores son este trozo)
+        lda     idioma_cargado          ; 0 inglés, 1 español, 2 portugués ($FF, a medio copiar: inglés)
+        cmp     #3
+        bcc     :+
+        lda     #0
+:       asl
+        asl
+        asl
+        adc     #NSFOVL_SEC             ; (acarreo = 0) los primeros sectores son este trozo y los idiomas de antes
         sta     ns_k
 @salta: jsr     arch_avanzar
         bcc     :+

@@ -42,11 +42,18 @@ el calibrado.
 La ROM del OS de la 1.1.1 tenía unos 40 bytes libres. En la ROM solo va `nsf.s`: reconocer la firma `NESM` (también
 para la fila de información del menú, que enseña el título) y leer el resto del lanzador. Ese resto (`nsf_ovl.s`,
 segmento `NSFOVL`) se enlaza con el OS para correr en `$D500`, pero ld65 lo deja en `build/NSFOVL.BIN` (1 KiB) y el
-Makefile lo pone **al principio de `EDFC/NSFPLAY.BIN`**, delante del reproductor:
+Makefile lo pone **al principio de `EDFC/NSFPLAY.BIN`**, delante del reproductor en los tres idiomas del menú:
 
 ```
-NSFPLAY.BIN (5120 bytes) = NSFOVL.BIN (2 sectores: el lanzador) + nsfplay_banco.bin (8 sectores: el reproductor)
+NSFPLAY.BIN (13312 bytes) = NSFOVL.BIN (2 sectores: el lanzador)
+                          + nsf_en/banco.bin + nsf_es/banco.bin + nsf_pt/banco.bin (8 sectores cada uno)
 ```
+
+El lanzador copia el banco del idioma que muestra el menú (`idioma_cargado`: 0 inglés, 1 español, 2 portugués; si
+está a medio copiar, el inglés). `gen_pantalla.py SALIDA idioma` genera los textos de cada banco (tabla `TXT`); el
+código es el mismo en los tres. Para que quepan: los tiles de más van en `$A0-$FF` y `$10-$1F` (las repeticiones de
+los textos, `$02-$0F`), la banda roja la dibuja el código y la fuente del banco llega hasta `$7A` (`` ` { | } ~ ``
+salen como espacio en el título, el autor y los derechos).
 
 `nsf_prep` y `nsf_carga` leen esos 2 sectores a la zona de trabajo (`$D500`, la del índice del orden alfabético) y
 saltan a ellos. Si el lanzamiento falla, `principal.s` vuelve a recorrer la carpeta (lo hace tras cualquier fallo) y
@@ -90,7 +97,6 @@ vblank) y el siguiente el reloj, el botón y el avance.
 - NSF con el chip del FDS: no (piden RAM en `$6000-$DFFF`); el menú lo dice.
 - VRC7: el NSF suena sin el chip (sale en rojo en la pantalla). Faltaría un RBF con el VRC7.
 - Un NSF que use dos chips que no caben en el mismo RBF (muy pocos).
-- La pantalla del reproductor está en español; el menú, en los tres idiomas.
 
 ## Pruebas
 

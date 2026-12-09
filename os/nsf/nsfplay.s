@@ -345,12 +345,13 @@ vivo:   lda     n_cuadros               ; el reloj: los fotogramas tocados desde
         lda     #T_MIN_N
         sta     PPUDATA
         bne     @barra
-@no:    lda     #T_NO_N
+@no:    lda     #T_NO_1                 ; «no» / «off» / «não» (3 casillas, del idioma del banco)
         sta     PPUDATA
-        lda     #T_NO_O
+        lda     #T_NO_2
+        sta     PPUDATA
+        lda     #T_NO_3
         sta     PPUDATA
         lda     #T_NEGRO
-        sta     PPUDATA
         sta     PPUDATA
         sta     PPUDATA
 @barra: lda     #T_NEGRO
@@ -710,7 +711,10 @@ subir_fuente:
         lda     #$20
         sta     n
 @f:     lda     n
-        jsr     glifo
+        cmp     #$7B                    ; ` { | } ~ no van en el banco (sitio): un espacio
+        bcc     :+
+        lda     #$20
+:       jsr     glifo
         jsr     glifo_plano
         lda     #0
         jsr     ocho
@@ -730,11 +734,11 @@ subir_fuente:
         cpx     #ALTAS_N
         bne     @al
         ldx     #0
-@t:     txa                             ; código: $A0 + X (luego $01-$1F: el $00 no se usa)
+@t:     txa                             ; código: $A0 + X (luego $10-$1F; $02-$0F son repeticiones en los textos)
         clc
         adc     #$A0
         bcc     :+
-        adc     #0
+        adc     #$0F
 :       jsr     dir_tile
         lda     tiles_est,x
         sta     n
@@ -813,7 +817,7 @@ dir_tile:                               ; PPUADDR = A * 16
         lda     t
         sta     PPUADDR
         rts
-; p = fuente + (A - $20) * 8; los de $80-$9F van tras $7F en el orden de `altas`
+; p = fuente + (A - $20) * 8; los de $80-$9F van tras $7A en el orden de `altas`
 glifo:  cmp     #$80
         bcc     @f
         ldy     #0
@@ -822,7 +826,7 @@ glifo:  cmp     #$80
         iny
         bne     :-
 :       tya
-        ora     #$80
+        adc     #$7A                    ; (acarreo = 1 por el cmp igual) -> $7B + Y: van tras $7A en `fuente`
 @f:     sec
         sbc     #$20
         sta     p
@@ -897,6 +901,15 @@ pantalla:
         inx
         bne     @a
 @at:
+        lda     #$20                    ; la banda roja (fila 2): 32 tiles iguales, más corta en código que en los textos
+        sta     PPUADDR
+        lda     #$40
+        sta     PPUADDR
+        lda     #T_BANDA
+        ldx     #32
+:       sta     PPUDATA
+        dex
+        bne     :-
         lda     #<textos                ; los textos fijos: dirección de la PPU (2 bytes) y bytes hasta el 0
         sta     p
         lda     #>textos
@@ -913,9 +926,9 @@ pantalla:
         jsr     avanza
         cmp     #0
         beq     @t
-        cmp     #2                      ; $02-$1F: el anterior otras tantas veces
+        cmp     #2                      ; $02-$0F: el anterior otras tantas veces
         bcc     @w
-        cmp     #$20
+        cmp     #$10
         bcs     @w
         tax
         lda     t

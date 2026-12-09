@@ -38,18 +38,21 @@ $(B)/OS.BIN: $(OBJS) n8os.cfg
 	python3 -I herramientas/comprobar_os.py $@ $(B)/os.map
 
 # EDFC/NSFPLAY.BIN: el lanzador de NSF que no cabe en la ROM del OS (nsf_ovl.s: ld65 lo deja en build/NSFOVL.BIN al
-# enlazar el OS, 1 KiB) y detrás el reproductor (nsf/nsfplay.s), el banco de 4 KiB que el OS copia al banco 127 de la
-# SRAM PRG. Ver docs/reproductor-nsf.md.
-$(B)/pantalla.inc: nsf/gen_pantalla.py | $(B)
-	python3 -I nsf/gen_pantalla.py $@
+# enlazar el OS, 1 KiB) y detrás el reproductor (nsf/nsfplay.s) en inglés, español y portugués: tres bancos de 4 KiB,
+# de los que el OS copia el del idioma del menú al banco 127 de la SRAM PRG. Ver docs/reproductor-nsf.md.
+NSF_IDIOMAS := en es pt
 
-$(B)/nsfplay_banco.bin: nsf/nsfplay.s nsf/nsfplay.cfg $(B)/fuente.glf $(B)/pantalla.inc | $(B)
-	ca65 -I $(B) --bin-include-dir $(B) -o $(B)/nsfplay.o nsf/nsfplay.s
-	ld65 -C nsf/nsfplay.cfg -o $@ -m $(B)/nsfplay.map $(B)/nsfplay.o
+$(B)/nsf_%/pantalla.inc: nsf/gen_pantalla.py | $(B)
+	mkdir -p $(@D)
+	python3 -I nsf/gen_pantalla.py $@ $*
 
-$(B)/NSFPLAY.BIN: $(B)/OS.BIN $(B)/nsfplay_banco.bin
-	cat $(B)/NSFOVL.BIN $(B)/nsfplay_banco.bin > $@
-	@test $$(stat -c %s $@) -eq 5120 || (echo "NSFPLAY.BIN no mide 5120 bytes"; rm -f $@; exit 1)
+$(B)/nsf_%/banco.bin: nsf/nsfplay.s nsf/nsfplay.cfg $(B)/fuente.glf $(B)/nsf_%/pantalla.inc
+	ca65 -I $(B)/nsf_$* -I $(B) --bin-include-dir $(B) -o $(B)/nsf_$*/nsfplay.o nsf/nsfplay.s
+	ld65 -C nsf/nsfplay.cfg -o $@ -m $(B)/nsf_$*/nsfplay.map $(B)/nsf_$*/nsfplay.o
+
+$(B)/NSFPLAY.BIN: $(B)/OS.BIN $(foreach l,$(NSF_IDIOMAS),$(B)/nsf_$(l)/banco.bin)
+	cat $(B)/NSFOVL.BIN $(foreach l,$(NSF_IDIOMAS),$(B)/nsf_$(l)/banco.bin) > $@
+	@test $$(stat -c %s $@) -eq 13312 || (echo "NSFPLAY.BIN no mide 13312 bytes"; rm -f $@; exit 1)
 
 $(B):
 	mkdir -p $@

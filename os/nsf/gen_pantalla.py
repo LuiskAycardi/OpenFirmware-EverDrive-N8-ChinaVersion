@@ -3,7 +3,7 @@
 # recuadros negros y los dibujos: barras, botones, banda roja) y los textos fijos ya codificados. GPL-3.0-or-later.
 #
 # Patrón de fondo (256 tiles): $20-$9F la fuente del OS en el color 1 (como siempre); los tiles de más van desde
-# $A0 seguidos ($A0-$FF y luego $01-$1F; el $00 no, que acaba los textos). Cada uno se arma al arrancar desde un glifo de la fuente o un dibujo propio
+# $A0 seguidos ($A0-$FF y luego $10-$1F; el $00 acaba los textos y $02-$0F son repeticiones). Cada uno se arma al arrancar desde un glifo de la fuente o un dibujo propio
 # de 1 plano, con un estilo:
 #   0 color 1            1 color 2            4 color 3 (los dos planos)
 #   2 color 1 sobre 3    3 color 2 sobre 3    (texto en los recuadros negros)
@@ -12,9 +12,22 @@
 import sys
 
 SALIDA = sys.argv[1] if len(sys.argv) > 1 else 'pantalla.inc'
+IDIOMA = sys.argv[2] if len(sys.argv) > 2 else 'es'       # en, es o pt: un banco del reproductor por idioma (Makefile)
+
+# Los textos de cada idioma (el OS copia el banco del idioma del menú: nsf_ovl.s). «no» = el avance automático apagado
+# (3 casillas como mucho). Las mayúsculas van sin tilde: la fuente no las tiene.
+TXT = {
+    'en': dict(titulo='TITLE:', autor='AUTHOR:', derechos='COPYRIGHT:', pista='TRACK', auto='Auto',
+               a_pista='track', a_avance='advance', a_pausa='pause', a_nuevo='restart', a_menu='back to menu', no='off'),
+    'es': dict(titulo='TITULO:', autor='AUTOR:', derechos='DERECHOS:', pista='PISTA', auto='Auto',
+               a_pista='pista', a_avance='avance', a_pausa='pausa', a_nuevo='de nuevo', a_menu='volver al menú', no='no'),
+    'pt': dict(titulo='TITULO:', autor='AUTOR:', derechos='DIREITOS:', pista='FAIXA', auto='Auto',
+               a_pista='faixa', a_avance='avanço', a_pausa='pausa', a_nuevo='de novo', a_menu='voltar ao menu', no='não'),
+}[IDIOMA]
 
 # glifos de la fuente del OS (fuente.glf: $20-$9F)
 ESP = {'á': 0x80, 'é': 0x81, 'í': 0x82, 'ó': 0x83, 'ú': 0x84, '▶': 0x92, '◀': 0x93}
+ESP.update({c: 0x96 + i for i, c in enumerate('ãõâêôçàÂ')})   # portugués (herramientas/fuente.py)
 
 # dibujos propios (8 filas, bit 7 = izquierda)
 GRAF = {
@@ -49,7 +62,7 @@ cod = {}
 def tile(clave, graf, src, est):
     if clave in cod: return cod[clave]
     i = len(tiles)
-    c = 0xA0 + i if i < 96 else i - 96 + 1          # sin el $00 (los textos acaban en 0)
+    c = 0xA0 + i if i < 96 else 0x10 + i - 96       # luego $10-$1F ($00 acaba los textos, $02-$0F son repeticiones)
     tiles.append((clave, graf, src, est)); cod[clave] = c
     return c
 def glifo(ch): return ESP.get(ch, ord(ch))
@@ -90,13 +103,13 @@ def TB(f, c, bytes_): textos.append((fila(f, c), bytes_))
 
 T(1, 1, ('b', 'OPENFIRMWARE - NSF PLAYER'))
 T(1, 27, ('r', 'NSF5'))
-TB(2, 0, [cod[('G', 'banda')]] * 32)
-T(4, 1, ('r', 'TITULO:'))
-T(6, 1, ('r', 'AUTOR:'))
-T(8, 1, ('r', 'DERECHOS:'))
-T(11, 1, ('r', 'PISTA'))
+# (la banda roja de la fila 2 la dibuja el código: 32 tiles iguales)
+T(4, 1, ('r', TXT['titulo']))
+T(6, 1, ('r', TXT['autor']))
+T(8, 1, ('r', TXT['derechos']))
+T(11, 1, ('r', TXT['pista']))
 # recuadro de «Auto» (fila 18, columnas 2-29): lo que cambia lo escribe `vivo`
-TB(18, 2, [NEGRO] + cod_texto([('cr', 'Auto')]) + [NEGRO] * 23)
+TB(18, 2, [NEGRO] + cod_texto([('cr', TXT['auto'])]) + [NEGRO] * (27 - len(TXT['auto'])))
 # botones (filas 20-23) y sus letras (fila 24)
 marco = [['m_si', 'm_s', 'm_s', 'm_sd'], ['m_i', None, None, 'm_d'], ['m_i', None, None, 'm_d'], ['m_ii', 'm_in', 'm_in', 'm_id']]
 for x, ic in ((7, 'izq'), (14, 'play'), (21, 'der')):
@@ -110,22 +123,27 @@ T(24, 8, ('b', 'L')); T(24, 15, ('b', 'A')); T(24, 22, ('b', 'R'))
 # ayuda (filas 25-27, columnas 2-29)
 def ayuda(trozos):
     b = cod_texto(trozos)
+    assert len(b) <= 27, f'ayuda demasiado larga: {len(b)}'
     return [NEGRO] + b + [NEGRO] * (28 - 1 - len(b))
-TB(25, 2, ayuda([('cb', '◀ ▶'), ('cb', ' '), ('cr', 'pista'), ('cb', '      '), ('cb', '▲ ▼'), ('cb', ' '), ('cr', 'avance')]))
-TB(26, 2, ayuda([('cb', 'B'), ('cb', ' '), ('cr', 'pausa'), ('cb', '        '), ('cb', 'A'), ('cb', ' '), ('cr', 'de nuevo')]))
-TB(27, 2, ayuda([('cb', 'RESET'), ('cb', ' '), ('cr', 'volver al menú')]))
+# la segunda columna de la ayuda empieza siempre en la casilla 16 del recuadro (15 tras el negro inicial)
+def dos(a, ta, b, tb):
+    iz = cod_texto([('cb', a), ('cb', ' '), ('cr', ta)])
+    return ayuda([('cb', a), ('cb', ' '), ('cr', ta), ('cb', ' ' * (15 - len(iz))), ('cb', b), ('cb', ' '), ('cr', tb)])
+TB(25, 2, dos('◀ ▶', TXT['a_pista'], '▲ ▼', TXT['a_avance']))
+TB(26, 2, dos('B', TXT['a_pausa'], 'A', TXT['a_nuevo']))
+TB(27, 2, ayuda([('cb', 'RESET'), ('cb', ' '), ('cr', TXT['a_menu'])]))
 
 # nombres de los chips en rojo (los que no suenan) y «PAL»
 CHIPS = ['VRC6', 'VRC7', 'FDS', 'MMC5', 'N163', '5B']
 rojos = [cod_texto([('r', n)]) for n in CHIPS]
 pal = cod_texto([('r', 'PAL')])
 min_ = cod_texto([('cr', 'min')])
-no_ = cod_texto([('cb', 'no')])
+no_ = cod_texto([('cb', (TXT['no'] + '   ')[:3])])
 
-assert len(tiles) <= 97, f'demasiados tiles: {len(tiles)}'   # $02-$1F quedan libres: repeticiones en los textos
+assert len(tiles) <= 112, f'demasiados tiles: {len(tiles)}'  # $A0-$FF y $10-$1F
 
 def rle(b):
-    # repeticiones: un byte de $02-$1F = el anterior otras tantas veces
+    # repeticiones: un byte de $02-$0F = el anterior otras tantas veces
     o, i = [], 0
     while i < len(b):
         j = i
@@ -133,12 +151,12 @@ def rle(b):
         n = j - i
         o.append(b[i]); n -= 1
         while n >= 2:
-            k = min(n, 0x1F); o.append(k); n -= k
+            k = min(n, 0x0F); o.append(k); n -= k
         o += [b[i]] * n
         i = j
     return o
 
-# glifos de $80-$9F que hacen falta (la fuente sube entera solo hasta $7F)
+# glifos de $80-$9F que hacen falta (la fuente sube entera solo hasta $7A)
 altas = sorted({x for _, b in textos for x in b if 0x80 <= x < 0xA0} | {s for _, g, s, e in tiles if not g and s >= 0x80})
 
 L = ['; Generado por gen_pantalla.py: no editar. GPL-3.0-or-later.', f'TILES_N   = {len(tiles)}']
@@ -149,9 +167,9 @@ L += [f'T_CIFRA   = ${cod[("BW", "0")]:02X}             ; cifras 0-9 en el recua
       f'T_NEGRO   = ${NEGRO:02X}', f'T_BLQ_V   = ${cod[("BW", "bloque")]:02X}', f'T_BLQ_G   = ${cod[("BR", "bloque")]:02X}',
       f'T_PLAY    = ${cod[("G", "play0")]:02X}             ; 4 tiles: ▶ (y luego los 4 de ❚❚)', f'T_PAUSA   = ${cod[("G", "pausa0")]:02X}',
       f'T_MIN_M   = ${min_[0]:02X}', f'T_MIN_I   = ${min_[1]:02X}', f'T_MIN_N   = ${min_[2]:02X}',
-      f'T_NO_N    = ${no_[0]:02X}', f'T_NO_O    = ${no_[1]:02X}']
+      f'T_NO_1    = ${no_[0]:02X}', f'T_NO_2    = ${no_[1]:02X}', f'T_NO_3    = ${no_[2]:02X}']
 L.append('.segment "FUENTE"')
-L.append('fuente: .incbin "fuente.glf", 0, 768          ; $20-$7F')
+L.append('fuente: .incbin "fuente.glf", 0, 728          ; $20-$7A (` { | } ~ no: sitio)')
 for a in altas: L.append(f'        .incbin "fuente.glf", ${(a - 0x20) * 8:03X}, 8  ; ${a:02X}')
 L.append(f'ALTAS_N   = {len(altas)}')
 L.append('.segment "RODATA"')
