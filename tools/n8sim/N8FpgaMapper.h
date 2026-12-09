@@ -52,6 +52,7 @@ private:
 	double _trLowStart = 0, _trHighStart = 0; int _trLowTicks = 0; uint16_t _trAddr = 0;
 	void RdUp();
 	uint64_t _cycleT = 0;         // reloj maestro de la CPU al empezar el ciclo actual
+	bool _softReset = false;     // reset corto en curso: OnAfterResetPowerOn reajusta _timeOffset
 	double _timeOffset = 0;       // la configuración inicial ocurre en tiempo negativo
 	bool _irq = false;
 	bool _ready = false;
@@ -89,6 +90,7 @@ protected:
 	void WriteRegister(uint16_t addr, uint8_t value) override;
 	void ProcessCpuClock() override;
 	void OnAfterResetPowerOn() override;
+	void Reset(bool softReset) override;
 	void NotifyVramAddressChange(uint16_t addr) override;
 	uint8_t MapperReadVram(uint16_t addr, MemoryOperationType operationType) override;
 	void MapperWriteVram(uint16_t addr, uint8_t value) override;

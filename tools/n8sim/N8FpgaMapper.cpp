@@ -343,8 +343,30 @@ void N8FpgaMapper::InitMapper(RomData& romData)
 		", MAP_CFG $" + HexUtilities::ToHex((uint8_t)(h.Byte6 & 0x1B)) + ", clk " + std::to_string(clkMhz) + " MHz");
 }
 
+void N8FpgaMapper::Reset(bool softReset)
+{
+	// Botón RESET: en la consola M2 deja de oscilar mientras /RST está bajo y la FPGA lo ve (n8_os_iface: memorias
+	// apagadas; con reset largo, vuelta al menú). Mesen2 pone a 0 los relojes de la CPU y la PPU (NesCpu/NesPpu::Reset),
+	// así que aquí se deja pasar el pulso con M2 bajo y OnAfterResetPowerOn hace que el tiempo siga desde _now.
+	BaseMapper::Reset(softReset);
+	if(!softReset || !_ready) {
+		return;
+	}
+	if(_m2High && _fallPending) {
+		Advance(_fallAt + 0.01);
+	}
+	const char* ms = getenv("N8_RESET_MS");
+	double pulse = (ms ? atof(ms) : 20.0) * 21477.272;   // ms -> ciclos del reloj maestro NTSC
+	Advance(_now + pulse);
+	_softReset = true;
+}
+
 void N8FpgaMapper::OnAfterResetPowerOn()
 {
+	if(_softReset) {
+		_softReset = false;
+		_timeOffset = _now - (double)_console->GetCpu()->GetMasterClockN8();
+	}
     // Mapper99 sees controller strobes physically. Preserve Mesen's controller
     // handler as well; an observer installed before power-on is overwritten.
     if(_vs99) {

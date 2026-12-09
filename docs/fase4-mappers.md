@@ -681,6 +681,17 @@ se quede el nuevo hay que dejarle la misma fecha que tenía el anterior (`touch 
   Hejin Fengbao y Kira Kira (las tres idénticas); los submapper 3, 6 y 8 de la colección son de más de 512 KB.
 - Banco de pruebas: `tb_nes20.v` (sección 268: MMC3, X0-X3, bloqueo, PRG-RAM por submapper e IRQ).
 
+### Reset en el banco y en la consola (2026-12-09)
+- `run_test.lua` acepta `N8_RESET=f1,f2,...` (pulsa RESET al terminar esos fotogramas) y el puente (`N8FpgaMapper::Reset`) deja
+  pasar el pulso con M2 parado `N8_RESET_MS` ms (20 de fábrica) antes de que la CPU lea el vector. Antes, Mesen2 ponía a 0 los relojes de la
+  CPU y la PPU en el reset y el RTL se quedaba congelado (hasta el NROM salía negro). Con `N8_RESET_MS=0` (M2 sin parar: el juego vuelve a
+  arrancar con los registros del mapper) SMB, 9999999-in-1 (319) y Chongwu Baobao (268) salen idénticos a Mesen2. Con 20 ms el banco
+  pone el reg 136 a 0 como el OS, así que el reset vuelve al modo OS (en el banco no hay BIOS: diverge, es lo esperado).
+- En la consola, con el OS propio (reg 136 = 0), **un solo pulso del kit Lava ya vuelve al menú** (medido con Contra). El negro del 319
+  en la consola no era el reset: el juego elegido en 9999999-in-1 (Start, Start, A) se queda en negro y sin leer el mando ya antes del
+  reset, igual que en Mesen2 (fotogramas 700-790 negros en los dos lados), y el kit Lava solo actúa si el juego lee el mando. El botón
+  RESET sí vuelve al menú. No es un fallo del N8.
+
 ### Ocupación y RBF (2026-12-09)
 `104.RBF`: 2129 LE (46 %; antes 1843), margen de tiempo en `clk` +11,5 ns (periodo 20 ns), 88 de 89 pines. Los tres
 mappers suman 286 LE. MAPROUT (`gen_maprout.py`): 268, 286 y 319 apuntan al 104 en el sector 1 (bytes 524, 542 y 575 = 512 + mapper - 256); el

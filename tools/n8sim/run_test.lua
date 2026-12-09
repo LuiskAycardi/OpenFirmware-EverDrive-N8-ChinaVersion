@@ -18,6 +18,9 @@ for n in string.gmatch(os.getenv("N8_DUMPS") or "", "%d+") do dumps[tonumber(n)]
 for n in string.gmatch(os.getenv("N8_SHOTS") or "", "%d+") do shots[tonumber(n)] = true end
 
 local stateMode = (os.getenv("N8_STATE") or "0") ~= "0"
+-- N8_RESET (opcional): fotogramas tras los que se pulsa RESET (reset corto: el mapper conserva sus registros)
+local resets = {}
+for n in string.gmatch(os.getenv("N8_RESET") or "", "%d+") do resets[tonumber(n)] = true end
 
 local out = io.open(outPath, "w")
 local frame = 0
@@ -92,6 +95,7 @@ end, emu.eventType.inputPolled)
 
 emu.addEventCallback(function()
     frame = frame + 1
+    if resets[frame] then emu.reset() end
     local buf = emu.getScreenBuffer()
     local h = 2166136261
     for i = 1, #buf do
