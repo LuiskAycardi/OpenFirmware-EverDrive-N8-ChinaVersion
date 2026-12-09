@@ -137,20 +137,31 @@ g('}', "........ .###.... ...##... ....###. ...##... ...##... .###....")
 g('~', "........ ........ .###.##. .##.###.")
 
 # ---------------------------------------------------------------- Latin-1 y CP-1252 ($80-$FF)
-# Marcas de 2 filas (0-1) sobre las minúsculas (filas 2-6) y sobre las mayúsculas de 5 filas (MAYUS5, filas 2-6).
-AGUDO = "....##.. ...##..."
-GRAVE = "..##.... ...##..."
-CIRC = "...##... .##..##."
-TILDE = "..###.#. .#..##.."
+# Marcas finas de 2 filas (0-1). En las minúsculas, una fila libre (la 2) y el cuerpo de 4 filas (3-6), para que el
+# acento no se pegue a la letra (con el cuerpo de 5 se leía otra letra: la ó parecía un 6); en las mayúsculas, el
+# cuerpo de 5 filas (2-6) justo debajo: la marca fina solo la roza (probado en palabras; el usuario lo pidió así).
+AGUDO = ".....#.. ....#..."
+GRAVE = "..#..... ...#...."
+CIRC = "...##... ..#..#.."
+TILDE = "..##..#. .#..##.."
 DIER = ".##..##. ........"
 ANILLO = "...##... ..#..#.."
-CARON = ".##..##. ..####.."
+CARON = "..#..#.. ...##..."
 MARCAS = {'agudo': AGUDO, 'grave': GRAVE, 'circ': CIRC, 'tilde': TILDE, 'dier': DIER, 'anillo': ANILLO, 'caron': CARON}
 
 def filas(t): return t.split()
-MINUS = {c: G[c][2:7] for c in 'aceonuszy'}
-MINUS['i'] = filas("..###... ...##... ...##... ...##... ..####..")         # la i sin el punto
-MINUS['y'] = G['y'][2:8]                                                      # con el descendente
+MINUS4 = {                                      # minúsculas de 4 filas (3-6) bajo una marca; la y con su descendente (7)
+    'a': "..####.. ..#####. .##..##. ..#####.",
+    'c': "..####.. .##..... .##..... ..####..",
+    'e': "..####.. .######. .##..... ..####..",
+    'i': "..###... ...##... ...##... ..####..",
+    'n': ".#####.. .##..##. .##..##. .##..##.",
+    'o': "..####.. .##..##. .##..##. ..####..",
+    'u': ".##..##. .##..##. .##..##. ..#####.",
+    's': "..#####. .###.... ....###. .#####..",
+    'z': ".######. ....##.. ..##.... .######.",
+    'y': ".##..##. .##..##. ..#####. .....##. ..####..",
+}
 MAYUS5 = {
     'A': "..####.. .##..##. .######. .##..##. .##..##.",
     'C': "..####.. .##..##. .##..... .##..##. ..####..",
@@ -165,8 +176,10 @@ MAYUS5 = {
 }
 
 def con_marca(car, marca, base, mayus=False):
-    cuerpo = filas(MAYUS5[base]) if mayus else MINUS[base]
-    g(car, MARCAS[marca] + ' ' + ' '.join(cuerpo))
+    if mayus:
+        g(car, MARCAS[marca] + ' ' + MAYUS5[base])
+    else:
+        g(car, MARCAS[marca] + ' ........ ' + MINUS4[base])
 
 for car, marca, base in [
         ('à', 'grave', 'a'), ('á', 'agudo', 'a'), ('â', 'circ', 'a'), ('ã', 'tilde', 'a'), ('ä', 'dier', 'a'),
