@@ -85,6 +85,51 @@ initial begin
     cpu_write(16'h9000, 8'h02);
     expect_a10(14'h2400, 1, "25.3: VRC2c: mirroring de 1 bit (vertical)");
 
+    // ================================================= 185: protección de CHR por submapper
+    back_to_menu;
+    start_game12(12'd185, 4'd5, 5'd1, 8'd0, 8'd0);
+    cpu_write(16'h8000, 8'h01);
+    ppu_access(14'h0000, 0); check(!chr_ce_n, "185.5: D1-D0 = 1: CHR activa");
+    cpu_write(16'h8000, 8'h02);
+    ppu_access(14'h0000, 0); check(chr_ce_n, "185.5: D1-D0 = 2: CHR desactivada");
+    cpu_write(16'h8000, 8'h00);
+    ppu_access(14'h0000, 0); check(chr_ce_n, "185.5: D1-D0 = 0: CHR desactivada");
+    back_to_menu;
+    start_game12(12'd185, 4'd4, 5'd1, 8'd0, 8'd0);
+    cpu_write(16'h8000, 8'h00);
+    ppu_access(14'h0000, 0); check(!chr_ce_n, "185.4: D1-D0 = 0: CHR activa");
+    cpu_write(16'h8000, 8'h01);
+    ppu_access(14'h0000, 0); check(chr_ce_n, "185.4: D1-D0 = 1: CHR desactivada");
+    back_to_menu;
+    start_game12(12'd185, 4'd7, 5'd1, 8'd0, 8'd0);
+    cpu_write(16'h8000, 8'h13);
+    ppu_access(14'h0000, 0); check(!chr_ce_n, "185.7: D1-D0 = 3 ($13): CHR activa");
+    back_to_menu;
+    start_game12(12'd185, 4'd0, 5'd1, 8'd0, 8'd0);     // heurística: (D & $0F) != 0 y D != $13
+    cpu_write(16'h8000, 8'h02);
+    ppu_access(14'h0000, 0); check(!chr_ce_n, "185.0: D = 2: CHR activa (heurística)");
+    cpu_write(16'h8000, 8'h13);
+    ppu_access(14'h0000, 0); check(chr_ce_n, "185.0: D = $13: CHR desactivada (heurística)");
+    cpu_write(16'h8000, 8'h00);
+    ppu_access(14'h0000, 0); check(chr_ce_n, "185.0: D = 0: CHR desactivada (heurística)");
+
+    // ================================================= 78: Holy Diver (sub 3) y Cosmo Carrier (sub 1)
+    back_to_menu;
+    start_game12(12'd78, 4'd3, 5'd7, 8'd7, 8'd0);       // sin la marca de 4 pantallas en la cabecera
+    cpu_write(16'h8000, 8'h08);
+    expect_a10(14'h2400, 1, "78.3: Holy Diver: D3 = 1 vertical ($2400)");
+    expect_a10(14'h2000, 0, "78.3: Holy Diver: D3 = 1 vertical ($2000)");
+    back_to_menu;
+    start_game12(12'd78, 4'd1, 5'd7, 8'd7, 8'h08);      // con la marca: el submapper manda
+    cpu_write(16'h8000, 8'h08);
+    expect_a10(14'h2000, 1, "78.1: Cosmo Carrier: D3 = 1 pantalla B ($2000)");
+    expect_a10(14'h2400, 1, "78.1: Cosmo Carrier: D3 = 1 pantalla B ($2400)");
+    back_to_menu;
+    start_game12(12'd78, 4'd0, 5'd7, 8'd7, 8'h08);      // heurística: la marca elige Holy Diver
+    cpu_write(16'h8000, 8'h08);
+    expect_a10(14'h2000, 0, "78.0: con la marca de 4 pantallas, Holy Diver");
+    back_to_menu;
+
     if (errors) $fatal(1, "tb_nes20_sub: %0d errores", errors);
     $display("OK: submappers NES 2.0 en los mappers existentes");
     $finish;

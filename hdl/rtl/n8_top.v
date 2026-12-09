@@ -255,7 +255,7 @@ module n8_top (
 `ifdef N8_RBF_100
     `N8_MAPPER(mapper_mmc1,  m001, bus_001)     // también 155
     `N8_MAPPER(mapper_uxrom, m002, bus_002)     // también 180
-    `N8_MAPPER(mapper_cnrom, m003, bus_003)     // también 185
+    `N8_MAPPER_SM(mapper_cnrom, m003, bus_003)     // también 185
     `N8_MAPPER_XD(mapper_mmc3, m004, bus_004, do_004, doe_004)   // también 37, 47, 115, 118, 119, 189
     `N8_MAPPER(mapper_axrom, m007, bus_007)
     // fase 3a: discretos y similares
@@ -302,7 +302,7 @@ module n8_top (
     `N8_MAPPER(mapper_jaleco72,    m072, bus_072)   // 72 y 92
     `N8_MAPPER(mapper_sachen133,   m133, bus_133)
     `N8_MAPPER(mapper_sunsoft3,    m067, bus_067)
-    `N8_MAPPER(mapper_jaleco78,    m078, bus_078)
+    `N8_MAPPER_SM(mapper_jaleco78, m078, bus_078)
     `N8_MAPPER(mapper_ntdec193,    m193, bus_193)
     `N8_MAPPER(mapper_multi_b,     m041, bus_041)   // 41, 46, 228, 241
 `endif

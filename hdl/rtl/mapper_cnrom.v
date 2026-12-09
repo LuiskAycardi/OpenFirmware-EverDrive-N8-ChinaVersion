@@ -19,6 +19,7 @@ module mapper_cnrom (
     input  wire        rst,
     input  wire        clk,        // reloj del sistema (sin uso en este mapper)
     input  wire [7:0]  map_id,     // número de mapper (variantes de una misma familia)
+    input  wire [3:0]  submapper,  // NES 2.0 (reg 141): en el 185, 4-7 = diodos de la placa; 0 = heurística
 
     output wire [18:10] prg_a,
     output wire        prg_rom_en,
@@ -33,8 +34,9 @@ module mapper_cnrom (
 );
 
     // 185 (CNROM con protección): CHR de 8 KB que el juego activa o desactiva con el valor escrito.
-    // La placa compara D0/D1 (y D4/D5) con diodos distintos en cada juego; sin el submapper NES 2.0
-    // se usa la regla de NESdev para submapper 0: activa si (D & $0F) != 0 y D != $13.
+    // La placa compara D0/D1 (y D4/D5) con diodos distintos en cada juego. Con el submapper NES 2.0 4-7 la CHR se
+    // activa solo si D1-D0 vale submapper - 4 (0 a 3); con 0 (o iNES 1.0) se usa la regla de NESdev para submapper 0:
+    // activa si (D & $0F) != 0 y D != $13. (Cualquier otro submapper: la CHR queda desactivada tras la primera escritura.)
     // Desactivada, la PPU lee el bus abierto: en el N8, las resistencias de pull-up de ppu_d (QSF)
     // dan $FF (Mighty Bomb Jack necesita D0 = 1).
     wire M185 = (map_id == 8'd185);
@@ -49,7 +51,8 @@ module mapper_cnrom (
             chr_on   <= 1'b1;
         end else if (!romsel_n && !cpu_rw) begin
             chr_bank <= M185 ? 6'd0 : cpu_d[5:0];
-            chr_on   <= (cpu_d[3:0] != 4'd0) && (cpu_d != 8'h13);
+            chr_on   <= (submapper == 4'd0) ? ((cpu_d[3:0] != 4'd0) && (cpu_d != 8'h13))
+                                            : (submapper[3:2] == 2'b01 && cpu_d[1:0] == submapper[1:0]);
         end
     end
 

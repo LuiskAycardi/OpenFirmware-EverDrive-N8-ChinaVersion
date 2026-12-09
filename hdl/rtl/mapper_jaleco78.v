@@ -4,8 +4,8 @@
 // de 8 KB, D3 mirroring. Dos placas:
 //   Holy Diver (Irem IF-12): D3 = 1 vertical, 0 horizontal.
 //   Uchuusen Cosmo Carrier (Jaleco JF-16): D3 = pantalla única (1 = B).
-// El OS no envía el submapper NES 2.0; las cabeceras iNES de Holy Diver llevan el bit de 4
-// pantallas como marca (convención de NESdev), así que cfg[3] elige la placa. Por eso n8_top
+// Submapper NES 2.0 (reg 141): 3 = Holy Diver, 1 = Cosmo Carrier. Con 0 (o iNES 1.0) las cabeceras de Holy Diver
+// llevan el bit de 4 pantallas como marca (convención de NESdev), así que cfg[3] elige la placa. Por eso n8_top
 // no activa la RAM de 4 pantallas con el 78.
 //
 // Lógica según la descripción pública (NESdev Wiki); comportamiento contrastado con Mesen2,
@@ -24,6 +24,7 @@ module mapper_jaleco78 (
     input  wire        rst,
     input  wire        clk,        // reloj del sistema
     input  wire [7:0]  map_id,     // número de mapper (variantes de una misma familia)
+    input  wire [3:0]  submapper,  // NES 2.0: 3 = Holy Diver, otro != 0 = Cosmo Carrier, 0 = según cfg[3]
 
     output wire [18:10] prg_a,
     output wire        prg_rom_en,
@@ -37,7 +38,7 @@ module mapper_jaleco78 (
     output wire        irq
 );
 
-    wire HOLY = cfg[3];
+    wire HOLY = (submapper == 4'd0) ? cfg[3] : (submapper == 4'd3);
     reg [7:0] r;
     initial r = 0;
     always @(negedge m2) begin
