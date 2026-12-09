@@ -303,6 +303,7 @@ module n8_top (
     `N8_MAPPER(mapper_scan4, m491, bus_491)
     `N8_MAPPER(mapper_nwc105, m405, bus_405)
     `N8_MAPPER_XD(mapper_misc4, m499, bus_499, do_499, doe_499)
+    `N8_MAPPER(mapper_hp898f, m319, bus_319)   // NES 2.0 319 (HP-898F)
 `endif
 `ifdef N8_RBF_105
     `N8_MAPPER_XD(mapper_jy, m590, bus_590, do_590, doe_590)
@@ -400,6 +401,7 @@ module n8_top (
             8'd91,8'd117,8'd222:               g = bus_491;
             8'd105:                           g = bus_405;
             8'd99,8'd111,8'd186,8'd234:        g = bus_499;
+            12'd319:                           g = bus_319;
 `endif
 `ifdef N8_RBF_105
             8'd90,8'd209,8'd211:               g = bus_590;

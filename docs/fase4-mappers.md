@@ -627,3 +627,22 @@ no hay ROM. Regresión del 102: Battle Fleet (19), Senjou no Ookami (94) y Time 
   cual, el N8 da los mismos 900 fotogramas que Mesen2 con la cabecera corregida (Mesen2, con CHR-ROM, dibuja basura).
 - Pruebas nuevas en `tb_fase4.v` (encendido en modo 32 KB, modo 0 tras $6000, CHR escribible con CHR-ROM en la
   cabecera); fallan sin el arreglo.
+
+
+## Mappers NES 2.0 de 256 en adelante (2026-12-09): 319, 286 y 268 — RBF 104
+
+Los tres entran por el número de 12 bits (reg 141, ver `docs/hardware-fpga.md`) y van en el `104.RBF` (el de menos
+ocupación; MAPROUT los lleva al índice 104 de su sector 1). El banco de pruebas necesita el puente de Mesen2 con el
+reg 141: **al recompilar `MesenCore.so`, el ejecutable `Mesen` lo vuelve a extraer de sus recursos al arrancar si la fecha
+de modificación o el tamaño del archivo no coinciden con los de la copia embebida** (`DependencyHelper.cs`); para que
+se quede el nuevo hay que dejarle la misma fecha que tenía el anterior (`touch -d`; el tamaño coincidió).
+
+### Mapper 319 (HP-898F / KD-7/9-E, multicart de 4 juegos) — `mapper_hp898f.v`
+- Dos registros: $6000-$7FFF y $E000-$FFFF (A14 y A13 a 1), A2 elige R0 (CHR) o R1 (PRG y mirroring).
+  R0: CHR de 8 KB = D6-D4 con el bit 2 anulado por D0 y el bit 1 por D1. R1: PRG de 16 KB = D5-D3; D6 pone el bit 2
+  a 0 en $8000 y a 1 en $C000 (juego de 32 KB o de 16 KB repetido); D7 = mirroring (1 vertical). Sin PRG-RAM; los dos
+  registros valen 0 al encender.
+- Difftest contra Mesen2 (`Hp898f.h`, solo leído), 1200 fotogramas: **17 de 17 ROMs idénticas** (todas las de la
+  colección: Super Game 4-in-1 KG-410…KG-497, Olympic 2000 y 9999999-in-1; 128 KB de PRG y 64 KB de CHR).
+- Banco de pruebas: `tb_nes20.v` (sección 319).
+

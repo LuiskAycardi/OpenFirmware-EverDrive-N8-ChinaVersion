@@ -133,6 +133,14 @@
         end
     endtask
 
+    // Igual para un mapper NES 2.0 (hasta 4095): el reg 141 (bits 11-8 del mapper y submapper) antes que el 131.
+    task start_game12(input [11:0] mapper, input [3:0] sub, input [4:0] prg_mask, input [7:0] chr, input [7:0] cfg_v);
+        begin
+            os_reg(8'd141, {sub, mapper[11:8]});
+            start_game(mapper[7:0], prg_mask, chr, cfg_v);
+        end
+    endtask
+
     // Vuelve al menú simulando RESET (M2 parado).
     task back_to_menu;
         begin
