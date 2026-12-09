@@ -21,8 +21,8 @@ chr_completo() produce esos 256 tiles tal cual (las pruebas comparan con ellos l
 Cada glifo: hasta 8 filas de 8 columnas ('#' = punto encendido), centrado en su casilla (2026-12-09, a partir de la
 edición a mano del usuario con YYCHR): 6 columnas de ancho en las columnas 1-6, con la 0 y la 7 libres como separación
 (la M y la W llegan a la 7). Mayúsculas, cifras y ascendentes en las filas 1-6 (la 0 y la 7 libres); las minúsculas en
-las filas 2-6 y los descendentes en la 7. Las mayúsculas con acento bajan a 5 filas (2-6) para dejar el acento en la
-fila 0 y una fila libre. Cursor, flecha, puntos suspensivos y bloque macizo siguen como estaban.
+las filas 2-6 y los descendentes en la 7. Las mayúsculas con acento bajan a 5 filas (2-6) para dejar el acento en las
+filas 0-1, como en las minúsculas (la Ü: los puntos en la 0 y la 1 libre). Cursor, flecha, puntos suspensivos y bloque macizo siguen como estaban.
 """
 import sys
 
@@ -152,9 +152,9 @@ for car, base in zip('áéíóú', 'aeiou'):
     g(car, AGUDO + ' ' + ' '.join(MINUS[base]))
 g('ñ', TILDE + ' ' + ' '.join(MINUS['n']))
 g('ü', DIERESIS + ' ' + ' '.join(MINUS['u']))
-for car, base in zip('ÁÉÍÓÚ', 'AEIOU'):      # mayúsculas de 5 filas, con una fila libre bajo el acento
-    g(car, "...###.. ........ " + MAYUS[base])
-g('Ñ', "..####.. ........ " + MAYUS['N'])
+for car, base in zip('ÁÉÍÓÚ', 'AEIOU'):      # mayúsculas de 5 filas con el acento de 2 filas, como las minúsculas
+    g(car, AGUDO + ' ' + ' '.join(MAYUS[base].split()))    # (de 1 fila se veía como una raya: probado en la NES)
+g('Ñ', TILDE + ' ' + MAYUS['N'])
 g('Ü', ".##..##. ........ " + MAYUS['U'])
 g('¿', "........ ...##... ........ ...##... ..##.... .##..##. ..####..")
 g('¡', "........ ...##... ........ ...##... ...##... ...##... ...##...")
@@ -168,7 +168,7 @@ g('ê', CIRC + ' ' + ' '.join(MINUS['e']))
 g('ô', CIRC + ' ' + ' '.join(MINUS['o']))
 g('ç', "........ ........ " + ' '.join(MINUS['c']) + " ...##...")
 g('à', GRAVE + ' ' + ' '.join(MINUS['a']))
-g('Â', "...##... ..#..#.. " + MAYUS['A'])
+g('Â', CIRC + ' ' + MAYUS['A'])
 # los del menú, sin cambios (el bloque macizo lo lee el PC en la captura: modo banco)
 g(CURSOR, "##...... ####.... ######.. #######. ######.. ####.... ##......")
 g(IZQUIERDA, ".....##. ...####. .######. #######. .######. ...####. .....##.")
