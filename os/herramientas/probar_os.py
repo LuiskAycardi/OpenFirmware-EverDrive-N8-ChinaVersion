@@ -14,7 +14,7 @@ sys.path.insert(0, str(RAIZ / 'tools/bios'))
 from maquina import Maquina, SD   # noqa: E402
 # La versión del título la genera os/herramientas/version.py desde git (make la deja en os/build/version.inc).
 VERSION_OS = re.search(r'VERSION_OS "([^"]*)"', (RAIZ / 'os/build/version.inc').read_text()).group(1)
-Maquina.ROJO = True                 # la fila seleccionada va en rojo (tiles = código ^ $80)
+Maquina.ROJO = True                 # la fila seleccionada va en rojo (registro 142 de la FPGA: la fuente roja de la tabla $1000)
 
 p = argparse.ArgumentParser()
 p.add_argument('--bios', required=True)
@@ -462,6 +462,7 @@ def imagen4(nombre):
     copia(bytes(10), '::Juegos/Mapper 4 (MMC3)/Un nombre larguísimo que no cabe en la pantalla.nes')
     copia(bytes(10), '::Juegos/Mapper 4 (MMC3)/zelda.nes')
     copia(bytes(10), '::Juegos/Mapper 4 (MMC3)/Ölçü àèìòù ÇÄÖ.nes')
+    copia(bytes(10), '::Juegos/Mapper 4 (MMC3)/Zeta é ß ø € “q” 日.nes')   # CP-1252 ($80-$9F: € “ ”), Latin-1 y uno fuera de CP-1252
     return img
 
 img4 = imagen4('e4.img')
@@ -510,8 +511,9 @@ toca(m, 0x08)
 pulsa(m, 0x80, 1_000_000)
 pan = m.pantalla()
 comprobar(cabecera(pan) == 'Mapper 4 (MMC3) 1/1' and 'Súper Prueba ñ (España)' in lista(pan), 'nombre largo con ú y ñ')
-comprobar(lista(pan) == ['Olçü àeeiu CAO', 'Súper Prueba ñ (España)', 'Un nombre larguísimo que no cabe en la pantalla'[:29] + '…', 'zelda'],
-          f'sin «._» de macOS ni ocultos; cortado con «…»; «zelda» (8.3 en minúsculas); ç y à con su dibujo (portugués), otros acentos sin acento: {lista(pan)}')
+comprobar(lista(pan) == ['Ölçü àèìòù ÇÄÖ', 'Súper Prueba ñ (España)', 'Un nombre larguísimo que no cabe en la pantalla'[:29] + '…', 'zelda',
+                         'Zeta é ß ø € “q” ?'],
+          f'sin «._» de macOS ni ocultos; cortado con «…»; «zelda» (8.3 en minúsculas); todos los Latin-1 con su dibujo (Ö ç ü à è ì ò ù Ç Ä), é ß ø € “ ” de CP-1252 y 日 (fuera de CP-1252) como «?»: {lista(pan)}')
 comprobar(solo_lectura(m), 'navegar por carpetas: solo lectura')
 ir_a_nombre(m, 'Súper Prueba ñ (España)')
 m.n_cfg = len(m.fpga_cfgs)
@@ -1538,13 +1540,18 @@ m.pad = 0x80 | 0x20
 m.correr(60_000, nmi_cada=9000)
 comprobar('Mando' not in m.pantalla(), 'sin diagnóstico el mando no se pinta')
 m.pad = 0
-chr_ppu = bytes(m.chr[m._chr_dir(a)] for a in range(0x1000))
-comprobar(chr_ppu == fuentemod.chr_completo() and len(fuentemod.glifos()) == 1024,
-          'la fuente comprimida (1 KiB de glifos): subir_fuente deja en la PPU los mismos 256 tiles que la fuente entera')
-for car, cod in zip('ãõâêôçàÂ', range(0x96, 0x9E)):
-    comprobar(fuentemod.codigo(car) == cod and any(fila != '.......' for fila in fuentemod.G[car])
-              and bytes(m.chr[m._chr_dir(cod * 16 + i)] for i in range(8)) == fuentemod.chr_completo()[cod * 16:cod * 16 + 8],
-              f'glifo portugués «{car}» (${cod:02X}) en la CHR de la PPU')
+chr_ppu = bytes(m.chr[m._chr_dir(a)] for a in range(0x2000))
+chr_ref = fuentemod.chr_completo()
+comprobar(chr_ppu == chr_ref and len(fuentemod.glifos()) == 1792 and len(chr_ref) == 0x2000,
+          'la fuente (1792 bytes: $20-$7F de la ROM y $80-$FF del overlay de la EEPROM): subir_fuente y fuente_alta dejan en la PPU las dos tablas de patrones de chr_completo (color 1 en $0000, color 2 en $1000)')
+for car in 'ãõâêôçàÂéñ¿¡€“”ß▶◀…█':
+    cod = fuentemod.codigo(car)
+    comprobar(any(fila != '........' for fila in fuentemod.G[car])
+              and all(bytes(m.chr[m._chr_dir(base + cod * 16 + i)] for i in range(16)) == chr_ref[base + cod * 16:base + cod * 16 + 16]
+                      for base in (0, 0x1000)),
+              f'glifo «{car}» (${cod:02X}) en las dos tablas de la CHR de la PPU')
+comprobar(all(not any(m.chr[m._chr_dir(base + t * 16 + i)] for i in range(16)) for base in (0, 0x1000) for t in range(0x20)),
+          'los tiles $00-$1F quedan vacíos en las dos tablas')
 m3, _ = arrancar(img32, diag=False)
 m3.sd.__class__ = SDmuda
 m3.correr(PASOS, nmi_cada=9000)

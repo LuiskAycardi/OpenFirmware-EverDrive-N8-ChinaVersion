@@ -320,12 +320,18 @@ def aprender(filas, asign, salto_de, fuente):
 
 
 # ---------------------------------------------------------------- carpetas de la SD
-_ESPECIALES = {"¿": 0x8E, "¡": 0x8F, "º": 0x90, "ª": 0x91}
+def _codigo_os(c):
+    """Código de la fuente del OS propio (Windows-1252) de un carácter; «?» si la fuente no lo tiene."""
+    try:
+        return c.encode("cp1252")[0]
+    except UnicodeEncodeError:
+        return 0x3F
 
 
 def clave_os_propio(nombre, es_dir):
     """La clave de orden del OS propio (os/src/orden.s): carpetas primero; el nombre que se ve (sin «.nes»), hasta 31
-    caracteres; mayúsculas, acentos fuera, la ñ entre la n y la o; los nombres cortos van antes."""
+    caracteres; mayúsculas, las letras con acento de Latin-1 ($C0-$FF) como su letra, la ñ entre la n y la o, Ø como O (Æ, Ð, Þ,
+    ß, × y ÷ y los demás códigos, tal cual: detrás de la Z); los nombres cortos van antes."""
     if not es_dir and nombre.lower().endswith(".nes"):
         nombre = nombre[:-4]
     cs = []
@@ -333,13 +339,16 @@ def clave_os_propio(nombre, es_dir):
         if c in "ñÑ":
             cs.append(0x4F)
             continue
-        if c in _ESPECIALES:
-            cs.append(_ESPECIALES[c])
-            continue
-        if ord(c) >= 0x80:
-            base = unicodedata.normalize("NFD", c)[0]
-            c = base if ord(base) < 0x80 and base.isalpha() else "?"
-        k = ord(c.upper()) if "a" <= c <= "z" else ord(c)
+        k = _codigo_os(c)
+        if k >= 0xC0:
+            base = "O" if c in "øØ" else unicodedata.normalize("NFD", c)[0]
+            if ord(base) < 0x80 and base.isalpha():
+                c = base
+                k = ord(c)
+            elif k in (0xE6, 0xF0, 0xFE):       # æ ð þ como Æ Ð Þ
+                k -= 0x20
+        if "a" <= chr(k) <= "z":
+            k = ord(chr(k).upper())
         if 0x4F <= k <= 0x60:                   # O-Z (y [\]^_`) un puesto arriba: la ñ va entre N y O
             k += 1
         cs.append(k)

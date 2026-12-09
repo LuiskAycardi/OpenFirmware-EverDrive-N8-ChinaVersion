@@ -15,7 +15,7 @@
 ; el banco del NSF. Antes comprueba con una suma de los 32 primeros bytes que esa ventana sigue teniendo el banco que
 ; tenía tras INIT; si no, no toca nada (la música manda: solo se pierde la pantalla en vivo).
 ;
-; Pantalla: la fuente del OS (fuente.glf: 1 plano, códigos $20-$9F) en blanco y, desde $A0, los tiles que
+; Pantalla: la fuente del OS (fuente.glf: 1 plano; aquí $20-$7A y los glifos altos de `altas` en los tiles $80 + índice) en blanco y, desde $A0, los tiles que
 ; arma gen_pantalla.py (pantalla.inc): letras rojas, letras de los recuadros negros, barras, botones y la banda roja.
 ; Paletas: 0 blanco/rojo/negro, 1 blanco/negro/amarillo (barras), 2 verde/gris/negro («Auto»), 3 celeste/blanco/negro
 ; (botones), sobre el azul. Las barras son el nivel 0-3 de cada canal que da el 107.RBF en $5810-$5837.
@@ -722,8 +722,9 @@ subir_fuente:
         lda     n
         cmp     #$80
         bne     @f
-        ldx     #0                      ; de $80-$9F, solo los glifos que se usan (altas)
-@al:    lda     altas,x
+        ldx     #0                      ; los glifos altos que se usan (altas: códigos $80-$FF de la fuente) van en los tiles $80 + X
+@al:    txa
+        ora     #$80
         jsr     dir_tile
         lda     altas,x
         jsr     glifo
@@ -817,7 +818,7 @@ dir_tile:                               ; PPUADDR = A * 16
         lda     t
         sta     PPUADDR
         rts
-; p = fuente + (A - $20) * 8; los de $80-$9F van tras $7A en el orden de `altas`
+; p = fuente + (A - $20) * 8; los de $80-$FF van tras $7A en el orden de `altas`
 glifo:  cmp     #$80
         bcc     @f
         ldy     #0

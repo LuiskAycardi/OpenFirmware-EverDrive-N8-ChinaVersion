@@ -17,6 +17,8 @@ CPLD_MODO = $4402               ; modo del CPLD: 3 normal, 5 mientras se configu
 CPLD_EST  = $4403               ; lectura: estado del CPLD (bit 0: SPI libre)
 CPLD_CFG  = $4403               ; escritura: byte de configuración del FPGA (con CPLD_MODO = 5)
 REG_CHR   = 130                 ; FPGA, modo OS: banco de la CHR visible en $0000-$1FFF de la PPU
+REG_ROJA  = 142                 ; FPGA, modo OS: fila de tiles del fondo que usa la tabla $1000 (la fuente roja): bits 4-0 = la
+                                ; fila (0-29), bit 6 = también la siguiente, bit 7 = ninguna ($FF = apagado)
 
 ; pantalla del menú (principal.s): filas de la lista por página y letras de cada fila (columnas 1-30 de la nametable)
 FILAS     = 20
@@ -27,35 +29,36 @@ TIPO_FRIO   = 0                 ; la BIOS acaba de cargar el OS.BIN
 TIPO_RESET  = 1                 ; reset (botón o kit Lava) estando en el OS
 TIPO_VUELTA = 2                 ; reset estando en un juego: el RBF ha vuelto al modo OS
 
-; caracteres de la fuente fuera de ASCII (herramientas/fuente.py)
-C_a = $80                       ; á
-C_e = $81                       ; é
-C_i = $82                       ; í
-C_o = $83                       ; ó
-C_u = $84                       ; ú
-C_n = $85                       ; ñ
-C_ud = $86                      ; ü
-C_A = $87                       ; Á
-C_E = $88                       ; É
-C_I = $89                       ; Í
-C_O = $8A                       ; Ó
-C_U = $8B                       ; Ú
-C_N = $8C                       ; Ñ
-C_UD = $8D                      ; Ü
-C_INT = $8E                     ; ¿
-C_EXC = $8F                     ; ¡
-C_CURSOR = $92                  ; cursor del menú
-C_IZQ = $93                     ; ◀
-C_PUNTOS = $94                  ; … (nombre cortado)
-C_BLOQUE = $95                  ; bloque macizo (código del modo banco)
-C_at = $96                      ; ã
-C_ot = $97                      ; õ
-C_ac = $98                      ; â
-C_ec = $99                      ; ê
-C_oc = $9A                      ; ô
-C_cc = $9B                      ; ç
-C_ag = $9C                      ; à
-C_AC = $9D                      ; Â
+; caracteres de la fuente fuera de ASCII: los códigos son los de Windows-1252 (herramientas/fuente.py: codigo()), salvo
+; ▶ ◀ █, que van en tres huecos sin definir de CP-1252 ($80-$FF se suben desde el overlay de la EEPROM: OVL_FUENTE)
+C_a = $E1                       ; á
+C_e = $E9                       ; é
+C_i = $ED                       ; í
+C_o = $F3                       ; ó
+C_u = $FA                       ; ú
+C_n = $F1                       ; ñ
+C_ud = $FC                      ; ü
+C_A = $C1                       ; Á
+C_E = $C9                       ; É
+C_I = $CD                       ; Í
+C_O = $D3                       ; Ó
+C_U = $DA                       ; Ú
+C_N = $D1                       ; Ñ
+C_UD = $DC                      ; Ü
+C_INT = $BF                     ; ¿
+C_EXC = $A1                     ; ¡
+C_CURSOR = $81                  ; cursor del menú ▶
+C_IZQ = $8D                     ; ◀
+C_PUNTOS = $85                  ; … (nombre cortado)
+C_BLOQUE = $8F                  ; bloque macizo (código del modo banco)
+C_at = $E3                      ; ã
+C_ot = $F5                      ; õ
+C_ac = $E2                      ; â
+C_ec = $EA                      ; ê
+C_oc = $F4                      ; ô
+C_cc = $E7                      ; ç
+C_ag = $E0                      ; à
+C_AC = $C2                      ; Â
 
 ; motivos por los que no se puede lanzar un juego (lanzar.s)
 L_NOINES    = 1                 ; no empieza por "NES" $1A
@@ -102,6 +105,7 @@ OVL_FDS   = 0                   ; fds_ovl.s: tabla = fds_cargar, fds_pendiente, 
 OVL_OPC   = 1                   ; opciones.s: tabla = opc_pantalla
 OVL_EEP   = 2                   ; eeprom.s: tabla = eep_cargar, eep_volcar, eep_aviso
 OVL_GG    = 3                   ; gg.s: tabla = gg_aplicar (trucos Game Genie al lanzar un .nes)
+OVL_FUENTE = $7C00              ; en la ranura 2 (EEPROM), tras su código: los 128 glifos de $80-$FF de la fuente (1024 bytes)
 ; códigos de ovl_cargar (el mensaje L_SD los enseña como «SD read error: xx», en fat_error)
 OVL_E_NOHAY = $F1               ; no está EDFC/OS.BIN, no mide 48 KiB o no está contiguo en la tarjeta
 OVL_E_OTRA  = $F2               ; la ranura no tiene cabecera N8OV, su id o el id de compilación del OS

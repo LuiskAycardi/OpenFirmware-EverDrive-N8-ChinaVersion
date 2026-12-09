@@ -80,7 +80,7 @@ encendido.
 ## La pantalla
 
 Todo en las columnas 1-30 de la nametable (30 letras por fila). La fila elegida va en rojo en las 30 columnas (no hay
-cursor ▶: el rojo son los tiles `código XOR $80` de la fuente).
+cursor ▶: el rojo lo hace la FPGA con el registro 142, ver «La fuente»).
 
 | Fila | Diagnóstico oculto (de fábrica) | Diagnóstico a la vista |
 |---|---|---|
@@ -201,11 +201,28 @@ ven en pantalla. Las primeras etapas también mostraban la partición, la zona d
 ## La fuente (`herramientas/fuente.py`)
 
 Dibujada desde cero para verse bien en un CRT: trazos de 2 píxeles, formas redondeadas, mayúsculas y minúsculas.
-Lleva á é í ó ú ñ ü, sus mayúsculas, ¿ ¡ º ª y un cursor (códigos `$20-$9F`; las constantes de los caracteres que no
-son ASCII están en `src/os.inc`). `fuente.py` genera solo los **128 glifos de un plano (1 KiB)** que lleva la ROM del
-OS; `subir_fuente` (`principal.s`) los expande al arrancar a los 256 tiles del patrón 0 (el carácter c normal en el
-tile c, plano 0; en rojo en el tile c XOR $80, plano 1), lo mismo que ocupaba antes 4 KiB. `fuente.chr_completo()`
-devuelve esos 256 tiles y `probar_os.py` comprueba que la PPU los recibe idénticos. Para ver una muestra:
+Son **224 glifos (`$20-$FF`, 1792 bytes, un plano)** con los códigos de **Windows-1252** (`fuente.codigo(car)`): ASCII en
+`$20-$7E`; en `$80-$9F` los 27 de CP-1252 (€ ‚ ƒ „ … † ‡ ˆ ‰ Š ‹ Œ Ž ‘ ’ “ ” • – — ˜ ™ š › œ ž Ÿ); en `$A0-$FF` Latin-1. En
+cinco huecos sin definir de CP-1252 van los del OS: ▶ `$81` (cursor), ◀ `$8D`, █ `$8F` (código del modo banco); `$7F`, `$90`
+y `$9D` están vacíos y los tiles `$00-$1F` también (reservados). Las constantes de `src/os.inc` (`C_a`, `C_CURSOR`...) llevan
+esos códigos.
+
+- **Dónde está:** los glifos `$20-$7F` (768 bytes, `build/fuente_asc.glf`) van en la ROM del OS (siempre están, también
+  para los errores de la tarjeta); los `$80-$FF` (1024 bytes, `build/fuente_alta.glf`) van como datos al final de la ranura
+  de overlay 2 (EEPROM, `OVL_FUENTE = $7C00`, segmento `FUENTEOVL`). El Makefile parte `build/fuente.glf` en los dos.
+- **Cómo se sube:** `subir_fuente` (`principal.s`, al arrancar, pantalla apagada) deja las dos tablas de patrones con los
+  tiles `$00-$1F` y `$80-$FF` vacíos y los `$20-$7F` de la ROM; `fuente_alta` (tras `ovl_localizar`) carga la ranura 2 con
+  `ovl_cargar` y sube los `$80-$FF`. Si no se puede leer, esos tiles quedan vacíos y el OS sigue (sin mensaje nuevo).
+- **Dos tablas:** la `$0000` lleva el carácter en el color 1 (plano 0) para todo el texto; la `$1000` el mismo en el color 2
+  (plano 1, el rojo). `fuente.chr_completo()` devuelve las dos (512 tiles) y `probar_os.py` comprueba que la PPU las recibe
+  idénticas.
+- **Fila roja:** el registro 142 de la FPGA (`REG_ROJA`, solo modo OS; `$4400` = 142, `$4401` = valor) dice la fila de tiles
+  del fondo (bits 4-0, 0-29; el bit 6 añade la siguiente; el bit 7 = apagado, `$FF` al arrancar y al volver al OS) en la que
+  la FPGA sirve los patrones de la tabla `$1000`. El menú escribe la fila del cursor (`cursor`, `principal.s`); las opciones,
+  la etiqueta y el valor (bit 6) o solo la fila del chip en la página de volumen (`opc_roja`, `roja_reg`). Ya no se
+  reescriben las filas para cambiar el color y no hay XOR `$80`.
+
+Para ver una muestra:
 
 ```bash
 python3 -I os/herramientas/fuente.py /tmp/fuente.glf /tmp/fuente.png
@@ -267,8 +284,9 @@ Select+A es el reset del kit Lava).
 **Nombres:**
 - El nombre largo (LFN) si lo hay y es válido: sus trozos se juntan en `dir_siguiente` y valen si la suma de
   comprobación coincide con la del nombre 8.3 que los sigue. Se guardan los primeros 64 caracteres.
-- Los caracteres UCS-2 pasan a la fuente: ASCII tal cual; á é í ó ú ñ ü Á É Í Ó Ú Ñ Ü ¿ ¡ º ª con su dibujo; otros
-  acentos latinos (à ö ç…) en la letra sin acento; lo demás, «?».
+- Los caracteres UCS-2 pasan a la fuente (`ucs_a_fuente`, Windows-1252): `U+0020-U+007E` y `U+00A0-U+00FF` son el mismo
+  byte; `U+007F-U+009F`, «?»; los 27 de CP-1252 de `$80-$9F` (€ … “ ” ™...) por su tabla; lo demás, «?». Los nombres 8.3 con
+  bytes `>= $7F` (página OEM) salen como «?».
 - Sin nombre largo, el 8.3, con las minúsculas que marca Windows en el byte 12 (`zelda.nes`).
 - Con su extensión (`.nes`, `.fds` y cualquier otra: el nombre tal cual está en la tarjeta); las carpetas acaban en «/»; si no cabe en 30 columnas, «…» al final (29 letras y «…»).
 - **Nombre largo que se desplaza:** con el cursor quieto sobre una entrada cuyo nombre (con extensión, y «/» si es
@@ -761,8 +779,8 @@ opción de Select+Start y se guarda en `N8OP` (bits 4-5 de las opciones).
   la zona de trabajo, que también guarda el índice del orden alfabético: al salir de las opciones tras haber cambiado de
   idioma, `releer_lista` (`principal.s`) vuelve a recorrer la carpeta (en el idioma nuevo salen la cabecera «Root»/«Raíz»/
   «Raiz» y «(empty folder)»/…), con el cursor donde estaba.
-- **Fuente:** `ã õ â ê ô ç à Â` ocupan los códigos `$96-$9D` (`os.inc`: `C_at` ... `C_AC`). Los nombres de archivo con
-  esas letras Latin-1 (`fat.s`: `latin1`) salen con ellas y se ordenan como la letra sin acento (`orden.s`).
+- **Fuente:** `ã õ â ê ô ç à Â` tienen sus códigos de Windows-1252 (`os.inc`: `C_at` ... `C_AC`). Los nombres de archivo con
+  letras Latin-1 salen con ellas y se ordenan como la letra sin acento (`orden.s`: `sin_acento`, `$C0-$FF`; ñ entre n y o).
 - **Presupuesto (con los textos de hoy):** ROM del OS (`$8000-$D4FF`): véase el mapa de `make`; overlays: ver «Overlays bajo demanda»;
   GRANDE (`$E500-$FB3F`): 5 libres; ranura: 2464 bytes (6 sin usar en el bloque más largo; la tabla de punteros llega a
   127 textos y hay 117).

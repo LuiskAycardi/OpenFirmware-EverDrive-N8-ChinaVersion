@@ -1168,8 +1168,9 @@ lfn_a_crudo:
 @no:    pla
         rts
 
-; Carácter UCS-2 (A = byte alto, lfn_lo = bajo) -> código de la fuente. 0 = fin del nombre ($0000 y el relleno
-; $FFFF). Lo que la fuente no tiene sale como «?». No toca X.
+; Carácter UCS-2 (A = byte alto, lfn_lo = bajo) -> código de la fuente (Windows-1252). 0 = fin del nombre ($0000 y el relleno
+; $FFFF). Alto 0: $20-$7E y $A0-$FF son el mismo byte (ASCII y Latin-1), $7F-$9F no tienen carácter («?»). Alto distinto de 0:
+; los 27 caracteres de CP-1252 en $80-$9F (€ … “ ” ™ ...) por su tabla; el resto, «?». No toca X.
 ucs_a_fuente:
         cmp     #0
         bne     @alto
@@ -1179,21 +1180,30 @@ ucs_a_fuente:
         bcc     @raro
         cmp     #$7F
         bcc     @ya
-        ldy     #LATIN1_N - 1
-@t:     cmp     latin1,y
-        beq     @hay
-        dey
-        bpl     @t
+        cmp     #$A0
+        bcs     @ya
 @raro:  lda     #'?'
 @ya:    rts
-@hay:   lda     latin1_cod,y
-        rts
 @alto:  cmp     #$FF
-        bne     @raro
-        lda     lfn_lo
-        cmp     #$FF
-        bne     @raro
+        bne     @tabla
+        ldy     lfn_lo
+        iny
+        bne     @tabla
         lda     #0
+        rts
+@tabla: ldy     #CP1252_N - 1
+@t:     cmp     cp_alto,y
+        bne     @s
+        pha
+        lda     lfn_lo
+        cmp     cp_bajo,y
+        beq     @hay
+        pla
+@s:     dey
+        bpl     @t
+        bmi     @raro
+@hay:   pla
+        lda     cp_cod,y
         rts
 
 ; Entrada 8.3 en dir_ent: el nombre largo que se juntaba vale si su suma de comprobación es la de este nombre.
@@ -1460,13 +1470,8 @@ crudo_hi:
         .byte   >(lfn_crudo + 26 * i)
         .endrepeat
 lfn_offs:   .byte   1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30
-; Latin-1 -> fuente: los caracteres españoles y portugueses tienen su dibujo; otros acentos se quedan en la letra sin acento.
-latin1:     .byte   $E1, $E9, $ED, $F3, $FA, $F1, $FC, $C1, $C9, $CD, $D3, $DA, $D1, $DC, $BF, $A1, $BA, $AA
-            .byte   $E3, $F5, $E2, $EA, $F4, $E7, $E0, $C2
-            .byte   $C0, $C3, $C4, $C5, $C8, $CA, $CB, $CC, $CE, $CF, $D2, $D4, $D5, $D6, $D9, $DB, $C7
-            .byte   $E4, $E5, $E8, $EB, $EC, $EE, $EF, $F2, $F6, $F9, $FB
-latin1_cod: .byte   C_a, C_e, C_i, C_o, C_u, C_n, C_ud, C_A, C_E, C_I, C_O, C_U, C_N, C_UD, C_INT, C_EXC, $90, $91
-            .byte   C_at, C_ot, C_ac, C_ec, C_oc, C_cc, C_ag, C_AC
-            .byte   "AAAAEEEIIIOOOOUUC"
-            .byte   "aaeeeiiiouu"
-LATIN1_N = * - latin1_cod
+; Los 27 caracteres de CP-1252 en $80-$9F (los demás $80-$9F son «?»): byte alto y bajo de su UCS-2 y su código
+cp_alto:  .byte   $20, $20, $01, $20, $20, $20, $20, $02, $20, $01, $20, $01, $01, $20, $20, $20, $20, $20, $20, $20, $02, $21, $01, $20, $01, $01, $01
+cp_bajo:  .byte   $AC, $1A, $92, $1E, $26, $20, $21, $C6, $30, $60, $39, $52, $7D, $18, $19, $1C, $1D, $22, $13, $14, $DC, $22, $61, $3A, $53, $7E, $78
+cp_cod:   .byte   $80, $82, $83, $84, $85, $86, $87, $88, $89, $8A, $8B, $8C, $8E, $91, $92, $93, $94, $95, $96, $97, $98, $99, $9A, $9B, $9C, $9E, $9F
+CP1252_N = * - cp_cod

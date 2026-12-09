@@ -12,6 +12,9 @@
 ; 128 (159) o 384 (157 con la 24C01 del cartucho: 256 de la base y después 128 del cartucho), como los .sav de los
 ; emuladores (Mesen2 los llama .eeprom256 y .eeprom128; el de 384, en dos archivos).
 ;
+; La ranura 2 lleva además, en sus últimos 1024 bytes (OVL_FUENTE = $7C00, segmento FUENTEOVL), los glifos de $80-$FF de la
+; fuente (los de $20-$7F van en la ROM): principal.s (fuente_alta) carga la ranura tras montar la tarjeta y los sube a la PPU.
+;
 ; Es el overlay 2 (segmento EEPOVL: overlay.s lo lee de la tarjeta al banco 8, $7000, justo antes de cada llamada; ahí
 ; eep_cargar, eep_volcar y eep_aviso de overlay.s son los trampolines): se llama con el banco 8 en la ventana. Entradas
 ; desde $7010: eep_cargar, eep_volcar, eep_aviso.
@@ -117,3 +120,6 @@ eep_aviso:
         lda     #0
         sta     PPUMASK
         rts
+
+        .segment "FUENTEOVL"
+        .incbin "fuente_alta.glf"       ; 128 glifos de 8 bytes: los códigos $80-$FF (fuente.py)

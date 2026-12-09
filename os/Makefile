@@ -10,8 +10,16 @@ all: $(B)/OS.BIN $(B)/fds_parche.bin $(B)/LANG.BIN $(B)/NSFPLAY.BIN
 $(B)/version.inc: FORCE | $(B)
 	python3 -I herramientas/version.py $@
 
+# La fuente: 224 glifos de $20-$FF (1792 bytes). La ROM del OS lleva los de $20-$7F (fuente_asc.glf, 768 bytes) y la
+# ranura de overlay 2 (EEPROM) los de $80-$FF (fuente_alta.glf, 1024 bytes); nsfplay.s usa el entero.
 $(B)/fuente.glf: herramientas/fuente.py | $(B)
 	python3 -I $< $@
+
+$(B)/fuente_asc.glf: $(B)/fuente.glf
+	head -c 768 $< > $@
+
+$(B)/fuente_alta.glf: $(B)/fuente.glf
+	tail -c 1024 $< > $@
 
 # Los textos (una sola fuente: textos.json) en los tres idiomas: las constantes T_*, el bloque inglés que va dentro de
 # OS.BIN (la ranura de idioma.s) y EDFC/LANG.BIN con los tres bloques.
@@ -20,7 +28,7 @@ $(B)/textos_ids.inc: textos.json herramientas/textos.py herramientas/fuente.py |
 
 $(B)/idioma_en.bin $(B)/LANG.BIN: $(B)/textos_ids.inc
 
-$(B)/%.o: src/%.s src/os.inc $(B)/version.inc src/fds_tablas.inc $(B)/fuente.glf $(B)/textos_ids.inc | $(B)
+$(B)/%.o: src/%.s src/os.inc $(B)/version.inc src/fds_tablas.inc $(B)/fuente.glf $(B)/fuente_asc.glf $(B)/fuente_alta.glf $(B)/textos_ids.inc | $(B)
 	ca65 -I src -I $(B) --bin-include-dir $(B) -o $@ $<
 
 $(B)/idioma.o: $(B)/idioma_en.bin

@@ -29,7 +29,7 @@
 
         .export principal, nmi, ppu_dir, cadena, info_de_ent, dec16, fila_blanca, copia_src
         .export vol_reg, textos_fijos, espacio, sin_scroll, repetir, subir_filas, releer_lista
-        .export reencender, firma_opc, opc_bits, pintar_fijos, compon_ayuda, temas
+        .export fila_roja, reencender, firma_opc, opc_bits, pintar_fijos, compon_ayuda, temas
         .exportzp antes, nuevos, fila_sub, filas_pend, sel_ant
         .import txt_src, txt_ptr, idioma_arranque, ovl_localizar, ovl_cargar
         .exportzp ptr, dst, src, botones, nmis, mando_on, w16
@@ -53,6 +53,7 @@ ESC_ESPERA = 60                 ; fotogramas quieto con el nombre al principio a
 ESC_PASO   = 8                  ; fotogramas por letra
 ESC_FINAL  = 90                 ; fotogramas quieto con el final a la vista: 1,5 s
 AVISO_FOT = 240                ; fotogramas que dura un aviso (M_GUARDADA, M_DISCO): 4 s
+FILA_T   = 6                    ; fila de tiles de la pantalla de la primera fila de la lista (FILA_LISTA)
 FILA_AYU = FILAS + 2            ; fila de filas_txt para la fila 27 de la pantalla
 BLOQ    = 16                    ; entradas por bloque de la caché pag_pos (posición del recorrido al principio de cada uno)
 MAX_PAG = 255                   ; páginas que se recuerdan: 4080 entradas por carpeta como mucho
@@ -187,6 +188,7 @@ principal:
         bcc     :+
         jmp     @error_fat
 :       jsr     ovl_localizar           ; EDFC/OS.BIN: de ahí se leen los overlays (overlay.s)
+        jsr     fuente_alta             ; y de ahí mismo, la mitad alta de la fuente ($80-$FF)
         lda     #0                      ; el idioma guardado a la ranura (si no está ya); si falla, su aviso va el último
         sta     idi_fallo
         jsr     idioma_arranque
@@ -285,6 +287,8 @@ principal:
         jsr     pintar_fijos            ; (con la pantalla todavía apagada) diagnóstico o ayuda, y el error de la SD si lo hay
         lda     #$FF
         sta     sel_ant
+        jsr     fila_roja               ; ninguna fila en rojo todavía (un RESET dentro del OS no apaga el registro)
+        lda     #$FF
         sta     antes                   ; lo que esté pulsado al encender la pantalla no cuenta
         sta     info_pag                ; ($FF) la información del juego, cuando el cursor se quede quieto
         lda     msj_ini
@@ -330,10 +334,10 @@ bucle:
         jsr     info_tick
         jmp     bucle
 
-; Cursor y fila seleccionada en rojo (durante el VBlank): si el cursor ha cambiado de fila, la fila de antes vuelve
-; a su texto normal y la nueva se escribe con los tiles rojos (código XOR $80, fuente.py), en las 30 columnas (no hay
-; ▶). Solo en un fotograma sin filas de texto pendientes (no caben las dos cosas en el VBlank). Después de leer una
-; página (`repintar`), la fila seleccionada ya llegó en normal: se vuelve a poner en rojo. Sin entradas, no hay cursor.
+; Cursor y fila seleccionada en rojo: la FPGA sirve la fuente roja (tabla $1000) en la fila de tiles que dice su registro 142
+; (REG_ROJA), así que mover el cursor es escribir ese registro: la fila no se reescribe. sel_ant = la fila de la lista que
+; está en rojo ($FF = ninguna). Solo en un fotograma sin filas de texto pendientes. Después de leer una página (`repintar`)
+; se vuelve a poner. Sin entradas, no hay cursor.
 cursor: lda     sd_bien
         beq     @fin
         lda     pend_ini
@@ -345,39 +349,38 @@ cursor: lda     sd_bien
         lda     fila_c
         cmp     sel_ant
         beq     @fin
-        ldx     sel_ant
-        bmi     @pon
-        lda     #0                      ; la de antes, normal
-        jsr     fila_ppu
-@pon:   ldx     fila_c
-        stx     sel_ant
-        lda     #$80                    ; la nueva, en rojo
-        jmp     fila_ppu
+@pon:   sta     sel_ant
+        clc
+        adc     #FILA_T                 ; la fila de tiles de la pantalla
+        bne     fila_roja
 @rep:   lda     #0
         sta     repintar
         lda     filas_pag
-        beq     @nada
-        ldx     fila_c
-        stx     sel_ant
-        lda     #$80
-        jmp     fila_ppu
-@sin:   ldx     sel_ant
-        bmi     @fin
-        lda     #0
-        jsr     fila_ppu
+        bne     @c
 @nada:  lda     #$FF
         sta     sel_ant
+        bne     fila_roja
+@c:     lda     fila_c
+        jmp     @pon
+@sin:   lda     sel_ant
+        bpl     @nada
 @fin:   rts
 
-; Escribe en la PPU la fila X de la lista (su texto de filas_txt) con los códigos XOR A ($80 = rojo).
+; REG_ROJA = A (la fila de tiles en rojo; bit 6 = también la siguiente; $FF = ninguna). Cambia X.
+fila_roja:
+        ldx     #REG_ROJA
+        stx     REG_SEL
+        sta     REG_DAT
+        rts
+
+; Escribe en la PPU la fila X de la lista (su texto de filas_txt).
 fila_ppu:
-        sta     msk
         inx                             ; filas_txt: la fila 0 es la cabecera
         lda     txt_lo,x
         sta     ptr
         lda     txt_hi,x
         sta     ptr+1
-; Lo mismo con las 30 letras de (ptr) (X = la fila + 1; msk = el XOR).
+; Lo mismo con las 30 letras de (ptr) (X = la fila + 1).
 fila_ptr:
         lda     sub_hi,x
         pha
@@ -387,7 +390,6 @@ fila_ptr:
         jsr     ppu_dir
         ldy     #0
 @t:     lda     (ptr),y
-        eor     msk
         sta     PPUDATA
         iny
         cpy     #ANCHO
@@ -426,8 +428,6 @@ esc_pinta:
         lda     #>esc_buf
         adc     #0
         sta     ptr+1
-        lda     #$80
-        sta     msk
         ldx     fila_c
         inx
         jmp     fila_ptr
@@ -436,7 +436,6 @@ esc_pinta:
         sta     esc_pos
         lda     #ESC_ESPERA
         sta     esc_cnt
-        lda     #$80
         ldx     fila_c
         jmp     fila_ppu
 @fin:   rts
@@ -2276,66 +2275,100 @@ cadena:
         bne     @c
 @fin:   rts
 
-; Expande los 128 glifos de fuente.py (códigos $20-$9F, 8 bytes, un plano) a los 256 tiles del patrón 0: $20-$9F
-; normales (plano 0 = glifo, plano 1 = 0) y los demás los mismos caracteres en rojo (plano 0 = 0, plano 1 = glifo; el
-; tile t es el carácter t XOR $80). Pantalla apagada.
+; La fuente (fuente.py): 224 glifos de $20-$FF, un plano, 8 bytes cada uno. La PPU lleva dos tablas de patrones iguales salvo
+; el plano: la $0000 (el color 1 de la paleta: plano 0 = glifo) para todo el texto y la $1000 (el color 2, el rojo: plano 1 =
+; glifo) que la FPGA sirve en la fila elegida (REG_ROJA). El tile t es el carácter t; los tiles $00-$1F quedan vacíos.
+; Los glifos $20-$7F van en la ROM (`fuente`: siempre están, también para los errores de la tarjeta); los de $80-$FF, en
+; la ranura 2 de overlays (OVL_FUENTE, eeprom.s) y los sube fuente_alta una vez montada la tarjeta; sin ellos esos tiles
+; quedan vacíos. Pantalla apagada.
 subir_fuente:
-        lda     #$00
-        ldx     #$00
-        jsr     ppu_dir
-        ldx     #0
-@t:     stx     tmp                     ; el tile
-        txa
-        cmp     #$20
-        bcc     @inv
-        cmp     #$A0
-        bcc     @cod
-@inv:   eor     #$80                    ; rojo: el carácter es t XOR $80
-@cod:   sec
-        sbc     #$20                    ; 0-127: el glifo
-        sta     ptr
         lda     #0
-        sta     ptr+1
-        asl     ptr
-        rol     ptr+1
-        asl     ptr
-        rol     ptr+1
-        asl     ptr
-        rol     ptr+1                   ; x 8
-        lda     ptr
-        clc
-        adc     #<fuente
+        jsr     sf_tabla
+        lda     #1
+sf_tabla:
+        sta     tmp2                    ; 0 = tabla $0000 (plano 0), 1 = tabla $1000 (plano 1)
+        asl
+        asl
+        asl
+        asl
+        ldx     #0
+        jsr     ppu_dir
+        ldx     #32                     ; tiles $00-$1F: vacíos
+        jsr     sf_vacios
+        lda     #<fuente
         sta     ptr
-        lda     ptr+1
-        adc     #>fuente
+        lda     #>fuente
         sta     ptr+1
-        lda     tmp
-        cmp     #$20
-        bcc     @rojo
-        cmp     #$A0
-        bcs     @rojo
-        jsr     @glifo                  ; normal: el glifo y ocho ceros
-        jsr     @ceros
-        jmp     @sig
-@rojo:  jsr     @ceros                  ; rojo: ocho ceros y el glifo
-        jsr     @glifo
-@sig:   ldx     tmp
-        inx
-        bne     @t
+        ldx     #96                     ; $20-$7F
+        jsr     sf_tiles
+        ldx     #128                    ; $80-$FF: vacíos hasta que llegue fuente_alta
+sf_vacios:
+        jsr     sf_ceros
+        jsr     sf_ceros
+        dex
+        bne     sf_vacios
         rts
-@glifo: ldy     #0
+; X tiles con los glifos de (ptr) (avanza), en el plano de tmp2.
+sf_tiles:
+        lda     tmp2
+        bne     @rojo
+        jsr     sf_glifo
+        jsr     sf_ceros
+        jmp     @sig
+@rojo:  jsr     sf_ceros
+        jsr     sf_glifo
+@sig:   dex
+        bne     sf_tiles
+        rts
+sf_glifo:
+        ldy     #0
 @g:     lda     (ptr),y
         sta     PPUDATA
         iny
         cpy     #8
         bne     @g
-        rts
-@ceros: ldy     #8
+        lda     ptr
+        clc
+        adc     #8
+        sta     ptr
+        bcc     :+
+        inc     ptr+1
+:       rts
+sf_ceros:
+        ldy     #8
         lda     #0
 @c:     sta     PPUDATA
         dey
         bne     @c
         rts
+
+; Los glifos $80-$FF desde la ranura 2 de overlays (la lee de la tarjeta; sin tarjeta o sin OS.BIN válido no se sube nada y
+; el OS sigue sin ellos). Con la pantalla apagada, tras ovl_localizar.
+fuente_alta:
+        lda     #OVL_EEP
+        jsr     ovl_cargar
+        bcc     @ok
+        lda     #0                      ; (sin mensaje: que el error del overlay no quede como error de la tarjeta)
+        sta     fat_error
+        sta     pt_err
+        rts
+@ok:    lda     #0
+        jsr     @tabla
+        lda     #1
+@tabla: sta     tmp2
+        asl
+        asl
+        asl
+        asl
+        ora     #$08                    ; el tile $80 de la tabla: $0800 o $1800
+        ldx     #0
+        jsr     ppu_dir
+        lda     #<OVL_FUENTE
+        sta     ptr
+        lda     #>OVL_FUENTE
+        sta     ptr+1
+        ldx     #128
+        jmp     sf_tiles
 
 ; La paleta entera con el tema guardado (bits 2-3 de opc_bits): las 8 paletas (fondo y sprites) iguales.
 paleta:
@@ -2534,4 +2567,4 @@ temas:
         .byte   $0F, $2A, $30, $00      ; verde
         .byte   $0F, $27, $30, $00      ; ámbar
 fuente:
-        .incbin "fuente.glf"
+        .incbin "fuente_asc.glf"

@@ -1,6 +1,6 @@
 ; opciones.s — pantalla de opciones del menú (Select+Start). GPL-3.0-or-later, código propio.
 ;
-; Ocho opciones; ▲ o ▼ eligen una (la elegida, en rojo; da la vuelta) y ◀ ▶ la cambian:
+; Ocho opciones; ▲ o ▼ eligen una (la elegida, en rojo —la FPGA sirve la fuente roja en sus filas: REG_ROJA—; da la vuelta) y ◀ ▶ la cambian:
 ;  - Idioma («Language / Idioma», igual en los tres): inglés, español o portugués de Brasil (de fábrica, inglés). Cargar
 ;    un idioma lee su bloque de EDFC/LANG.BIN (idioma.s); si no se puede, se queda el de antes, la pantalla avisa
 ;    (L_SINLANG) y el valor no cambia. Tras cambiarlo, la pantalla se repinta entera con la pantalla apagada y, al salir de
@@ -45,7 +45,7 @@
         .include "textos_ids.inc"
 
         .import compon_ayuda, vol_reg, opc_bits, ppu_dir, textos_fijos, espacio, sin_scroll, repetir, subir_filas, reencender
-        .import firma_opc, pintar_fijos, temas, cadena, txt_ptr, idioma_cargar, releer_lista
+        .import firma_opc, pintar_fijos, temas, cadena, txt_ptr, idioma_cargar, releer_lista, fila_roja
         .importzp ptr, nmis, botones, antes, nuevos, fila_sub, filas_pend, sel_ant
 
 NT       = $2000
@@ -87,7 +87,6 @@ opc_fin:    .res 1
 opc_c:      .res 1              ; la fila de volumen que se pinta (8-13) y su paso
 opc_p:      .res 1
 opc_ant:    .res 1              ; la elegida antes de este fotograma
-opc_msk:    .res 1              ; XOR de los textos que se escriben ($80 = rojo)
 opc_i:      .res 1
 opc_y:      .res 1
 opc_w:      .res 1              ; ancho al que rellena `rellena`
@@ -138,7 +137,8 @@ opc_pantalla:
         jsr     opc_aviso
         lda     #0
         sta     opc_fallo
-:       jsr     encender                ; (Select+Start, todavía pulsados, no cuentan)
+:       jsr     opc_roja                ; la fila en rojo, para la pantalla encendida
+        jsr     encender                ; (Select+Start, todavía pulsados, no cuentan)
 @bucle: jsr     espera_pad
         lda     nuevos
         sta     opc_fresco              ; (el idioma solo cambia con una pulsación nueva: mantener ◀ o ▶ no recarga)
@@ -217,6 +217,8 @@ opc_pantalla:
         jmp     @dibuja
 @pag:   lda     #0
         sta     PPUMASK
+        lda     #$FF                    ; (Controles y Acerca de no tienen fila elegida)
+        jsr     fila_roja
         jsr     limpiar
         ldx     opc_sel
         lda     pag_tr_lo-6,x
@@ -238,6 +240,8 @@ opc_pantalla:
 @salir: jsr     opc_guardar
         lda     #0
         sta     PPUMASK
+        lda     #$FF                    ; la lista vuelve sin fila en rojo (principal.s: cursor la pone)
+        jsr     fila_roja
         lda     opc_idi_cambio          ; idioma nuevo: la carpeta otra vez (deja el banco 8 en la ventana)
         beq     :+
         jsr     releer_lista
@@ -274,25 +278,23 @@ fin_paso:
         jsr     sin_scroll
         jmp     espera_nmi
 
-; Cambio de opción elegida (ya estamos justo tras la NMI): no cabe todo en un VBlank, así que se reparte en cuatro
-; fotogramas: lo de la opción de antes (en blanco), lo de la nueva (en rojo) y las dos líneas de su descripción.
+; Cambio de opción elegida (ya estamos justo tras la NMI): la fila en rojo es solo el registro de la FPGA; la descripción de la
+; nueva (dos líneas) no cabe en un VBlank con lo demás, así que va en dos fotogramas.
 opc_mueve:
-        ldx     opc_ant
-        jsr     opc_etq
-        ldx     opc_ant
-        jsr     opc_val
-        jsr     fin_paso
-        ldx     opc_sel
-        jsr     opc_etq
-        ldx     opc_sel
-        jsr     opc_val
-        jsr     fin_paso
+        jsr     opc_roja
         ldx     #0
         jsr     opc_dl
         jsr     fin_paso
         ldx     #1
         jsr     opc_dl
         jmp     fin_paso                ; (lo pulsado entretanto se lee en el siguiente fotograma)
+
+; REG_ROJA según la opción elegida: las cinco primeras tienen etiqueta y valor en dos filas seguidas (bit 6); Volumen, Controles y
+; Acerca de, y cada chip de la página de volumen, una sola fila.
+opc_roja:
+        ldx     opc_sel
+        lda     roja_reg,x
+        jmp     fila_roja
 
 ; Las dos líneas de la descripción de la opción elegida (con la pantalla apagada).
 opc_desc:
@@ -301,8 +303,6 @@ opc_desc:
         ldx     #1
 ; La línea X (0 o 1) de la descripción de la opción elegida (filas 24 y 25).
 opc_dl:
-        lda     #0
-        sta     opc_msk
         stx     opc_tmp
         lda     opc_sel
         asl
@@ -379,7 +379,7 @@ opc_regs:
         bne     @r
 @fin:   rts
 
-; Rellena con espacios hasta A columnas (Y = las ya escritas), con el XOR de opc_msk.
+; Rellena con espacios hasta A columnas (Y = las ya escritas).
 rellena:
         sta     opc_w
 @p:     cpy     opc_w
@@ -389,17 +389,15 @@ rellena:
         bne     @p
 @f:     rts
 
-; Un carácter (A) o un espacio con el XOR de opc_msk; no tocan X ni Y.
+; Un carácter (A) o un espacio; no tocan X ni Y.
 espm:   lda     #' '
-pon:    eor     opc_msk
-        sta     PPUDATA
+pon:    sta     PPUDATA
         rts
 
-; Escribe el texto de 0 terminado de ptr con el XOR de opc_msk; deja en Y las letras.
+; Escribe el texto de 0 terminado de ptr; deja en Y las letras.
 cadm:   ldy     #0
 @c:     lda     (ptr),y
         beq     @f
-        eor     opc_msk
         sta     PPUDATA
         iny
         bne     @c
@@ -417,21 +415,12 @@ cola:   iny
         lda     #28
         jmp     rellena
 
-; opc_msk = $80 (rojo) si la opción X es la elegida; si no, 0.
-msk_de: lda     #0
-        cpx     opc_sel
-        bne     :+
-        lda     #$80
-:       sta     opc_msk
-        rts
-
-; La etiqueta de la opción X (en rojo si es la elegida), en su fila.
+; La etiqueta de la opción X, en su fila.
 opc_etq:
         cpx     #8
         bcc     :+
         rts                             ; (las filas de la página de volumen llevan su nombre dentro: vol_fila)
-:       jsr     msk_de
-        lda     etq_hi,x
+:       lda     etq_hi,x
         pha
         lda     etq_lo,x
         pha
@@ -490,8 +479,6 @@ opc_idioma:
 
 ; El aviso de que no se pudo cargar el idioma, en el lugar de la descripción (el idioma no tiene) y de la ayuda de la fila 26.
 opc_aviso:
-        lda     #0
-        sta     opc_msk
         en      FILA_D1
         ldx     #T_M0 + 2 * L_SINLANG
         jsr     txt_ptr
@@ -573,7 +560,7 @@ opc_cambia:
         ora     opc_tmp
         jmp     @st
 
-; El valor de la opción X (en rojo si es la elegida); Volumen, Controles y Acerca de no tienen. X = 8-13: la fila de un chip de
+; El valor de la opción X; Volumen, Controles y Acerca de no tienen. X = 8-13: la fila de un chip de
 ; la página de volumen.
 opc_val:
         cpx     #8
@@ -589,8 +576,6 @@ opc_val:
 
 ; El idioma: «◀ English ▶» (la flecha pegada al nombre).
 opc_idi:
-        ldx     #0
-        jsr     msk_de
         en      FILA_IDI
         lda     #C_IZQ
         jsr     pon
@@ -610,23 +595,17 @@ opc_idi:
 
 ; El diagnóstico y el último juego (al encender y tras RESET), «◀ No ▶» o «◀ Sí ▶».
 opc_diag:
-        ldx     #1
-        jsr     msk_de
         en      FILA_DV
         lda     opc_bits
         and     #1
         jmp     si_no
 opc_ult:
-        ldx     #3
-        jsr     msk_de
         en      FILA_UL
         lda     opc_bits
         and     #2                      ; (bit 1 a 1 = No)
         eor     #2
         jmp     si_no
 opc_ulr:
-        ldx     #4
-        jsr     msk_de
         en      FILA_UR
         lda     opc_bits
         and     #$40                    ; (bit 6 a 1 = No)
@@ -649,8 +628,6 @@ si_no:  pha
 
 ; El tema: «◀ Clásico ▶» y sus tres colores en la paleta de la PPU (la vista previa).
 opc_color:
-        ldx     #2
-        jsr     msk_de
         en      FILA_COL
         lda     #C_IZQ
         jsr     pon
@@ -679,12 +656,9 @@ opc_color:
         .segment "OPCOVL"
 
 ; La fila de la página de volumen del chip X (8-13: FDS, VRC6, VRC7, 5B, N163, MMC5; las filas 7, 9, ... 17, desde la columna 2):
-; «FDS   ◀ -2 ▶  ===------» (el nombre, el paso con su signo y una barra de 9, cada uno en su columna fija), entera en rojo si
-; es la elegida.
+; «FDS   ◀ -2 ▶  ===------» (el nombre, el paso con su signo y una barra de 9, cada uno en su columna fija).
 vol_fila:
         stx     opc_c
-        jsr     msk_de
-        ldx     opc_c
         lda     vol_hi-8,x
         pha
         lda     vol_lo-8,x
@@ -792,6 +766,10 @@ etq_hi:     .byte   >(NT + 6 * 32 + 1), >(NT + 9 * 32 + 1), >(NT + 12 * 32 + 1),
             .byte   >(NT + 20 * 32 + 1), >(NT + 21 * 32 + 1), >(NT + 22 * 32 + 1)
 etq_lo:     .byte   <(NT + 6 * 32 + 1), <(NT + 9 * 32 + 1), <(NT + 12 * 32 + 1), <(NT + 15 * 32 + 1), <(NT + 18 * 32 + 1)
             .byte   <(NT + 20 * 32 + 1), <(NT + 21 * 32 + 1), <(NT + 22 * 32 + 1)
+; REG_ROJA de cada opción elegida (14: las ocho y los seis chips): la fila de tiles de su etiqueta (más la siguiente: el valor) o
+; la fila del chip
+roja_reg:   .byte   6 | $40, 9 | $40, 12 | $40, 15 | $40, 18 | $40, 20, 21, 22
+            .byte   7, 9, 11, 13, 15, 17
 ; Rutinas que pintan el valor de las cinco primeras (menos 1: opc_val salta a ellas con un RTS)
 val_lo:     .byte   <(opc_idi - 1), <(opc_diag - 1), <(opc_color - 1), <(opc_ult - 1), <(opc_ulr - 1)
 val_hi:     .byte   >(opc_idi - 1), >(opc_diag - 1), >(opc_color - 1), >(opc_ult - 1), >(opc_ulr - 1)

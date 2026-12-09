@@ -139,13 +139,11 @@ plegar: cmp     #'a'
         cmp     #'z' + 1
         bcs     @mayus
         and     #$DF                    ; a-z -> A-Z
-@mayus: cmp     #C_a                    ; $80-$8F y $96-$9D (portugués): acentos (tabla)
+@mayus: cmp     #$C0                    ; $C0-$FF (Latin-1): letras con acento -> la letra sin acento (tabla)
         bcc     @asc
-        cmp     #C_AC + 1
-        bcs     @ya
         sty     op_y
         tay
-        lda     sin_acento - C_a,y
+        lda     sin_acento - $C0,y
         ldy     op_y
         cmp     #'N' + $80              ; marca de la ñ
         beq     @enie
@@ -591,8 +589,13 @@ orden_letra:
         rts
 
         .segment "RODATA"
-; $80-$8F de la fuente (os.inc): á é í ó ú ñ ü Á É Í Ó Ú Ñ Ü ¿ ¡ (la ñ lleva la marca N + $80)
-sin_acento: .byte "AEIOU", 'N' + $80, "UAEIOU", 'N' + $80, "U", $8E, $8F, $90, $91, $92, $93, $94, $95, "AOAEOCAA"
+; $C0-$FF de la fuente (Latin-1): cada letra con acento, la letra sin acento (la ñ lleva la marca N + $80; Ø y ø, O; Æ, Ð, Þ, ß, ×
+; y ÷ se quedan como están: caen detrás de la Z)
+sin_acento:
+        .byte   'A', 'A', 'A', 'A', 'A', 'A', $C6, 'C', 'E', 'E', 'E', 'E', 'I', 'I', 'I', 'I'
+        .byte   $D0, 'N' + $80, 'O', 'O', 'O', 'O', 'O', $D7, 'O', 'U', 'U', 'U', 'U', 'Y', $DE, $DF
+        .byte   'A', 'A', 'A', 'A', 'A', 'A', $C6, 'C', 'E', 'E', 'E', 'E', 'I', 'I', 'I', 'I'
+        .byte   $D0, 'N' + $80, 'O', 'O', 'O', 'O', 'O', $F7, 'O', 'U', 'U', 'U', 'U', 'Y', $DE, 'Y'
 
         .segment "GRANDE"
 op_y:       .res 1

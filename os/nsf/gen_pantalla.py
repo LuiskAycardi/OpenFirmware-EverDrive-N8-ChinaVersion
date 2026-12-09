@@ -2,20 +2,24 @@
 # gen_pantalla.py — genera pantalla.inc para el reproductor NSF: los tiles de más (texto rojo, texto en los
 # recuadros negros y los dibujos: barras, botones, banda roja) y los textos fijos ya codificados. GPL-3.0-or-later.
 #
-# Patrón de fondo (256 tiles): $20-$9F la fuente del OS en el color 1 (como siempre); los tiles de más van desde
+# Patrón de fondo (256 tiles): $20-$7A la fuente del OS en el color 1 (ASCII) y $80-$9F los glifos «altos» que usan los
+# textos (▶ ◀ y letras con acento, que en la fuente del OS tienen su código de Windows-1252, $81-$FF: aquí van en el tile
+# $80 + su posición en `altas`, no en el tile = código, que chocaría con los de más); los tiles de más van desde
 # $A0 seguidos ($A0-$FF y luego $10-$1F; el $00 acaba los textos y $02-$0F son repeticiones). Cada uno se arma al arrancar desde un glifo de la fuente o un dibujo propio
 # de 1 plano, con un estilo:
 #   0 color 1            1 color 2            4 color 3 (los dos planos)
 #   2 color 1 sobre 3    3 color 2 sobre 3    (texto en los recuadros negros)
 # Paletas: 0 blanco/rojo/negro (textos y ayuda), 1 blanco/negro/amarillo (barras), 2 verde/gris/negro («Auto»),
 # 3 celeste/blanco/negro (botones). Fondo común: azul.
+import importlib.util
+import pathlib
 import sys
 
 SALIDA = sys.argv[1] if len(sys.argv) > 1 else 'pantalla.inc'
 IDIOMA = sys.argv[2] if len(sys.argv) > 2 else 'es'       # en, es o pt: un banco del reproductor por idioma (Makefile)
 
 # Los textos de cada idioma (el OS copia el banco del idioma del menú: nsf_ovl.s). «no» = el avance automático apagado
-# (3 casillas como mucho). Las mayúsculas van sin tilde: la fuente no las tiene.
+# (3 casillas como mucho). Las mayúsculas van sin tilde (el espacio de tiles de más es justo).
 TXT = {
     'en': dict(titulo='TITLE:', autor='AUTHOR:', derechos='COPYRIGHT:', pista='TRACK', auto='Auto',
                a_pista='track', a_avance='advance', a_pausa='pause', a_nuevo='restart', a_menu='back to menu', no='off'),
@@ -25,9 +29,17 @@ TXT = {
                a_pista='faixa', a_avance='avanço', a_pausa='pausa', a_nuevo='de novo', a_menu='voltar ao menu', no='não'),
 }[IDIOMA]
 
-# glifos de la fuente del OS (fuente.glf: $20-$9F)
-ESP = {'á': 0x80, 'é': 0x81, 'í': 0x82, 'ó': 0x83, 'ú': 0x84, '▶': 0x92, '◀': 0x93}
-ESP.update({c: 0x96 + i for i, c in enumerate('ãõâêôçàÂ')})   # portugués (herramientas/fuente.py)
+# códigos de la fuente del OS (fuente.glf: $20-$FF, Windows-1252; herramientas/fuente.py)
+_ruta = pathlib.Path(__file__).resolve().parent.parent / 'herramientas' / 'fuente.py'
+_esp = importlib.util.spec_from_file_location('fuente', _ruta)
+FUENTE = importlib.util.module_from_spec(_esp)
+_esp.loader.exec_module(FUENTE)
+
+ALTAS = []          # códigos de la fuente $80-$FF que usa el reproductor, en orden de primer uso: el tile $80 + índice
+def alta(cod):
+    if cod not in ALTAS: ALTAS.append(cod)
+    assert len(ALTAS) <= 32, 'demasiados glifos altos ($80-$9F)'
+    return cod
 
 # dibujos propios (8 filas, bit 7 = izquierda)
 GRAF = {
@@ -65,7 +77,12 @@ def tile(clave, graf, src, est):
     c = 0xA0 + i if i < 96 else 0x10 + i - 96       # luego $10-$1F ($00 acaba los textos, $02-$0F son repeticiones)
     tiles.append((clave, graf, src, est)); cod[clave] = c
     return c
-def glifo(ch): return ESP.get(ch, ord(ch))
+def glifo(ch):                      # el código de la fuente del OS (los de $80 o más quedan registrados en `altas`)
+    c = FUENTE.codigo(ch)
+    return alta(c) if c >= 0x80 else c
+def visible(ch):                    # el tile con el que se ve en el texto: el mismo código en ASCII; $80 + índice en `altas` si no
+    c = glifo(ch)
+    return c if c < 0x80 else 0x80 + ALTAS.index(c)
 def rojo(ch):   return tile(('R', ch), False, glifo(ch), 1)
 def cblanco(ch):
     if ch in ('▲', '▼'): return tile(('BW', ch), True, 'arriba' if ch == '▲' else 'abajo', 2)
@@ -89,7 +106,7 @@ def cod_texto(trozos):
     out = []
     for est, t in trozos:
         for ch in t:
-            if est == 'b': out.append(glifo(ch))
+            if est == 'b': out.append(visible(ch))
             elif est == 'r': out.append(rojo(ch))
             elif est == 'cb': out.append(cblanco(ch))
             elif est == 'cr': out.append(crojo(ch))
@@ -156,8 +173,8 @@ def rle(b):
         i = j
     return o
 
-# glifos de $80-$9F que hacen falta (la fuente sube entera solo hasta $7A)
-altas = sorted({x for _, b in textos for x in b if 0x80 <= x < 0xA0} | {s for _, g, s, e in tiles if not g and s >= 0x80})
+# glifos de $80-$FF que hacen falta (la fuente sube entera solo hasta $7A): los de ALTAS (textos blancos y tiles de más)
+altas = ALTAS
 
 L = ['; Generado por gen_pantalla.py: no editar. GPL-3.0-or-later.', f'TILES_N   = {len(tiles)}']
 nombres = {('G', g): g for g in GRAF}

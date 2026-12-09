@@ -126,7 +126,7 @@ class SD:
 
 
 class Maquina:
-    ROJO = False                         # pantalla(): leer los tiles rojos del OS propio como texto
+    ROJO = False                         # pantalla(): marcar con ▶ la fila en rojo (registro 142 de la FPGA) del OS propio
     # RBF con la ventana de las EEPROM del Bandai (hdl/rtl/mapper_bandaifcg.v): una función que recibe los bytes de la
     # configuración y dice si ese RBF la lleva. Sin ella, ningún RBF la tiene.
     RBF_EEPROM = None
@@ -145,7 +145,7 @@ class Maquina:
         self.cpld = collections.defaultdict(int)
         self.sel = 0
         self.m4402 = None
-        self.fpga = {128: 0, 129: 0, 130: 0}
+        self.fpga = {128: 0, 129: 0, 130: 0, 142: 0xFF}   # 142 (fila roja del fondo): $FF = apagado
         self.mapper = 0xFF             # reg 131: $FF = modo OS; otro valor = juego (modelo NROM: solo PRG)
         self.configurando = False      # entre el pulso de nCONFIG y el final de la carga: el FPGA no mapea nada
         self.pc_en_config = set()      # instrucciones ejecutadas en $8000-$FFFF mientras se configuraba
@@ -286,27 +286,31 @@ class Maquina:
             return self.nt[a & 0x7FF]
         return self.pal[a & 0x1F]
 
-    # tiles $80-$9D de la fuente del OS propio (os/herramientas/fuente.py)
-    EXTRA = {0x80 + i: c for i, c in enumerate('áéíóúñüÁÉÍÓÚÑÜ¿¡ºª\u25b6\u25c0\u2026\u2588ãõâêôçàÂ')}
+    # La fuente del OS propio (os/herramientas/fuente.py): ASCII en $20-$7E y Windows-1252 en $80-$FF, con ▶ ◀ █ en tres huecos
+    # de CP-1252 ($81, $8D, $8F); $A0 es un espacio. Los demás códigos ($00-$1F, $7F, $90, $9D) no tienen carácter.
+    EXTRA = {c: bytes([c]).decode('cp1252') for c in range(0x80, 0x100) if c not in (0x81, 0x8D, 0x8F, 0x90, 0x9D, 0xA0)}
+    EXTRA.update({0x81: '\u25b6', 0x8D: '\u25c0', 0x8F: '\u2588'})
 
     def pantalla(self):
-        """Nametable 0 como texto (la BIOS y el v13 usan tiles con código ASCII; el OS propio, además, $80-$92). Con ROJO,
-        la fila que tiene tiles rojos (la elegida del menú) lleva un ▶ entre el número de fila y el texto."""
+        """Nametable 0 como texto (la BIOS y el v13 usan tiles con código ASCII; el OS propio, además, $80-$FF). Con ROJO,
+        las filas en rojo (registro 142 de la FPGA: la elegida del menú) llevan un ▶ entre el número de fila y el texto."""
+        rojas = self.rojas() if self.ROJO else set()
         filas = []
         for f in range(30):
             t = bytes(self.nt[f * 32:(f + 1) * 32])
-            roja = False
-            if self.ROJO:                    # OS propio: tiles rojos = código ^ $80 (la BIOS usa $00 de relleno)
-                roja = any((c < 0x20 or c >= 0xA0) and c != 0xA0 for c in t)
-                t = bytes(c ^ 0x80 if c < 0x20 or c >= 0xA0 else c for c in t)
             s = ''.join(chr(c) if 32 <= c < 127 else self.EXTRA.get(c, ' ') for c in t).rstrip()
             if s.strip():
-                filas.append(f'{f:2d}{"▶" if roja else " "}{s}')     # ▶ delante de la fila con tiles rojos (la elegida)
+                filas.append(f'{f:2d}{"▶" if f in rojas else " "}{s}')     # ▶ delante de la fila en rojo (la elegida)
         return '\n'.join(filas)
 
     def rojas(self):
-        """Filas de la nametable 0 con algún tile rojo del OS propio (códigos < $20 o >= $A0, sin contar el espacio rojo)."""
-        return {f for f in range(30) if any((c < 0x20 or c >= 0xA0) and c != 0xA0 for c in self.nt[f * 32:(f + 1) * 32])}
+        """Filas de la nametable 0 que la FPGA sirve en rojo (registro 142, solo modo OS): bits 4-0 = la fila, bit 6 = también
+        la siguiente, bit 7 = ninguna."""
+        r = self.fpga.get(142, 0xFF)
+        if r & 0x80:
+            return set()
+        f = r & 0x1F
+        return {f, f + 1} if r & 0x40 else {f}
 
     # ---------------------------------------------------------------- CPLD / FPGA
     def _cs(self):
@@ -360,7 +364,7 @@ class Maquina:
                 self.log.append(('4402', v, self.cpu.pc))
             if self.configurando and self.m4402 == 5 and v == 3:    # fin de la carga: RBF nuevo, en modo OS
                 self.configurando = False
-                self.fpga = {128: 0, 129: 0, 130: 0}
+                self.fpga = {128: 0, 129: 0, 130: 0, 142: 0xFF}
                 self.mapper = 0xFF
                 self.eeprom = bytearray(0x180) if self.RBF_EEPROM and self.RBF_EEPROM(self.fpga_cfgs[-1]) else None
                 self.log.append(('FPGA_CONFIG', len(self.fpga_cfgs[-1]), self.cpu.pc))
@@ -387,6 +391,7 @@ class Maquina:
     def reset_consola(self):
         """Reset de la consola: M2 se para, el RBF vuelve al modo OS y la CPU lee su vector de reset."""
         self.mapper = 0xFF
+        self.fpga[142] = 0xFF            # al volver al modo OS la fila roja está apagada
         self.cpu.reset()
 
     def arrancar_bios(self, max_pasos=4_000_000):
