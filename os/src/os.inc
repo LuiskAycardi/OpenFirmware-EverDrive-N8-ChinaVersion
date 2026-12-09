@@ -89,6 +89,9 @@ L_EEPROM    = 25                ; la ventana de la EEPROM no responde (RBF sin e
 M_EEPPERD   = 26                ; al arrancar: la consola se apagó sin RESET y la EEPROM de esa sesión se perdió
 ; idiomas (idioma.s)
 L_SINLANG   = 27                ; no está EDFC/LANG.BIN (o no es de esta versión del OS, o no cuadra su suma)
+; reproductor NSF (nsf.s)
+L_NSFFDS    = 28                ; NSF con el chip del FDS (necesita RAM que el mapper 31 no tiene)
+L_NSFPLAY   = 29                ; no está EDFC/NSFPLAY.BIN
 
 
 ; overlays bajo demanda (overlay.s): código que corre en el banco 8 de la PRG-RAM ($7000-$7FFF) y se lee del OS.BIN de la

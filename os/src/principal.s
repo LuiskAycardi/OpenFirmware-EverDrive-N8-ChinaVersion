@@ -46,6 +46,7 @@
         .import leer_cabecera, l_prg16, l_chr8, l_cfg, arch_abrir, arch_leer
         .import fds_reconocer, fds_caras, fds_cod, fds_rev
         .importzp l_mapper, l_n20
+        .import nsf_es, sector
         .importzp dir_ent, dir_pos, clus
 
 ESC_ESPERA = 60                 ; fotogramas quieto con el nombre al principio antes de desplazarlo: 1 s
@@ -1606,6 +1607,10 @@ info_de_ent:
         bcc     @rom
         cmp     #L_NOINES
         bne     @msj
+        jsr     nsf_es                  ; ¿un NSF? (nsf.s)
+        bcs     @no_nsf
+        jmp     info_nsf
+@no_nsf:
         jsr     fds_reconocer           ; ¿un disco FDS?
         bcs     @noines
         tax
@@ -1682,6 +1687,15 @@ info_de_ent:
         jsr     txt_src
         jmp     copia_src
 @fin:   rts
+
+; Un NSF: su título (el de la cabecera; las demás comprobaciones, al lanzarlo).
+info_nsf:
+        lda     #<(sector + $0E)
+        sta     src
+        lda     #>(sector + $0E)
+        sta     src+1
+        ldy     #0
+        jmp     copia_src
 
 ; «Disco FDS  2 caras  SMB r0» (el código y la revisión del bloque 1, si el código son letras o cifras).
 info_fds:

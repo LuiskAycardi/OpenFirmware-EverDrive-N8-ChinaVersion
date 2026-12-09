@@ -1,0 +1,213 @@
+`timescale 1ns/1ps
+// mapper_nsf.v — Reproductor NSF con chips de sonido de expansión (107.RBF). GPL-3.0-or-later.
+//
+// Es el mapper 31 del reproductor (bancos de 4 KiB elegidos en $5FF8-$5FFF, PRG-RAM de 8 KiB en $6000, CHR-RAM)
+// más los chips de sonido que declare el NSF. El OS pasa los chips en el registro 134 (cfg), en bits que el
+// mapper 31 no usa:
+//   cfg[2] VRC6   $9000-$9003, $A000-$A002, $B000-$B002                         (snd_vrc6.v)
+//   cfg[4] MMC5   $5000-$5015 sonido, $5205/$5206 multiplicador, $5C00-$5FF5 ExRAM (snd_mmc5.v; la ExRAM va
+//                 en la página 1 de la PRG-RAM)
+//   cfg[5] N163   $4800 puerto de la RAM de sonido, $F800 dirección              (snd_n163.v)
+//   cfg[6] 5B     $C000 selección, $E000 dato                                    (snd_5b.v)
+// Un chip que el NSF no declara no ve ninguna escritura (así el $F800 del N163 no le llega al 5B, etc.).
+// Para el reproductor (va con todos los NSF, tengan o no chips):
+//   $5400-$57FF  1 KiB de RAM propia (página 0x2400 de la PRG-RAM): su núcleo vive ahí, así el NSF tiene para él
+//                toda la RAM de la consola ($0000-$07FF), como manda el formato
+//   $5800-$5802  (lectura) canales de los chips que suenan (encendido y con volumen; no un medidor):
+//                $5800 D0-D2 VRC6 pulso 1, pulso 2, sierra; D3-D5 5B A, B, C; D6-D7 MMC5 pulso 1, pulso 2
+//                $5801 D0 MMC5 PCM (último valor de $5011 distinto de 0)
+//                $5802 N163: bit k = canal k
+//   $5810-$5837  (lectura) nivel 0-3 de cada canal, para las barras (nsf_niveles.v; copia de los volúmenes):
+//                $5810-$5814 la consola: pulso 1, pulso 2, triángulo, ruido, DMC
+//                $5820-$5822 VRC6 (pulso 1, pulso 2, sierra), $5823-$5825 MMC5 (pulsos y PCM), $5826-$5828 5B (A B C)
+//                $5830-$5837 N163 (canales 0-7)
+// Mezcla: cada chip con la ganancia base de su juego (tabla de n8_top.v, paso 4) y se suman:
+//   nivel = VRC6 x 339 + 5B x 537 + MMC5 x 760 [+ 512 x 256 + (N163 - 240) x 341], / 256, recortado a 0-1023.
+// Con un solo chip suena igual que en su juego. El top lo saca con la fila 0 de ganancias (x1 en el paso 4).
+module mapper_nsf (
+    input  wire [14:0] cpu_a,
+    input  wire [7:0]  cpu_d,
+    input  wire        romsel_n,
+    input  wire        cpu_rw,
+    input  wire        m2,
+    input  wire [13:0] ppu_a,
+    input  wire        ppu_rd_n,
+    input  wire        ppu_wr_n,
+    input  wire [7:0]  cfg,
+    input  wire        rst,
+    input  wire        clk,
+    input  wire [7:0]  map_id,
+    input  wire [5:0]  chr_size,
+
+    output wire [18:10] prg_a,
+    output wire        prg_rom_en,
+    output wire        prg_ram_en,
+    output wire        prg_wr,
+    output wire [18:10] chr_a,
+    output wire        chr_en,
+    output wire        chr_wr,
+    output wire        ciram_en,
+    output wire        ciram_a10,
+    output wire        irq,
+    output wire [7:0]  cpu_dout,
+    output wire [7:0]  cpu_doe,
+    output wire [9:0]  snd
+);
+    wire e_vrc6 = cfg[2], e_mmc5 = cfg[4], e_n163 = cfg[5], e_5b = cfg[6];
+
+    // ---------------------------------------------------------------- bancos ($5FF8-$5FFF) y multiplicador
+    reg [7:0] bk [0:7];
+    reg [7:0] mul_a = 8'hFF, mul_b = 8'hFF;
+    integer i;
+    initial begin for (i = 0; i < 8; i = i + 1) bk[i] = 8'd0; bk[3] = 8'hFF; bk[7] = 8'hFF; end
+    wire rom_wr = !romsel_n && !cpu_rw;
+    wire lo_wr  = romsel_n && !cpu_rw;
+    always @(negedge m2) begin
+        if (rst) begin
+            for (i = 0; i < 8; i = i + 1) bk[i] <= 8'd0;
+            bk[3] <= 8'hFF; bk[7] <= 8'hFF;              // el reproductor (banco 127) en $B000 y $F000
+            mul_a <= 8'hFF; mul_b <= 8'hFF;
+        end else begin
+            if (lo_wr && cpu_a[14:3] == 12'hBFF) bk[cpu_a[2:0]] <= cpu_d;            // $5FF8-$5FFF
+            if (e_mmc5 && lo_wr && cpu_a == 15'h5205) mul_a <= cpu_d;
+            if (e_mmc5 && lo_wr && cpu_a == 15'h5206) mul_b <= cpu_d;
+        end
+    end
+
+    // ---------------------------------------------------------------- memoria
+    wire win6  = romsel_n && cpu_a[14:13] == 2'b11;                               // $6000-$7FFF
+    wire exram = e_mmc5 && romsel_n && cpu_a[14:10] == 5'b10111;                 // $5C00-$5FFF
+    wire pram  = romsel_n && cpu_a[14:10] == 5'b10101;                           // $5400-$57FF: el reproductor
+    assign prg_rom_en = !romsel_n;
+    assign prg_ram_en = (win6 || exram || pram) && m2;
+    assign prg_wr     = prg_ram_en && !cpu_rw && !(exram && cpu_a[9:3] == 7'h7F); // $5FF8-$5FFF: solo los bancos
+    assign prg_a      = !romsel_n ? {bk[cpu_a[14:12]][6:0], cpu_a[11:10]} :
+                        exram     ? 9'd8 :                                       // PRG-RAM 0x2000-0x23FF
+                        pram      ? 9'd9 :                                       // PRG-RAM 0x2400-0x27FF
+                                    {6'd0, cpu_a[12:10]};
+    assign chr_a      = {6'd0, ppu_a[12:10]};
+    assign chr_en     = !ppu_a[13];
+    assign chr_wr     = cfg[7] && !ppu_wr_n && !ppu_a[13];
+    assign ciram_en   = ppu_a[13];
+    assign ciram_a10  = cfg[0] ? ppu_a[10] : ppu_a[11];
+    assign irq        = 1'b0;
+
+    // ---------------------------------------------------------------- chips de sonido
+    wire [5:0] s_vrc6;
+    snd_vrc6 sv6 (.m2(m2), .rst(rst), .wr(e_vrc6 && rom_wr), .page(cpu_a[14:12]), .r(cpu_a[1:0]), .d(cpu_d),
+                  .out(s_vrc6));
+    wire [9:0] s_5b;
+    snd_5b s5b (.clk(clk), .m2(m2), .rst(rst),
+                .wr_sel(e_5b && rom_wr && cpu_a[14:13] == 2'd2), .wr_dat(e_5b && rom_wr && cpu_a[14:13] == 2'd3),
+                .d(cpu_d), .out(s_5b));
+    wire [9:0] s_mmc5; wire [7:0] do_mmc5, doe_mmc5; wire irq_mmc5;
+    snd_mmc5 sm5 (.cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw || !e_mmc5), .m2(m2),
+                  .rst(rst || !e_mmc5), .snd(s_mmc5), .cpu_dout(do_mmc5), .cpu_doe(doe_mmc5), .irq(irq_mmc5));
+    wire [9:0] s_n163; wire [7:0] do_n163; wire doe_n163;
+    wire [7:0] act_n163; wire [15:0] niv_n163;
+    snd_n163 sn1 (.clk(clk), .m2(m2), .rst(rst), .en(e_n163), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n),
+                  .cpu_rw(cpu_rw), .snd(s_n163), .cpu_dout(do_n163), .cpu_doe(doe_n163), .act(act_n163), .niv(niv_n163));
+
+    // ---------------------------------------------------------------- niveles para las barras
+    wire [1:0] n_p1, n_p2, n_tr, n_ns, n_dm, n_m1, n_m2, n_mp;
+    nsf_niveles niv (.m2(m2), .rst(rst), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw),
+                     .e_mmc5(e_mmc5), .n_p1(n_p1), .n_p2(n_p2), .n_tr(n_tr), .n_ns(n_ns), .n_dm(n_dm),
+                     .n_m1(n_m1), .n_m2(n_m2), .n_mp(n_mp));
+    function [1:0] nivel(input [3:0] v);
+        nivel = (v == 4'd0) ? 2'd0 : (v < 4'd6) ? 2'd1 : (v < 4'd11) ? 2'd2 : 2'd3;
+    endfunction
+
+    // ---------------------------------------------------------------- canales que suenan (copias de los registros)
+    reg [3:0] v6v1 = 0, v6v2 = 0; reg [5:0] v6r = 0; reg [2:0] v6e = 0; reg v6h = 0;
+    reg [3:0] b5sel = 0; reg [5:0] b5mix = 6'h3F; reg [4:0] b5v0 = 0, b5v1 = 0, b5v2 = 0;
+    reg [4:0] m5c0 = 0, m5c1 = 0; reg [1:0] m5en = 0; reg m5pcm = 0;
+    always @(negedge m2) begin
+        if (rst) begin
+            v6v1 <= 0; v6v2 <= 0; v6r <= 0; v6e <= 0; v6h <= 0;
+            b5sel <= 0; b5mix <= 6'h3F; b5v0 <= 0; b5v1 <= 0; b5v2 <= 0;
+            m5c0 <= 0; m5c1 <= 0; m5en <= 0; m5pcm <= 0;
+        end else begin
+            if (e_vrc6 && rom_wr) case ({cpu_a[14:12], cpu_a[1:0]})
+                5'b001_00: v6v1 <= cpu_d[3:0];
+                5'b001_10: v6e[0] <= cpu_d[7];
+                5'b001_11: v6h <= cpu_d[0];
+                5'b010_00: v6v2 <= cpu_d[3:0];
+                5'b010_10: v6e[1] <= cpu_d[7];
+                5'b011_00: v6r <= cpu_d[5:0];
+                5'b011_10: v6e[2] <= cpu_d[7];
+                default: ;
+            endcase
+            if (e_5b && rom_wr && cpu_a[14:13] == 2'd2) b5sel <= cpu_d[3:0];
+            if (e_5b && rom_wr && cpu_a[14:13] == 2'd3) case (b5sel)
+                4'd7: b5mix <= cpu_d[5:0];
+                4'd8: b5v0 <= cpu_d[4:0];
+                4'd9: b5v1 <= cpu_d[4:0];
+                4'd10: b5v2 <= cpu_d[4:0];
+                default: ;
+            endcase
+            if (e_mmc5 && lo_wr && cpu_a == 15'h5000) m5c0 <= cpu_d[4:0];
+            if (e_mmc5 && lo_wr && cpu_a == 15'h5004) m5c1 <= cpu_d[4:0];
+            if (e_mmc5 && lo_wr && cpu_a == 15'h5015) m5en <= cpu_d[1:0];
+            if (e_mmc5 && lo_wr && cpu_a == 15'h5011) m5pcm <= (cpu_d != 8'd0);
+        end
+    end
+    // envolvente (D4 = 0 en el MMC5; D4 = 1 en el 5B): cuenta como encendido si el canal lo está
+    wire [7:0] act0 = {
+        e_mmc5 && m5en[1] && (!m5c1[4] || m5c1[3:0] != 0),
+        e_mmc5 && m5en[0] && (!m5c0[4] || m5c0[3:0] != 0),
+        e_5b && (!b5mix[2] || !b5mix[5]) && (b5v2 != 0),
+        e_5b && (!b5mix[1] || !b5mix[4]) && (b5v1 != 0),
+        e_5b && (!b5mix[0] || !b5mix[3]) && (b5v0 != 0),
+        e_vrc6 && !v6h && v6e[2] && (v6r != 0),
+        e_vrc6 && !v6h && v6e[1] && (v6v2 != 0),
+        e_vrc6 && !v6h && v6e[0] && (v6v1 != 0) };
+    // VRC6: sierra (acumulador de 6 bits) en 0-3 como el resto; 5B: D4 = envolvente, cuenta como el máximo
+    wire [1:0] n_v1 = (e_vrc6 && !v6h && v6e[0]) ? nivel(v6v1) : 2'd0;
+    wire [1:0] n_v2 = (e_vrc6 && !v6h && v6e[1]) ? nivel(v6v2) : 2'd0;
+    wire [1:0] n_vs = (e_vrc6 && !v6h && v6e[2]) ? nivel(v6r[5:2]) : 2'd0;
+    wire [1:0] n_sa = (e_5b && (!b5mix[0] || !b5mix[3])) ? (b5v0[4] ? 2'd3 : nivel(b5v0[3:0])) : 2'd0;
+    wire [1:0] n_sb = (e_5b && (!b5mix[1] || !b5mix[4])) ? (b5v1[4] ? 2'd3 : nivel(b5v1[3:0])) : 2'd0;
+    wire [1:0] n_sc = (e_5b && (!b5mix[2] || !b5mix[5])) ? (b5v2[4] ? 2'd3 : nivel(b5v2[3:0])) : 2'd0;
+    wire r_niv = romsel_n && cpu_rw && cpu_a[14:6] == 9'h160 && cpu_a[5:4] != 2'd0;      // $5810-$583F
+    reg [1:0] d_niv;
+    always @* begin
+        case (cpu_a[5:0])
+            6'h10: d_niv = n_p1; 6'h11: d_niv = n_p2; 6'h12: d_niv = n_tr; 6'h13: d_niv = n_ns; 6'h14: d_niv = n_dm;
+            6'h20: d_niv = n_v1; 6'h21: d_niv = n_v2; 6'h22: d_niv = n_vs;
+            6'h23: d_niv = n_m1; 6'h24: d_niv = n_m2; 6'h25: d_niv = n_mp;
+            6'h26: d_niv = n_sa; 6'h27: d_niv = n_sb; 6'h28: d_niv = n_sc;
+            6'h30: d_niv = niv_n163[1:0];   6'h31: d_niv = niv_n163[3:2];   6'h32: d_niv = niv_n163[5:4];
+            6'h33: d_niv = niv_n163[7:6];   6'h34: d_niv = niv_n163[9:8];   6'h35: d_niv = niv_n163[11:10];
+            6'h36: d_niv = niv_n163[13:12]; 6'h37: d_niv = niv_n163[15:14];
+            default: d_niv = 2'd0;
+        endcase
+    end
+    wire r_act = romsel_n && cpu_rw && cpu_a[14:2] == 13'h1600;                      // $5800-$5803
+    wire [7:0] d_act = (cpu_a[1:0] == 2'd0) ? act0 : (cpu_a[1:0] == 2'd1) ? {7'd0, e_mmc5 && m5pcm} :
+                       (cpu_a[1:0] == 2'd2) ? act_n163 : 8'd0;
+
+    // mezcla (dominio clk, registrada; los niveles cambian con M2)
+    reg  [9:0] mix = 10'd0;
+    wire signed [21:0] t_vrc6 = $signed({1'b0, s_vrc6, 3'b000}) * 22'sd339;
+    wire signed [21:0] t_5b   = $signed({1'b0, s_5b})   * 22'sd537;
+    wire signed [21:0] t_mmc5 = $signed({1'b0, s_mmc5}) * 22'sd760;
+    wire signed [21:0] t_n163 = ($signed({1'b0, s_n163}) - 22'sd240) * 22'sd341 + 22'sd131072;   // + 512 x 256
+    // dos etapas (productos y suma) para que la mezcla no sea un camino largo a 50 MHz
+    reg signed [21:0] p_vrc6 = 0, p_5b = 0, p_mmc5 = 0, p_n163 = 0;
+    always @(posedge clk) begin
+        p_vrc6 <= e_vrc6 ? t_vrc6 : 22'sd0;
+        p_5b   <= e_5b   ? t_5b   : 22'sd0;
+        p_mmc5 <= e_mmc5 ? t_mmc5 : 22'sd0;
+        p_n163 <= e_n163 ? t_n163 : 22'sd0;
+    end
+    wire signed [21:0] t_sum  = p_vrc6 + p_5b + p_mmc5 + p_n163;
+    wire signed [13:0] t_niv  = t_sum >>> 8;
+    always @(posedge clk) mix <= (t_niv < 0) ? 10'd0 : (t_niv > 14'sd1023) ? 10'd1023 : t_niv[9:0];
+    assign snd = mix;
+
+    // ---------------------------------------------------------------- lecturas
+    wire        r_mul  = e_mmc5 && romsel_n && cpu_rw && (cpu_a == 15'h5205 || cpu_a == 15'h5206);
+    wire [15:0] prod   = mul_a * mul_b;
+    assign cpu_dout = r_niv ? {6'd0, d_niv} : r_act ? d_act : r_mul ? (cpu_a[0] ? prod[7:0] : prod[15:8]) : doe_n163 ? do_n163 : do_mmc5;
+    assign cpu_doe  = (r_niv || r_act) ? 8'hFF : r_mul ? 8'hFF : doe_n163 ? 8'hFF : (e_mmc5 ? doe_mmc5 : 8'h00);
+endmodule

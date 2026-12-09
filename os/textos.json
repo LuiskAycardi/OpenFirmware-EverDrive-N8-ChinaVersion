@@ -660,6 +660,46 @@
   "pt": "Falta EDFC/LANG.BIN"
  },
  {
+  "id": "m28",
+  "seccion": "Mensajes (fila 26) y su ayuda (fila 27)",
+  "donde": "Mensaje 28: NSF con el chip del FDS",
+  "max": 28,
+  "sufijo": "",
+  "en": "FDS NSF not supported",
+  "es": "NSF de FDS no soportado",
+  "pt": "NSF de FDS não suportado"
+ },
+ {
+  "id": "a28",
+  "seccion": "Mensajes (fila 26) y su ayuda (fila 27)",
+  "donde": "Ayuda del mensaje 28",
+  "max": 30,
+  "sufijo": "",
+  "en": "Use an NSF without FDS sound",
+  "es": "Usa un NSF sin sonido de FDS",
+  "pt": "Use um NSF sem som de FDS"
+ },
+ {
+  "id": "m29",
+  "seccion": "Mensajes (fila 26) y su ayuda (fila 27)",
+  "donde": "Mensaje 29: no está EDFC/NSFPLAY.BIN",
+  "max": 28,
+  "sufijo": "",
+  "en": "Missing EDFC/NSFPLAY.BIN",
+  "es": "Falta EDFC/NSFPLAY.BIN",
+  "pt": "Falta EDFC/NSFPLAY.BIN"
+ },
+ {
+  "id": "a29",
+  "seccion": "Mensajes (fila 26) y su ayuda (fila 27)",
+  "donde": "Ayuda del mensaje 29",
+  "max": 30,
+  "sufijo": "",
+  "en": "Copy EDFC from the zip",
+  "es": "Copia EDFC desde el zip",
+  "pt": "Copie EDFC do zip"
+ },
+ {
   "id": "o_tit",
   "seccion": "Opciones",
   "donde": "Título",

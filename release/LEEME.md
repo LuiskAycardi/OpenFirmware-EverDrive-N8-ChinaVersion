@@ -65,6 +65,8 @@ New in v1.1.0:
 | `SD/EDFC/LANG.BIN` | **ES** Los idiomas del menú (inglés, español y portugués de Brasil). El menú sale en inglés de fábrica; se cambia en Select+Start, primera opción («Language / Idioma»). Sin este archivo el menú sigue en inglés y avisa. **EN** The menu languages (English, Spanish and Brazilian Portuguese). The menu starts in English; change it with Select+Start, first option ("Language / Idioma"). Without this file the menu stays in English and says so. |
 | `SD/EDFC/MAPS/255.RBF` | **ES** Nuestro RBF del modo OS: la BIOS lo carga al encender. **EN** Our OS-mode RBF: the BIOS loads it at power-on. |
 | `SD/EDFC/MAPS/100.RBF` … `106.RBF` | **ES** Los mappers (cada archivo lleva un grupo). **EN** The mappers (each file holds a group). |
+| `SD/EDFC/MAPS/107.RBF` | **ES** El reproductor NSF: mapper 31 con los chips de sonido (VRC6, MMC5, Namco 163, Sunsoft 5B) y el nivel de cada canal. **EN** The NSF player: mapper 31 with the sound chips (VRC6, MMC5, Namco 163, Sunsoft 5B) and each channel's level. |
+| `SD/EDFC/NSFPLAY.BIN` | **ES** El reproductor NSF que el menú usa al abrir un `.nsf`. **EN** The NSF player the menu uses when you open an `.nsf` file. |
 | `SD/EDFC/MAPS/254.RBF` | **ES** El Famicom Disk System (con tu BIOS FDS en `EDFC/DISKSYS.ROM`). **EN** The Famicom Disk System (with your FDS BIOS in `EDFC/DISKSYS.ROM`). |
 | `SD/EDFC/MAPROUT.BIN` | **ES** Qué RBF usa cada mapper. **EN** Which RBF each mapper uses. |
 | `SD/EDFC/SAVE/` | **ES** Carpeta (vacía) para las partidas; el OS la crea si falta. **EN** (Empty) folder for saved games; the OS creates it if missing. |

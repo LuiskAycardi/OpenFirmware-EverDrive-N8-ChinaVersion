@@ -1,9 +1,9 @@
 # Makefile del OS propio (etapa 1). Salida: build/OS.BIN (48 KiB: 16 de overlays y 32 de imagen) y build/LANG.BIN (español y portugués, para EDFC/).
 # Necesita cc65 (ca65, ld65) y Python 3.
 B := build
-OBJS := $(B)/arranque.o $(B)/principal.o $(B)/sd.o $(B)/fat.o $(B)/lanzar.o $(B)/partida.o $(B)/orden.o $(B)/banco.o $(B)/fds.o $(B)/fds_ovl.o $(B)/opciones.o $(B)/eeprom.o $(B)/idioma.o $(B)/overlay.o $(B)/gg.o
+OBJS := $(B)/arranque.o $(B)/principal.o $(B)/sd.o $(B)/fat.o $(B)/lanzar.o $(B)/partida.o $(B)/orden.o $(B)/nsf.o $(B)/nsf_ovl.o $(B)/banco.o $(B)/fds.o $(B)/fds_ovl.o $(B)/opciones.o $(B)/eeprom.o $(B)/idioma.o $(B)/overlay.o $(B)/gg.o
 
-all: $(B)/OS.BIN $(B)/fds_parche.bin $(B)/LANG.BIN
+all: $(B)/OS.BIN $(B)/fds_parche.bin $(B)/LANG.BIN $(B)/NSFPLAY.BIN
 
 # La versión del título (y de «Acerca de») sale de git cada vez: última etiqueta + commits desde ella (version.py). Solo
 # se reescribe si cambia, así que no recompila de más.
@@ -36,6 +36,20 @@ $(B)/OS.BIN: $(OBJS) n8os.cfg
 	ld65 -C n8os.cfg -o $@ -m $(B)/os.map -Ln $(B)/os.lbl $(OBJS)
 	python3 -I herramientas/sellar_os.py $@ $(B)/os.lbl
 	python3 -I herramientas/comprobar_os.py $@ $(B)/os.map
+
+# EDFC/NSFPLAY.BIN: el lanzador de NSF que no cabe en la ROM del OS (nsf_ovl.s: ld65 lo deja en build/NSFOVL.BIN al
+# enlazar el OS, 1 KiB) y detrás el reproductor (nsf/nsfplay.s), el banco de 4 KiB que el OS copia al banco 127 de la
+# SRAM PRG. Ver docs/reproductor-nsf.md.
+$(B)/pantalla.inc: nsf/gen_pantalla.py | $(B)
+	python3 -I nsf/gen_pantalla.py $@
+
+$(B)/nsfplay_banco.bin: nsf/nsfplay.s nsf/nsfplay.cfg $(B)/fuente.glf $(B)/pantalla.inc | $(B)
+	ca65 -I $(B) --bin-include-dir $(B) -o $(B)/nsfplay.o nsf/nsfplay.s
+	ld65 -C nsf/nsfplay.cfg -o $@ -m $(B)/nsfplay.map $(B)/nsfplay.o
+
+$(B)/NSFPLAY.BIN: $(B)/OS.BIN $(B)/nsfplay_banco.bin
+	cat $(B)/NSFOVL.BIN $(B)/nsfplay_banco.bin > $@
+	@test $$(stat -c %s $@) -eq 5120 || (echo "NSFPLAY.BIN no mide 5120 bytes"; rm -f $@; exit 1)
 
 $(B):
 	mkdir -p $@

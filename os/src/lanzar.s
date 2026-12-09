@@ -27,6 +27,8 @@
         .import dir_abrir_raiz, dir_abrir, dir_buscar
         .import fds_reconocer, banco_marca, dir_lba, dir_idx
         .import arch_abrir, arch_leer, arch_avanzar, arch_contiguo
+        .import nsf_es, nsf_prep, nsf_carga
+        .importzp l_nsf, nsf_volv
         .import arch_lba, arch_tam, arch_ini, fat_error, sector
         .import tramo_ini, tramo_sig, tr_lba, tr_n, tr_fin, fat_desp
         .importzp E_FIN, E_DATOS
@@ -111,6 +113,7 @@ lanzar:
         sta     l_error
         sta     fat_error
         sta     l_fds
+        sta     l_nsf
         ; ---- 1. cabecera
         jsr     arch_abrir
         copia4  r_ini, arch_ini
@@ -120,6 +123,12 @@ lanzar:
         bcc     @mapper
         cmp     #L_NOINES
         bne     @falla
+        jsr     nsf_es                  ; ¿un NSF? (nsf.s: lo prepara el lanzador de NSFPLAY.BIN)
+        bcs     @no_nsf
+        jsr     nsf_prep
+        bcs     @falla                  ; A = L_*
+        bcc     @pend
+@no_nsf:
         jsr     fds_reconocer           ; ¿un disco FDS?
         bcc     @fds
         lda     #L_NOINES
@@ -148,6 +157,7 @@ lanzar:
         lda     #L_PENDIENTE
         jmp     falla
 :       lda     l_fds
+        ora     l_nsf
         bne     @sin_pila
         lda     l_sin_partida
         bne     @sin_pila
@@ -209,10 +219,15 @@ lanzar:
 @p2:    lda     sector+256,x
 @t:     sta     l_rbf
         cmp     #$FF
-        bne     @rbf
+        bne     @nsf107
 @sinmap:
         lda     #L_SINMAPPER
         jmp     falla
+@nsf107:
+        lda     l_nsf                   ; NSF: siempre el 107.RBF (mapper 31 + chips + la RAM del reproductor)
+        beq     @rbf
+        lda     #107
+        sta     l_rbf
         ; ---- 3. EDFC/MAPS/NNN.RBF
 @rbf:   ldx     #10
 @nom:   lda     n_rbf,x
@@ -304,7 +319,14 @@ lanzar:
         jmp     falla
 
         ; ---- 5. PRG y CHR, con lecturas múltiples por tramos de clústeres seguidos y copia directa
-@rom:   lda     l_fds
+@rom:   lda     l_nsf
+        beq     @rom_fds
+        jsr     nsf_carga               ; NSF: el reproductor, la cabecera y los datos (nsf.s)
+        bcc     :+
+        jmp     falla                   ; A = L_*
+:       jmp     @copiado
+@rom_fds:
+        lda     l_fds
         beq     @ines
         jsr     fds_carga               ; disco FDS: BIOS, parche y caras (fds_ovl.s)
         bcc     :+
@@ -409,6 +431,7 @@ lanzar:
         ; ---- 6. registros y salto
 @copiado:
         lda     l_fds                   ; trucos Game Genie (EDFC/GG/<nombre>.txt) sobre la PRG ya copiada; un fallo no impide lanzar
+        ora     l_nsf                   ; (ni FDS ni NSF)
         bne     :+
         jsr     gg_aplicar
 :       ldx     #REG_PRG_TAM
@@ -434,7 +457,11 @@ lanzar:
         ldx     #REG_CART_CFG
         lda     #0                      ; reset corto: el reset vuelve al OS
         jsr     fpga_reg
-        lda     l_n20                   ; el volumen del chip de sonido de este mapper (otros: 4, el calibrado)
+        lda     l_nsf                   ; NSF: el volumen que eligió nsf_prep
+        beq     @vmap
+        lda     nsf_volv
+        jmp     @vreg
+@vmap:  lda     l_n20                   ; el volumen del chip de sonido de este mapper (otros: 4, el calibrado)
         and     #$0F
         bne     @vsin                   ; (mapper de 256 en adelante: sin chip)
         lda     l_mapper
