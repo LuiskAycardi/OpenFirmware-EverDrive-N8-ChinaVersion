@@ -45,7 +45,7 @@
         .importzp ord_src, ord_k, ord_n
         .import leer_cabecera, l_prg16, l_chr8, l_cfg, arch_abrir, arch_leer
         .import fds_reconocer, fds_caras, fds_cod, fds_rev
-        .importzp l_mapper, l_n20
+        .importzp l_mapper, l_n20, l_vista
         .import nsf_es, sector
         .importzp dir_ent, dir_pos, clus
 
@@ -97,6 +97,7 @@ info_cnt:   .res 1              ; fotogramas que faltan para leer la informació
 info_borrar: .res 1             ; 1 = vaciar la fila 26 (el cursor se ha movido)
 rep_dir:    .res 1              ; dirección mantenida y fotogramas que lleva (repetición)
 rep_cnt:    .res 1
+pad_ant:    .res 1              ; la lectura anterior del mando, sin filtrar (NMI)
 dir_min:    .res 1              ; las direcciones que han estado pulsadas en TODAS las lecturas del mando desde la última vez que repetir
                                 ; miró (la NMI hace el AND; $FF = ninguna soltada). El OS puede estar bloqueado leyendo la SD varios
                                 ; fotogramas sin llamar a repetir: una dirección soltada y vuelta a pulsar en ese tiempo no cuenta como mantenida.
@@ -687,6 +688,9 @@ abrir_sel:
         jsr     gg_prep
         bcs     @lanza
         jsr     gg_aviso                ; (un fallo del overlay no impide lanzar)
+        bcs     @lanza
+        lda     #%00001010              ; acarreo = 0: el aviso está en pantalla y sigue a la vista mientras carga
+        jmp     lanzar_vista
 @lanza: jmp     lanzar_sel
 @fin:   rts
 
@@ -919,8 +923,11 @@ div20:  ldx     #0
 ; Lanza la entrada de la fila del cursor. Si no se puede, muestra por qué y vuelve al menú.
 lanzar_sel:
         lda     #0
-        sta     mando_on
+lanzar_vista:                           ; A = PPUMASK durante la carga (lanzar.s: l_vista)
+        sta     l_vista
         sta     PPUMASK
+        lda     #0
+        sta     mando_on
         sta     PPUCTRL
         jsr     buscar_sel
         bcs     @error_sd
@@ -2201,8 +2208,13 @@ nmi:    pha
         rol     botones
         dex
         bne     @b
-        lda     botones                 ; (repetir: ¿se soltó alguna dirección desde que miró?)
-        and     dir_min
+        lda     pad_ant                 ; una dirección solo se suelta si falta en dos lecturas seguidas: una lectura suelta sin
+        and     #%00001111              ; ella (contacto sucio, mando de famiclón) no es soltar y volver a pulsar (issue #3)
+        ldx     botones
+        stx     pad_ant
+        ora     botones
+        sta     botones
+        and     dir_min                 ; (repetir: ¿se soltó alguna dirección desde que miró?)
         sta     dir_min
 @sin_mando:
         inc     nmis

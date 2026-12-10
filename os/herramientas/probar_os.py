@@ -1823,9 +1823,9 @@ pan = volver(m)
 comprobar(ok and cursor_en(pan, 'EDFC/') and cabecera(pan) == 'Raíz 1/1', 'bit 6 en la raíz: la vuelta pone el cursor arriba (EDFC/), no sobre el juego')
 
 # Controles y Acerca de
-CONTROLES = {4: tx('o_ctl'), 6: tx('c_l'), 7: tx('c1'), 8: tx('c2'), 9: tx('c3'), 10: tx('c4'), 11: tx('c5'), 12: tx('c6'), 13: tx('c11'),
+CONTROLES = {FILA_TIT_OPC: tx('o_ctl'), 6: tx('c_l'), 7: tx('c1'), 8: tx('c2'), 9: tx('c3'), 10: tx('c4'), 11: tx('c5'), 12: tx('c6'), 13: tx('c11'),
              14: tx('c_j'), 15: tx('c7'), 16: tx('c8'), 17: tx('c9'), 18: tx('c10'), 27: tx('c_v')}
-ACERCA = {4: tx('d_tit'), 6: 'OpenFirmware N8 v' + VERSION_OS, 7: tx('d1'), 8: tx('d2'), 10: tx('d3'), 11: 'Luisk Aycardi', 12: tx('d4'),
+ACERCA = {FILA_TIT_OPC: tx('d_tit'), 6: 'OpenFirmware N8 v' + VERSION_OS, 7: tx('d1'), 8: tx('d2'), 10: tx('d3'), 11: 'Luisk Aycardi', 12: tx('d4'),
           14: tx('d5'), 15: 'github.com/LuiskAycardi/', 16: 'OpenFirmware-EverDrive-N8-', 17: 'ChinaVersion', 19: tx('d6'),
           20: 'ko-fi.com/luiskaycardi', 27: tx('c_v')}
 def pagina(pan):
@@ -2390,9 +2390,9 @@ for n, idioma in enumerate(IDIOMAS):
     sel_start(m)
     pan = m.pantalla()
     volcados_idioma.append((f'pantalla de opciones, {idioma}', pan))
-    esperado = {4: tx('o_tit', idioma), 6: tx('o_idi', idioma), 7: idi_txt(n), 9: tx('o_dia', idioma), 10: sino(0, idioma),
-                12: tx('o_col', idioma), 13: tema_txt(0, idioma), 15: tx('o_ule', idioma), 16: sino(1, idioma),
-                18: tx('o_ulr', idioma), 19: sino(1, idioma), 20: gg_fila(0, idioma), 21: tx('o_vol', idioma), 22: tx('o_ctl', idioma), 23: tx('o_acd', idioma),
+    esperado = {3: tx('o_tit', idioma), 5: tx('o_idi', idioma), 6: idi_txt(n), 8: tx('o_dia', idioma), 9: sino(0, idioma),
+                11: tx('o_col', idioma), 12: tema_txt(0, idioma), 14: tx('o_ule', idioma), 15: sino(1, idioma),
+                17: tx('o_ulr', idioma), 18: sino(1, idioma), 20: gg_fila(0, idioma), 21: tx('o_vol', idioma), 22: tx('o_ctl', idioma), 23: tx('o_acd', idioma),
                 26: tx('o_a1', idioma), 27: tx('o_a2', idioma)}
     obtenido = {int(l[:2]): l[3:].strip() for l in pan.split('\n') if int(l[:2]) != 2}
     comprobar(obtenido == {k: x.strip() for k, x in esperado.items()} and m.rojas() == ROJO_OPC['idioma'],
@@ -2427,7 +2427,7 @@ for n, idioma in enumerate(IDIOMAS):
     baja(m2, 7)
     toca(m2, 0x80)
     m2.correr(300_000, nmi_cada=9000)
-    ctl = {4: tx('o_ctl', idioma), 6: tx('c_l', idioma), 7: tx('c1', idioma), 8: tx('c2', idioma), 9: tx('c3', idioma), 10: tx('c4', idioma),
+    ctl = {FILA_TIT_OPC: tx('o_ctl', idioma), 6: tx('c_l', idioma), 7: tx('c1', idioma), 8: tx('c2', idioma), 9: tx('c3', idioma), 10: tx('c4', idioma),
            11: tx('c5', idioma), 12: tx('c6', idioma), 13: tx('c11', idioma), 14: tx('c_j', idioma), 15: tx('c7', idioma), 16: tx('c8', idioma), 17: tx('c9', idioma),
            18: tx('c10', idioma), 27: tx('c_v', idioma)}
     comprobar(pagina(m2.pantalla()) == ctl, f'({idioma}) página Controles con los textos exactos')
@@ -2436,7 +2436,7 @@ for n, idioma in enumerate(IDIOMAS):
     baja(m2, 1)
     toca(m2, 0x80)
     m2.correr(300_000, nmi_cada=9000)
-    acd = {4: tx('d_tit', idioma), 6: 'OpenFirmware N8 v' + VERSION_OS, 7: tx('d1', idioma), 8: tx('d2', idioma), 10: tx('d3', idioma), 11: 'Luisk Aycardi',
+    acd = {FILA_TIT_OPC: tx('d_tit', idioma), 6: 'OpenFirmware N8 v' + VERSION_OS, 7: tx('d1', idioma), 8: tx('d2', idioma), 10: tx('d3', idioma), 11: 'Luisk Aycardi',
            12: tx('d4', idioma), 14: tx('d5', idioma), 15: 'github.com/LuiskAycardi/', 16: 'OpenFirmware-EverDrive-N8-', 17: 'ChinaVersion',
            19: tx('d6', idioma), 20: 'ko-fi.com/luiskaycardi', 27: tx('c_v', idioma)}
     comprobar(pagina(m2.pantalla()) == acd, f'({idioma}) página Acerca de con los textos exactos')
@@ -2640,15 +2640,16 @@ comprobar(cabecera(pan) == 'Root 1/1' and roja(pan) is not None and roja(pan) in
 
 # ------------------------------------------------------------------ mantener una dirección: la espera de 20 fotogramas (issue #3)
 def mantener_derecha(m, frames, interrumpe):
-    """Mantiene derecha `frames` fotogramas. Con `interrumpe`, en el segundo cambio de página (la lectura de la SD bloquea el bucle
-    unos 8 fotogramas) suelta y vuelve a pulsar derecha sin que el OS llegue a verlo. Devuelve los fotogramas en que cambia la página."""
+    """Mantiene derecha `frames` fotogramas. Con `interrumpe` (1 o 2), en el segundo cambio de página (la lectura de la SD bloquea el
+    bucle unos 8 fotogramas) la suelta ese número de fotogramas y la vuelve a pulsar sin que el OS llegue a verlo. Devuelve los
+    fotogramas en que cambia la página."""
     m.pad = 0x01
     prev, ant, inicios, cambios, cab = len(m.sd.lecturas), 0, [], [], cabecera(m.pantalla())
     for f in range(frames):
         if interrumpe and len(inicios) >= 2:
             if f == inicios[1] + 2:
                 m.pad = 0
-            if f == inicios[1] + 3:
+            if f == inicios[1] + 2 + interrumpe:
                 m.pad = 0x01
         fotograma(m)
         d = len(m.sd.lecturas) - prev
@@ -2664,15 +2665,17 @@ def mantener_derecha(m, frames, interrumpe):
     return cambios
 img_rep = imagen('muchos_rep.img', 32, True, muchos)
 resultados = {}
-for interrumpe in (False, True):
+for interrumpe in (0, 1, 2):
     m, _ = arrancar(img_rep, diag=False, idioma=0)
     m.correr(PASOS + 1_500_000, nmi_cada=9000)
     resultados[interrumpe] = mantener_derecha(m, 100, interrumpe)
-sin, con = resultados[False], resultados[True]
+sin, uno, con = resultados[0], resultados[1], resultados[2]
 comprobar(len(sin) >= 5 and 20 <= sin[1] - sin[0] <= 30 and all(3 <= sin[i + 1] - sin[i] <= 16 for i in range(1, len(sin) - 1)),
           f'derecha mantenida: tras la espera de 20 fotogramas cambia de página cada ~12 (la lectura de la SD incluida; la página 4, de 2 entradas, se lee antes): {sin}')
 comprobar(len(con) >= 5 and con[2] - con[1] <= 3 and con[3] - con[2] >= 24,
-          f'soltar y volver a pulsar derecha mientras el OS lee la SD cuenta como pulsación nueva: se mueve una vez y espera los 20 fotogramas ({con})')
+          f'soltar (dos fotogramas) y volver a pulsar derecha mientras el OS lee la SD cuenta como pulsación nueva: se mueve una vez y espera los 20 fotogramas ({con})')
+comprobar(len(uno) >= 5 and all(3 <= uno[i + 1] - uno[i] <= 16 for i in range(1, len(uno) - 1)),
+          f'una sola lectura del mando sin la dirección (un fotograma) no cuenta como soltarla: la repetición sigue igual ({uno})')
 m, _ = arrancar(img_rep, diag=False, idioma=0)
 m.correr(PASOS + 1_500_000, nmi_cada=9000)
 m.pad = 0x04
@@ -3014,7 +3017,11 @@ def gg_res(m):
     return ok, r[9:13], r[13], [(r[14 + i // 4] >> (2 * (i % 4))) & 3 for i in range(16)]
 
 def tr_fila(marca, nombre, estado=''):
-    return (f'[{marca}] ' + nombre.ljust(15) + ' ' + estado).strip()
+    """Una fila de la pantalla de trucos: el nombre en 15 columnas con resultado y en 26 sin él (cortado con «…»)."""
+    w = 15 if estado else 26
+    if len(nombre) > w:
+        nombre = nombre[:w - 1] + '…'
+    return (f'[{marca}] ' + nombre.ljust(w) + ' ' + estado).strip()
 
 def filas_tr(pan, n=16):
     return [fila_texto(pan, 6 + i) for i in range(n)]
@@ -3041,7 +3048,7 @@ c8n = gg_codigo(0x8200, 0x11, 0x77)                  # la comparación $77 no ca
 TXT_TR = '\n'.join([
     '# Trucos de prueba', 'SXIOPO  vidas infinitas', '', c8n + ' # nunca casa', 'c123:55',
     'SXIOPO+' + gg_codigo(0x9200, 0x21) + ' # dos codigos con un nombre muy largo', 'esto no es un truco', '7FFF:12 mala direccion',
-    'Hola mundo', ';fin']) + '\n'
+    'QQQQQQ # hola mundo', ';fin']) + '\n'
 ROM_VACIO = rom_gg(2, 1, 0, 32)
 TXT_MUCHOS = ''.join('%04X:%02X  truco %d\n' % (0x8100 + i, i + 1, i) for i in range(20))
 img2 = imagen_gg('gg2.img', {'TRUCOS.NES': ROM_TR[0], 'SMB.NES': ROM_SMB[0], 'SINGG.NES': ROM_SIN[0], 'VACIO.NES': ROM_VACIO[0],
@@ -3050,7 +3057,8 @@ img2 = imagen_gg('gg2.img', {'TRUCOS.NES': ROM_TR[0], 'SMB.NES': ROM_SMB[0], 'SI
                   'SUPER MARIO BROS 2.TXT': 'sxiopo  nombre largo\n', 'SOLO.TXT': 'sxiopo\n'})
 KT = gg_clave('TRUCOS')
 ESP = GGT['es']
-NOMBRES_TR = ['vidas infinitas', 'nunca casa', 'c123:55', 'dos codigos co…', 'esto no es un …', '7FFF:12 mala d…', 'Hola mundo']
+NOMBRES_TR = ['vidas infinitas', 'nunca casa', 'c123:55', 'dos codigos con un nombre muy largo', 'esto no es un truco',
+              '7FFF:12 mala direccion', 'hola mundo']   # (el último, no válido: su nombre es lo que sigue al «#»)
 
 # 1. Start abre la pantalla: título, una fila por truco (los no válidos con «-» y su texto), la primera en rojo, la ayuda; nada se lanza
 m = menu3(img2, 'TRUCOS.NES')
@@ -3133,7 +3141,38 @@ comprobar(m.mapper == 0xFF and fila_texto(pan, 26) == ESP['av1'].replace('#', '2
 comprobar(v.fuera == 0 and v.apaga == 0, f'GG aviso: escribe en la PPU solo en el VBlank (máximo {v.max_ppu} ciclos) y sin apagar la pantalla')
 v.quitar()
 m.pad = 0
+
+class VigiaCarga:
+    """Durante la carga: escrituras de la copia de la PRG (ventana $4800, antes de la CHR) con la pantalla encendida, escrituras a la PPU con ella encendida,
+    pantalla encendida mientras se configura el FPGA y PPUMASK al poner el mapper (reg 131)."""
+    def __init__(self, m):
+        self.m, self.prg, self.prg_vista, self.ppu_vista, self.cfg_vista, self.mask_salto = m, 0, 0, 0, 0, None
+        self.chr = False                  # ¿ya se escribe la CHR? (después, los parches de los trucos no son la copia)
+        self._wr = m.cpu.wr
+        m.cpu.wr = self.wr
+    def quitar(self):
+        self.m.cpu.wr = self._wr
+    def wr(self, a, v):
+        on = self.m.ppu_mask & 0x08
+        if 0x2000 <= a < 0x4000 and (a & 7) == 7:
+            self.chr = True
+        if 0x4800 <= a < 0x5000 and not self.chr:
+            self.prg += 1
+            self.prg_vista += bool(on)
+        if 0x2000 <= a < 0x4000 and (a & 7) in (6, 7) and on:
+            self.ppu_vista += 1
+        if self.m.configurando and on:
+            self.cfg_vista += 1
+        if 0x4400 <= a <= 0x45FF and self.m.sel == 131 and self.mask_salto is None:
+            self.mask_salto = self.m.ppu_mask
+        self._wr(a, v)
+
+vc = VigiaCarga(m)
 comprobar(lanza_hasta(m, 0x80), 'GG A: tras el aviso se lanza')
+vc.quitar()
+comprobar(vc.prg > 0 and vc.prg_vista == vc.prg and vc.ppu_vista == 0 and vc.cfg_vista == 0 and vc.mask_salto == 0,
+          f'GG A: el aviso sigue a la vista mientras se copia la PRG ({vc.prg_vista} de {vc.prg} escrituras), apagada al configurar el '
+          f'FPGA y al copiar la CHR (PPU con ella encendida: {vc.ppu_vista}; configurando: {vc.cfg_vista}) y el juego empieza con ella apagada ({vc.mask_salto})')
 prg_ok(m, con(ROM_TR[1], (0x11D9, 0xAD), (0x1200, 0x21)), 'GG A: con los mismos trucos activos')
 
 # 7. apagar y encender (la PRG-RAM con pila): la máscara, el resultado y la opción siguen

@@ -23,7 +23,7 @@
 
         .export l_sin_partida, r_ini, l_ent
         .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cfg, abrir_edfc
-        .exportzp l_mapper, l_n20
+        .exportzp l_mapper, l_n20, l_vista
         .import dir_abrir_raiz, dir_abrir, dir_buscar
         .import fds_reconocer, banco_marca, dir_lba, dir_idx
         .import arch_abrir, arch_leer, arch_avanzar, arch_contiguo
@@ -61,6 +61,7 @@ cfg_n:      .res 2              ; bloques del RBF que faltan
 cfg_reg2:   .res 1              ; reg 2 durante la carga: tarjeta seleccionada y ráfaga
 l_mapper:   .res 1
 l_n20:      .res 1              ; NES 2.0: byte 8 de la cabecera (mapper alto y submapper); iNES, FDS: 0
+l_vista:    .res 1              ; PPUMASK mientras carga: 0, o el aviso de los trucos a la vista (principal.s: lanzar_vista)
 
         .segment "BSS"
 l_error:    .res 1
@@ -98,6 +99,9 @@ fpga_reg:
         rts
 
 falla:  sta     l_error
+        lda     #0                      ; (con el aviso de los trucos a la vista, la pantalla se apaga)
+        sta     l_vista
+        sta     PPUMASK
         sec
         rts
 falla_sd:
@@ -169,6 +173,9 @@ lanzar:
 :       lda     pt_eep_tam              ; EEPROM: la partida vive en la FPGA, el aviso de apagar con RESET
         ora     pt_eep_tam+1
         beq     @sin_pila
+        lda     #0                      ; (escribe en la PPU: sin el aviso de los trucos)
+        sta     l_vista
+        sta     PPUMASK
         jsr     banco_marca
         jsr     eep_aviso
 @sin_pila:
@@ -310,7 +317,9 @@ lanzar:
         jsr     sd_multi_ini
         bcc     :+
         jmp     falla_sd
-:       jsr     ram_config              ; aquí cambia el FPGA; al volver, el RBF nuevo está en modo OS
+:       lda     #0                      ; mientras se configura, la PPU no tiene CHR: pantalla apagada
+        sta     PPUMASK
+        jsr     ram_config              ; aquí cambia el FPGA; al volver, el RBF nuevo está en modo OS
         pha
         jsr     sd_parar
         pla
@@ -368,8 +377,19 @@ lanzar:
         jsr     fpga_reg
         lda     #1                      ; CHR: $0000-$0FFF = banco 0 y $1000-$1FFF = banco 1
         sta     banco_chr
-        jsr     tramo_chr
-        jsr     tramo_ini
+        lda     l_vista                 ; con el aviso de los trucos: otra vez a la vista mientras se copia la PRG (la fuente
+        beq     @chr0                   ; sigue en los bancos 0-2 de la CHR); la PPU se prepara al llegar la CHR (trozo)
+        ldx     #REG_CHR
+        lda     #0
+        jsr     fpga_reg
+        bit     PPUSTATUS
+:       bit     PPUSTATUS
+        bpl     :-
+        lda     l_vista
+        sta     PPUMASK
+        bne     @chr1
+@chr0:  jsr     tramo_chr
+@chr1:  jsr     tramo_ini
 @tramo: jsr     tramo_sig
         bcc     :+
         jmp     falla_sd
@@ -434,7 +454,10 @@ lanzar:
         ora     l_nsf                   ; (ni FDS ni NSF)
         bne     :+
         jsr     gg_aplicar
-:       ldx     #REG_PRG_TAM
+:       lda     #0                      ; el juego empieza con la pantalla apagada
+        sta     PPUMASK
+        sta     l_vista
+        ldx     #REG_PRG_TAM
         lda     l_prg16
         sec
         sbc     #1
@@ -702,7 +725,16 @@ trozo:  sta     n_lo
         ora     chr_rest+1
         ora     chr_rest+2
         beq     @nada
-        jmp     @chr
+        lda     l_vista                 ; el primer trozo de CHR con la pantalla encendida: se apaga y se prepara la PPU
+        beq     @chr_j
+        lda     #0
+        sta     l_vista
+        sta     PPUMASK
+        jsr     tramo_chr
+        lda     #0                      ; deja seleccionado otra vez el dato SPI
+        sta     REG_SEL
+        ldy     y0
+@chr_j: jmp     @chr
 @nada:  lda     REG_DAT                 ; lo que sobra al final del archivo
         iny
         bne     @nada

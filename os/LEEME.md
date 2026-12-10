@@ -865,11 +865,17 @@ se lee el overlay al lanzar, no se aplica nada, no hay aviso, y Start lanza como
   A, B o Start) en las filas 26 y 27: «Trucos activos: N» y, si los hay, «No válidos: K» (`gg_aviso`, entrada 2). **No puede
   decir «aplicados / no encontrados»**: eso solo se sabe con la PRG ya copiada, y para entonces el FPGA tiene el RBF del juego
   y ya no sirve la fuente del OS (la copia de la CHR pisó sus bancos), así que no se puede escribir texto en pantalla. Ese
-  resultado lo guarda `N8GG` y lo enseña la pantalla de trucos al volver al menú.
+  resultado lo guarda `N8GG` y lo enseña la pantalla de trucos al volver al menú. **El aviso sigue a la vista mientras carga el
+  juego** (v1.2.1): `gg_aviso` devuelve acarreo = 0 si lo ha enseñado y `abrir_sel` entra en `lanzar_vista` con PPUMASK
+  encendido (`l_vista`). `lanzar.s` solo apaga la pantalla mientras se configura el FPGA (la PPU no tiene CHR), la vuelve a
+  encender con `REG_CHR` = 0 (la fuente sigue en los bancos 0-2 de la CHR) mientras copia la PRG, y la apaga del todo al
+  llegar el primer trozo de CHR (`tramo_chr` se hace entonces, no al principio: escribe en la PPU) o en `@copiado`, para que el
+  juego empiece con ella apagada; también en un fallo y antes del aviso de la EEPROM.
 - **La pantalla** (filas 3-27 como las opciones; con la pantalla apagada se pinta mientras se lee el archivo, sin guardar
   los nombres): título «Trucos: <juego>» (fila 4), una fila por truco desde la 6 (como mucho 16: 6-21) «[x] nombre   resultado»
   (nombre cortado a 15 letras con «…»; resultado a la derecha, 10 letras: `aplicado`, `no hallado`, `no válido` en el idioma
-  del menú), la elegida en rojo (`REG_ROJA`), ayuda en las filas 26-27. **▲ ▼** eligen (dan la vuelta; se repiten),
+  del menú; sin resultado, el nombre ocupa también esa columna: 26 letras), en una línea no válida el nombre es lo que sigue a
+  su primer `#` (si no lo tiene, la línea tal cual), la elegida en rojo (`REG_ROJA`), ayuda en las filas 26-27. **▲ ▼** eligen (dan la vuelta; se repiten),
   **A** activa o desactiva (`[x]` / `[ ]`; los no válidos llevan `[-]` y A no hace nada), **Start** lanza (la pantalla vuelve a
   quien llama, `lanzar_sel`), **B** vuelve al menú (no vuelve: repinta como al salir de las opciones y salta a `reencender`).
   Al cambiar una casilla se escribe en la PPU solo ese tile, justo tras la NMI, y después se guarda (N8GT).
