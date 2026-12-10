@@ -452,7 +452,7 @@ generate `MAPROUT.BIN` with `hdl/tools/gen_maprout.py` (or edit an existing one 
 
 ## Thanks
 
-- [Edwin Lagos](https://www.facebook.com/edwinlagos78), for his feedback on the menu font.
+- [Edwin Lagos](https://www.facebook.com/edwinlagos78), for his feedback on centering the menu font.
 
 **Code contributions**
 
@@ -890,7 +890,7 @@ Para usar los RBF en el N8: copiar `hdl/out/1xx.RBF` a `EDFC/MAPS/` de la SD y g
 
 ## Agradecimientos
 
-- A [Edwin Lagos](https://www.facebook.com/edwinlagos78), por sus apreciaciones sobre la fuente del menú.
+- A [Edwin Lagos](https://www.facebook.com/edwinlagos78), por sus apreciaciones sobre el centrado de la fuente del menú.
 
 **Aportes de código**
 
