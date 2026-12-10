@@ -170,10 +170,15 @@ MAX II CPLD.
 
 ### EverDrive N8 China Version V1.2N (NES)
 
-Older Chinese clone, board revision `V1.2N 04.04.2013`. It works on a NES: loading is faster than with its factory
-firmware and it runs unlicensed games that the factory firmware did not.
+Older Chinese clone in a translucent blue shell, board revision `V1.2N 04.04.2013` with an Altera CPLD and Cypress
+CY7C1049 SRAM for PRG and CHR. It works on a NES: loading is faster than with its factory firmware and it runs
+unlicensed games that the factory firmware did not.
 
-<sub>Tested by <a href="https://github.com/protoman">protoman</a> in
+<p>
+<img src="docs/img/cartuchos/n8-v12n-placa.jpg" alt="EverDrive N8 China Version V1.2N, board, BACK SIDE" width="300">
+</p>
+
+<sub>Photo by <a href="https://github.com/protoman">protoman</a>, who tested it in
 <a href="https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/4">issue #4</a>.</sub>
 
 ## Installation
@@ -649,10 +654,11 @@ Fotos de Angel Maya Marcelo, que lo probó y lo contó en el grupo de Facebook, 
 
 ### EverDrive N8 China Version V1.2N (NES)
 
-Clon chino más antiguo, placa de revisión `V1.2N 04.04.2013`. Funciona en una NES: carga más rápido que con su
-firmware de fábrica y arranca juegos sin licencia que el de fábrica no arrancaba.
+Clon chino más antiguo con carcasa azul translúcida, placa de revisión `V1.2N 04.04.2013` con CPLD Altera y SRAM
+Cypress CY7C1049 para PRG y CHR. Funciona en una NES: carga más rápido que con su firmware de fábrica y arranca
+juegos sin licencia que el de fábrica no arrancaba. [Fotos](#everdrive-n8-china-version-v12n-nes)
 
-Probado por [protoman](https://github.com/protoman) en el
+Foto de [protoman](https://github.com/protoman), que lo probó en el
 [issue #4](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/4).
 
 ## Instalación
