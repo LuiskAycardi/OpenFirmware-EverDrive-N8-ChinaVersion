@@ -108,6 +108,17 @@ Chinese clone sold as "N8 Pro"; it is not Krikzz's N8 PRO.
 <sub>Photo by orbitaretro, from the
 <a href="https://www.emu-land.net/forum/index.php?topic=70437">Emu-Land forum</a>.</sub>
 
+Also sold on AliExpress in a blue "SuperGame N8 PRO" shell (Famicom), tested with v1.1.0 on a Twin Famicom and a
+Japanese Famicom.
+
+<p>
+<img src="docs/img/cartuchos/n8-pro-supergame-frente.jpg" alt="SuperGame N8 PRO, front" width="200">
+<img src="docs/img/cartuchos/n8-pro-supergame-dorso.jpg" alt="SuperGame N8 PRO, back" width="200">
+</p>
+
+<sub>Photos by <a href="https://github.com/SantiagoAcevedo">SantiagoAcevedo</a>, who tested it in
+<a href="https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/8">issue #8</a>.</sub>
+
 ### Blue EverGenesis N8 (Famicom)
 
 Translucent blue shell labelled "EverGenesis N8" and "EDN8"; board with an AGM AG16K FPGA and two Altera MAX II
@@ -120,6 +131,20 @@ CPLDs. Tested on a Simba's Junior II famiclone (it came with the factory firmwar
 
 <sub>Photos by <a href="https://github.com/Kert">Kert</a>, who tested it in
 <a href="https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/3">issue #3</a>.</sub>
+
+### EverDive FC-N8 (Famicom)
+
+Purple "EverDive" shell; board `EverDrive-N8_V01` with an Altera Cyclone II EP2C5T144C8N FPGA and an Altera MAX II
+CPLD. Tested on a Famicom with Rockman 1 and 3, Gradius, Salamander, Super Mario Bros. 3 and Akumajou Dracula (FDS).
+
+<p>
+<img src="docs/img/cartuchos/everdive-fc-n8-carcasa.jpg" alt="EverDive FC-N8, front and back" width="200">
+<img src="docs/img/cartuchos/everdive-fc-n8-placa-frente.jpg" alt="EverDive FC-N8, board, FRONT SIDE" width="250">
+<img src="docs/img/cartuchos/everdive-fc-n8-placa-dorso.jpg" alt="EverDive FC-N8, board, BACK SIDE" width="250">
+</p>
+
+<sub>Photos by <a href="https://github.com/chipset-tech">chipset-tech</a>, who tested it in
+<a href="https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/15">issue #15</a>.</sub>
 
 ### Krikzz's original EverDrive N8 ("legacy", NES)
 
@@ -526,6 +551,10 @@ Clon chino vendido como «N8 Pro»; no es el N8 PRO de Krikzz. [Foto](#everdrive
 Foto de orbitaretro, del
 [foro de Emu-Land](https://www.emu-land.net/forum/index.php?topic=70437).
 
+También se vende en AliExpress con carcasa azul «SuperGame N8 PRO» (Famicom), probado con la v1.1.0 en una Twin
+Famicom y una Famicom japonesa. Fotos de [SantiagoAcevedo](https://github.com/SantiagoAcevedo), que lo probó en el
+[issue #8](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/8).
+
 ### EverGenesis N8 azul (Famicom)
 
 Carcasa azul translúcida con la etiqueta «EverGenesis N8» y «EDN8»; placa con FPGA AGM AG16K y dos CPLD
@@ -533,6 +562,14 @@ Altera MAX II. Probado en una famiclón Simba's Junior II (venía con el firmwar
 
 Fotos de [Kert](https://github.com/Kert), que lo probó en el
 [issue #3](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/3).
+
+### EverDive FC-N8 (Famicom)
+
+Carcasa morada «EverDive»; placa `EverDrive-N8_V01` con FPGA Altera Cyclone II EP2C5T144C8N y CPLD Altera MAX II.
+Probado en una Famicom con Rockman 1 y 3, Gradius, Salamander, Super Mario Bros. 3 y Akumajou Dracula (FDS). [Fotos](#everdive-fc-n8-famicom)
+
+Fotos de [chipset-tech](https://github.com/chipset-tech), que lo probó en el
+[issue #15](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/15).
 
 ### EverDrive N8 original de Krikzz («legacy», NES)
 
