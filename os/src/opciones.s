@@ -1,6 +1,6 @@
 ; opciones.s — pantalla de opciones del menú (Select+Start). GPL-3.0-or-later, código propio.
 ;
-; Ocho opciones; ▲ o ▼ eligen una (la elegida, en rojo —la FPGA sirve la fuente roja en sus filas: REG_ROJA—; da la vuelta) y ◀ ▶ la cambian:
+; Nueve opciones; ▲ o ▼ eligen una (la elegida, en rojo —la FPGA sirve la fuente roja en sus filas: REG_ROJA—; da la vuelta) y ◀ ▶ la cambian:
 ;  - Idioma («Language / Idioma», igual en los tres): inglés, español o portugués de Brasil (de fábrica, inglés). Cargar
 ;    un idioma lee su bloque de EDFC/LANG.BIN (idioma.s); si no se puede, se queda el de antes, la pantalla avisa
 ;    (L_SINLANG) y el valor no cambia. Tras cambiarlo, la pantalla se repinta entera con la pantalla apagada y, al salir de
@@ -21,7 +21,9 @@
 ; paso, +6 opciones, +7 suma + $A5, +8..+13 pasos de FDS, VRC6, VRC7, 5B, N163 y MMC5, +14 suma $5A + los seis). +4 y +5 se
 ; siguen escribiendo (con el del FDS) para que un OS de la v1.0.0 los lea. Opciones (opc_bits): bit 0 = diagnóstico, bit 1 =
 ; 1 si NO se abre el último juego al encender (así un N8OP con 0 da «Sí»), bits 2-3 = el tema de colores, bits 4-5 = el
-; idioma (0 inglés, 1 español, 2 portugués), bit 6 = 1 si NO se vuelve al juego tras RESET.
+; idioma (0 inglés, 1 español, 2 portugués), bit 6 = 1 si NO se vuelve al juego tras RESET, bit 7 = 1 con los trucos Game Genie
+; activados (de fábrica 0 = No: con No, gg.s no se carga ni al lanzar ni con Start).
+;  - Trucos Game Genie: Sí o No (de fábrica, No); el valor va en la misma fila que la etiqueta (columna 23).
 ; opc_cargar (principal.s) lo lee al arrancar; si las opciones no cuadran (un N8OP de antes de que existieran), todo
 ; vuelve a fábrica (inglés) y el volumen sigue valiendo (un N8OP de la v1.0.0 vale para los seis chips).
 ;
@@ -50,13 +52,14 @@
 
 NT       = $2000
 OPC      = $6120
-OPCIONES = 8                    ; idioma, diagnóstico, colores, último juego (encender y RESET), volumen, controles, acerca de
+OPCIONES = 9                    ; idioma, diagnóstico, colores, último juego (encender y RESET), trucos Game Genie, volumen, controles, acerca de
 FILA_ENC = NT + 4 * 32 + 1      ; el título (la cabecera de la lista)
 FILA_IDI = NT + 7 * 32 + 3      ; el idioma
 FILA_DV  = NT + 10 * 32 + 3     ; el diagnóstico: Sí / No
 FILA_COL = NT + 13 * 32 + 3     ; el tema de colores
 FILA_UL  = NT + 16 * 32 + 3     ; el último juego al encender: Sí / No
 FILA_UR  = NT + 19 * 32 + 3     ; el último juego tras RESET: Sí / No
+FILA_GG  = NT + 20 * 32 + 23    ; los trucos Game Genie: Sí / No (a la derecha de su etiqueta)
 FILA_D1  = NT + 24 * 32 + 3     ; la descripción de la opción elegida, línea 1
 FILA_D2  = NT + 25 * 32 + 3     ; y línea 2
 
@@ -80,9 +83,9 @@ opc_lp:     .res 2              ; lista de registros que pinta opc_regs
 
         .segment "FDSBSS"
 opc_sel:    .res 1              ; opción elegida: 0 = idioma, 1 = diagnóstico, 2 = colores, 3 = último juego al encender, 4 = tras
-                                ; RESET, 5 = volumen, 6 = controles, 7 = acerca de
-                                ; (en la página de volumen: 8-13 = el chip FDS, VRC6, VRC7, 5B, N163 o MMC5)
-opc_ini:    .res 1              ; la primera y la de después de la última opción elegible (0 y 8; en la página de volumen, 8 y 14)
+                                ; RESET, 5 = trucos Game Genie, 6 = volumen, 7 = controles, 8 = acerca de
+                                ; (en la página de volumen: 9-14 = el chip FDS, VRC6, VRC7, 5B, N163 o MMC5)
+opc_ini:    .res 1              ; la primera y la de después de la última opción elegible (0 y 9; en la página de volumen, 9 y 15)
 opc_fin:    .res 1
 opc_c:      .res 1              ; la fila de volumen que se pinta (8-13) y su paso
 opc_p:      .res 1
@@ -108,7 +111,7 @@ opc_pantalla:
         sta     opc_idi_cambio
         sta     opc_fallo
         sta     opc_ini
-        lda     #8
+        lda     #9
         sta     opc_fin
 @dibuja:                                ; (también al cambiar de idioma y al volver de Controles, con la misma opción elegida)
         lda     #0
@@ -117,7 +120,7 @@ opc_pantalla:
         lda     #<regs_opc              ; los textos fijos de las opciones o de la página de volumen
         ldx     #>regs_opc
         ldy     opc_sel
-        cpy     #8
+        cpy     #9
         bcc     :+
         lda     #<regs_vol
         ldx     #>regs_vol
@@ -149,21 +152,21 @@ opc_pantalla:
         and     #%01010000              ; B o Start: volver
         beq     :+
         lda     opc_sel
-        cmp     #8
+        cmp     #9
         bcs     @vsal
         jmp     @salir
-@vsal:  lda     #5                      ; (de la página de volumen, a las opciones con Volumen elegido)
+@vsal:  lda     #6                      ; (de la página de volumen, a las opciones con Volumen elegido)
         sta     opc_sel
         lda     #0
         sta     opc_ini
-        lda     #8
+        lda     #9
         sta     opc_fin
         jmp     @dibuja
 :
         lda     opc_sel
         sta     opc_ant
         sec
-        sbc     #5                      ; Volumen, Controles y Acerca de (5-7): A o ▶ abren su página
+        sbc     #6                      ; Volumen, Controles y Acerca de (6-8): A o ▶ abren su página
         cmp     #3
         bcs     @mover
         lda     nuevos
@@ -209,12 +212,12 @@ opc_pantalla:
         jsr     sin_scroll              ; (algo se ha escrito en la PPU)
 @sig:   jmp     @bucle
 @ctl:   lda     opc_sel
-        cmp     #5
+        cmp     #6
         bne     @pag
-        lda     #8                      ; la página de volumen: los seis chips (8-13), el primero elegido
+        lda     #9                      ; la página de volumen: los seis chips (9-14), el primero elegido
         sta     opc_sel
         sta     opc_ini
-        lda     #14
+        lda     #15
         sta     opc_fin
         jmp     @dibuja
 @pag:   lda     #0
@@ -223,13 +226,13 @@ opc_pantalla:
         jsr     fila_roja
         jsr     limpiar
         ldx     opc_sel
-        lda     pag_tr_lo-6,x
+        lda     pag_tr_lo-7,x
         sta     opc_lp
-        lda     pag_tr_hi-6,x
+        lda     pag_tr_hi-7,x
         sta     opc_lp+1
-        lda     pag_fj_lo-6,x
+        lda     pag_fj_lo-7,x
         sta     ptr
-        lda     pag_fj_hi-6,x
+        lda     pag_fj_hi-7,x
         sta     ptr+1
         jsr     textos_fijos
         jsr     opc_regs
@@ -409,19 +412,20 @@ cadm:   ldy     #0
 
 ; Tras «◀ » y el valor (Y = las letras del valor): « ▶» pegada al valor y el resto de la fila en blanco hasta 28 columnas
 ; (borra un valor anterior más largo).
-cola:   iny
+cola:   ldx     #28
+cola_w: iny
         iny                             ; («◀ »)
         jsr     espm
         lda     #C_CURSOR
         jsr     pon
         iny
         iny                             ; (« ▶»)
-        lda     #28
+        txa
         jmp     rellena
 
 ; La etiqueta de la opción X, en su fila.
 opc_etq:
-        cpx     #8
+        cpx     #9
         bcc     :+
         rts                             ; (las filas de la página de volumen llevan su nombre dentro: vol_fila)
 :       lda     etq_hi,x
@@ -503,12 +507,13 @@ opc_aviso:
 ; colores (bits 2-3) y el último juego (bit 1 al encender, bit 6 tras RESET: a 1 = No).
 opc_cambia:
         lda     opc_sel
-        cmp     #8
+        cmp     #9
         bcs     @vol
         cmp     #2
         beq     @col
         bcc     @diag
         cmp     #5
+        beq     @gg
         bcs     @fin
         ldx     #%0010                  ; 3: al encender (bit 1); 4: tras RESET (bit 6)
         cmp     #3
@@ -530,23 +535,32 @@ opc_cambia:
         bcc     @dn
         ora     #%0001
         bne     @st
-@dn:    and     #%1111110
+@dn:    and     #%11111110
 @st:    sta     opc_bits
 @fin:   rts
-@vol:   tax                             ; página de volumen: el paso del chip (8-13), 0-8
+@gg:    lda     nuevos                  ; los trucos Game Genie (bit 7): ▶ = Sí (1), ◀ = No (0)
+        lsr
+        lda     opc_bits
+        bcc     @gn
+        ora     #%10000000
+        bne     @st
+@gn:    and     #%01111111
+        sta     opc_bits
+        rts
+@vol:   tax                             ; página de volumen: el paso del chip (9-14), 0-8
         lda     nuevos
         lsr
         bcc     @vi
-        lda     vol_reg-8,x             ; ▶ sube (tope en +4)
+        lda     vol_reg-9,x             ; ▶ sube (tope en +4)
         cmp     #8
         bcs     @vi
-        inc     vol_reg-8,x
+        inc     vol_reg-9,x
 @vi:    lda     nuevos
         and     #%00000010              ; ◀ baja (tope en -4)
         beq     @fin
-        lda     vol_reg-8,x
+        lda     vol_reg-9,x
         beq     @fin
-        dec     vol_reg-8,x
+        dec     vol_reg-9,x
         rts
 @col:   lda     nuevos                  ; el tema (bits 2-3) da la vuelta: ▶ el siguiente, ◀ el anterior
         lsr
@@ -567,10 +581,10 @@ opc_cambia:
 ; El valor de la opción X; Volumen, Controles y Acerca de no tienen. X = 8-13: la fila de un chip de
 ; la página de volumen.
 opc_val:
-        cpx     #8
+        cpx     #9
         bcc     :+
         jmp     vol_fila
-:       cpx     #5
+:       cpx     #6
         bcs     @n
         lda     val_hi,x
         pha
@@ -614,6 +628,25 @@ opc_ulr:
         lda     opc_bits
         and     #$40                    ; (bit 6 a 1 = No)
         eor     #$40
+        jmp     si_no
+
+; Los trucos Game Genie: «◀ No ▶» a la derecha de su etiqueta (la misma fila), en 8 columnas.
+opc_gg:
+        en      FILA_GG
+        lda     opc_bits
+        and     #$80
+        sta     opc_tmp
+        lda     #C_IZQ
+        jsr     pon
+        jsr     espm
+        ldx     #T_O_NO
+        lda     opc_tmp
+        beq     :+
+        ldx     #T_O_SI
+:       jsr     txt_ptr
+        jsr     cadm
+        ldx     #8
+        jmp     cola_w
 si_no:  pha
         lda     #C_IZQ
         jsr     pon
@@ -663,14 +696,14 @@ opc_color:
 ; «FDS   ◀ -2 ▶  ===------» (el nombre, el paso con su signo y una barra de 9, cada uno en su columna fija).
 vol_fila:
         stx     opc_c
-        lda     vol_hi-8,x
+        lda     vol_hi-9,x
         pha
-        lda     vol_lo-8,x
+        lda     vol_lo-9,x
         tax
         pla
         jsr     ppu_dir
         ldx     opc_c
-        lda     vol_reg-8,x
+        lda     vol_reg-9,x
         sta     opc_p
         txa
         asl
@@ -679,7 +712,7 @@ vol_fila:
         adc     opc_tmp
         tay                             ; 6 x X: su nombre (seis letras, con espacios)
         ldx     #6
-@n:     lda     vol_nom-48,y
+@n:     lda     vol_nom-54,y
         jsr     pon
         iny
         dex
@@ -743,7 +776,6 @@ opc_guardar:
         adc     #$5A
         sta     OPC+5
         lda     opc_bits
-        and     #%1111111
         sta     OPC+6
         clc
         adc     #$A5
@@ -765,20 +797,20 @@ opc_guardar:
         .segment "OPCOVL"
 
 ; Etiquetas de las opciones: texto y dirección de la PPU (columna 1)
-etq_id:     .byte   T_O_IDI, T_O_DIA, T_O_COL, T_O_ULE, T_O_ULR, T_O_VOL, T_O_CTL, T_O_ACD
+etq_id:     .byte   T_O_IDI, T_O_DIA, T_O_COL, T_O_ULE, T_O_ULR, T_O_GG, T_O_VOL, T_O_CTL, T_O_ACD
 etq_hi:     .byte   >(NT + 6 * 32 + 1), >(NT + 9 * 32 + 1), >(NT + 12 * 32 + 1), >(NT + 15 * 32 + 1), >(NT + 18 * 32 + 1)
-            .byte   >(NT + 20 * 32 + 1), >(NT + 21 * 32 + 1), >(NT + 22 * 32 + 1)
+            .byte   >(NT + 20 * 32 + 1), >(NT + 21 * 32 + 1), >(NT + 22 * 32 + 1), >(NT + 23 * 32 + 1)
 etq_lo:     .byte   <(NT + 6 * 32 + 1), <(NT + 9 * 32 + 1), <(NT + 12 * 32 + 1), <(NT + 15 * 32 + 1), <(NT + 18 * 32 + 1)
-            .byte   <(NT + 20 * 32 + 1), <(NT + 21 * 32 + 1), <(NT + 22 * 32 + 1)
-; REG_ROJA de cada opción elegida (14: las ocho y los seis chips): la fila de tiles de su etiqueta (más la siguiente: el valor) o
-; la fila del chip
-roja_reg:   .byte   6 | $40, 9 | $40, 12 | $40, 15 | $40, 18 | $40, 20, 21, 22
+            .byte   <(NT + 20 * 32 + 1), <(NT + 21 * 32 + 1), <(NT + 22 * 32 + 1), <(NT + 23 * 32 + 1)
+; REG_ROJA de cada opción elegida (15: las nueve y los seis chips): la fila de tiles de su etiqueta (más la siguiente: el valor) o
+; la fila del chip (los trucos Game Genie llevan el valor en la misma fila que la etiqueta)
+roja_reg:   .byte   6 | $40, 9 | $40, 12 | $40, 15 | $40, 18 | $40, 20, 21, 22, 23
             .byte   7, 9, 11, 13, 15, 17
 ; Rutinas que pintan el valor de las cinco primeras (menos 1: opc_val salta a ellas con un RTS)
-val_lo:     .byte   <(opc_idi - 1), <(opc_diag - 1), <(opc_color - 1), <(opc_ult - 1), <(opc_ulr - 1)
-val_hi:     .byte   >(opc_idi - 1), >(opc_diag - 1), >(opc_color - 1), >(opc_ult - 1), >(opc_ulr - 1)
+val_lo:     .byte   <(opc_idi - 1), <(opc_diag - 1), <(opc_color - 1), <(opc_ult - 1), <(opc_ulr - 1), <(opc_gg - 1)
+val_hi:     .byte   >(opc_idi - 1), >(opc_diag - 1), >(opc_color - 1), >(opc_ult - 1), >(opc_ulr - 1), >(opc_gg - 1)
 ; Descripción de la opción elegida, línea 1 y 2 ($FF = ninguna), de cada opción (14: las ocho y los seis chips)
-desc:       .byte   $FF, $FF,  T_O_DN, $FF,  $FF, $FF,  T_O_UN, $FF,  T_O_URN, $FF,  T_O_VD1, T_O_PAG,  T_O_PAG, $FF,  T_O_PAG, $FF
+desc:       .byte   $FF, $FF,  T_O_DN, $FF,  $FF, $FF,  T_O_UN, $FF,  T_O_URN, $FF,  T_O_GGN, $FF,  T_O_VD1, T_O_PAG,  T_O_PAG, $FF,  T_O_PAG, $FF
             .byte   $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF
 ; Página de volumen: dónde está la fila de cada chip (7, 9, ... 17, desde la columna 2) y su nombre (seis letras)
 vol_hi:     .byte   >(NT + 7 * 32 + 2), >(NT + 9 * 32 + 2), >(NT + 11 * 32 + 2), >(NT + 13 * 32 + 2), >(NT + 15 * 32 + 2), >(NT + 17 * 32 + 2)
@@ -814,6 +846,7 @@ regs_ctl:
         reg     T_C4,    NT + 10 * 32 + 2
         reg     T_C5,    NT + 11 * 32 + 2
         reg     T_C6,    NT + 12 * 32 + 2
+        reg     T_C11,   NT + 13 * 32 + 2
         reg     T_C_J,   NT + 14 * 32 + 1
         reg     T_C7,    NT + 15 * 32 + 2
         reg     T_C8,    NT + 16 * 32 + 2

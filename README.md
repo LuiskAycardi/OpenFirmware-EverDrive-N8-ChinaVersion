@@ -253,9 +253,9 @@ Everything is done with controller 1.
 
 | In the game list | |
 |---|---|
-| **A** or **Start** | Open the folder or play the game |
+| **A** or **Start** | Open the folder or play the game (with Game Genie cheats on, **Start** on a game with a cheats file opens its cheats screen first) |
 | **B** | Go back to the parent folder (with the cursor where it was) |
-| **Up / Down** | Move the cursor (hold to repeat) |
+| **Up / Down** | Move the cursor (hold to repeat). **Down on the last row goes to the next page** (cursor on its first row) and **up on the first row to the previous page** (cursor on its last row); they wrap around at the ends, as ◀ / ▶ do |
 | **◀ / ▶** | Previous / next page (21 entries per page) |
 | **Select + ◀ / ▶** | Jump to the previous / next letter |
 | **Select + Start** | Open the **Options** |
@@ -269,6 +269,13 @@ Everything is done with controller 1.
 | **B** | Save and go back to the list |
 | **A, B or Start** | Leave "Controls" or "About" |
 | **B or Start** | Leave "Volume" (back to the Options) |
+
+| In the cheats screen (Start on a game) | |
+|---|---|
+| **Up / Down** | Choose a cheat (red) |
+| **A** | Switch the cheat on / off (`[x]` / `[ ]`; remembered for that game) |
+| **Start** | Launch the game with the cheats that are on |
+| **B** | Back to the list |
 
 | In "Volume" | |
 |---|---|
@@ -290,10 +297,16 @@ Everything is done with controller 1.
 
 ## Game Genie cheats
 
-Put a text file in `EDFC/GG/` named like the ROM but ending in `.txt` (`ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; long names work too).
-One or more codes per line, separated by spaces, `+` or `,` (`SXIOPO+SZXLVK`; dashes inside a code are ignored): a Game Genie code
-(6 or 8 letters, e.g. `SXIOPO  infinite lives`) or a raw one (`91D9:AD` or `91D9?XX:AD` with a compare byte). The first word that is
-not a code starts the comment. Lines starting with `#` or `;` are comments; at most 32 codes. They are applied when the game is
+Switch them on in the Options: **Game Genie cheats: Yes** (off by default). Then put a text file in `EDFC/GG/` named like the ROM but
+ending in `.txt` (`ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; long names work too). **Each line is one cheat**: one or more codes separated by spaces,
+`+` or `,` (`SXIOPO+SZXLVK`; dashes inside a code are ignored), a Game Genie code (6 or 8 letters) or a raw one (`91D9:AD` or `91D9?XX:AD`
+with a compare byte), and then its **name** (`SXIOPO  infinite lives`; the first word that is not a code starts the name, or put it after
+a `#`). Lines starting with `#` or `;` are comments; at most 16 cheats and 32 codes.
+
+**Start** on a game that has a cheats file opens its **cheats screen**: **Up/Down** choose, **A** switches a cheat on or off (it is remembered for
+that game, for the last 16 games, even after switching the console off), **Start** launches the game, **B** goes back. Each line also shows the
+result of the last launch: *applied*, *not found* (the compare byte did not match, or no bank could be chosen) or *invalid*. **A** on the
+game launches it straight away, after a two-second notice with the number of active cheats. Cheats are applied when the game is
 launched (not switchable in game, not for `.fds`). 6-letter codes only work on 32 KiB PRG or less, or in `$C000-$FFFF` on bigger
 ones; 8-letter codes patch every 8 KiB page where the compare byte matches. Details in [os/LEEME.md](os/LEEME.md).
 
@@ -308,6 +321,7 @@ ones; 8-letter codes patch every 8 KiB page where the compare byte matches. Deta
 | **Colors** | Classic, Blue, Green, Amber | Menu colours |
 | **Last game at power-on** | Yes / No | At power-on the menu opens the last game's folder with the cursor on it. With No, it opens the root |
 | **Last game after RESET** | Yes / No | When a game goes back to the menu with RESET, the menu opens its folder with the cursor on it. With No, it opens the root (the battery save is written anyway) |
+| **Game Genie cheats** | Yes / No | **No by default.** With Yes, Start on a game with a file in `EDFC/GG` opens its cheats screen and the active cheats are applied when launching (see [Game Genie cheats](#game-genie-cheats)) |
 | **Expansion audio volume** | page: FDS, VRC6, VRC7, 5B, N163, MMC5, each −4 … 0 … +4 | Cartridge sound volume against the console's, **per chip**. 0 = calibrated (games without a chip are unchanged). Only heard on a Famicom or a modded NES |
 | **Controls** | | Button summary |
 | **About** | | Version, developer, licence and links |
@@ -692,9 +706,9 @@ Todo se maneja con el mando 1.
 
 | En la lista de juegos | |
 |---|---|
-| **A** o **Start** | Abrir la carpeta o jugar al juego |
+| **A** o **Start** | Abrir la carpeta o jugar al juego (con los trucos Game Genie activados, **Start** sobre un juego con archivo de trucos abre antes su pantalla de trucos) |
 | **B** | Volver a la carpeta de arriba (con el cursor donde estaba) |
-| **Arriba / Abajo** | Mover el cursor (mantenido, se repite) |
+| **Arriba / Abajo** | Mover el cursor (mantenido, se repite). **Abajo en la última fila pasa a la página siguiente** (cursor en su primera fila) y **arriba en la primera fila, a la anterior** (cursor en su última fila); dan la vuelta en los extremos, como ◀ / ▶ |
 | **◀ / ▶** | Página anterior / siguiente (21 entradas por página) |
 | **Select + ◀ / ▶** | Saltar a la letra anterior / siguiente |
 | **Select + Start** | Abrir las **Opciones** |
@@ -708,6 +722,13 @@ Todo se maneja con el mando 1.
 | **B** | Guardar y volver a la lista |
 | **A, B o Start** | Salir de «Controles» o «Acerca de» |
 | **B o Start** | Salir de «Volumen» (a las Opciones) |
+
+| En la pantalla de trucos (Start sobre un juego) | |
+|---|---|
+| **Arriba / Abajo** | Elegir un truco (en rojo) |
+| **A** | Activar / desactivar el truco (`[x]` / `[ ]`; se recuerda por juego) |
+| **Start** | Lanzar el juego con los trucos activados |
+| **B** | Volver a la lista |
 
 | En «Volumen» | |
 |---|---|
@@ -729,11 +750,16 @@ Todo se maneja con el mando 1.
 
 ## Trucos Game Genie
 
-Pon un archivo de texto en `EDFC/GG/` con el nombre de la ROM acabado en `.txt` (`ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; también
-con nombres largos). Uno o varios códigos por línea, separados por espacios, `+` o `,` (`SXIOPO+SZXLVK`; los guiones dentro de un código se ignoran):
-Game Genie (6 u 8 letras, p. ej. `SXIOPO  vidas infinitas`) o crudo (`91D9:AD` o `91D9?XX:AD` con byte de comparación). La primera
-palabra que no es un código empieza el comentario. Las líneas que empiezan por `#` o `;` son comentarios; 32 códigos como mucho. Se aplican al
-lanzar el juego (no se activan ni desactivan jugando, no valen en `.fds`). Los de 6 letras solo valen con PRG de 32 KiB o menos,
+Se activan en las Opciones: **Trucos Game Genie: Sí** (de fábrica, No). Después pon un archivo de texto en `EDFC/GG/` con el nombre de la ROM acabado
+en `.txt` (`ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; también con nombres largos). **Cada línea es un truco**: uno o varios códigos separados por espacios,
+`+` o `,` (`SXIOPO+SZXLVK`; los guiones dentro de un código se ignoran), Game Genie (6 u 8 letras) o crudo (`91D9:AD` o `91D9?XX:AD` con byte
+de comparación), y luego su **nombre** (`SXIOPO  vidas infinitas`; la primera palabra que no es un código empieza el nombre, o ponlo tras un `#`).
+Las líneas que empiezan por `#` o `;` son comentarios; 16 trucos y 32 códigos como mucho.
+
+**Start** sobre un juego con archivo de trucos abre su **pantalla de trucos**: **Arriba/Abajo** eligen, **A** activa o desactiva un truco (se recuerda por juego,
+de los últimos 16, también al apagar la consola), **Start** lanza el juego y **B** vuelve. Cada línea muestra además el resultado del último lanzamiento:
+*aplicado*, *no hallado* (la comparación no casó o no se pudo elegir banco) o *no válido*. **A** sobre el juego lo lanza directo, tras un aviso de dos segundos con el número de trucos activos.
+Se aplican al lanzar el juego (no se activan ni desactivan jugando, no valen en `.fds`). Los de 6 letras solo valen con PRG de 32 KiB o menos,
 o en `$C000-$FFFF` si es mayor; los de 8 letras parchean cada página de 8 KiB donde casa la comparación. Detalles en
 [os/LEEME.md](os/LEEME.md).
 
@@ -748,6 +774,7 @@ o en `$C000-$FFFF` si es mayor; los de 8 letras parchean cada página de 8 KiB d
 | **Colores** | Clásico, Azul, Verde, Ámbar | Colores del menú |
 | **Último juego al encender** | Sí / No | Al encender, el menú abre la carpeta del último juego con el cursor sobre él. Con No, abre la raíz |
 | **Último juego tras RESET** | Sí / No | Al volver de un juego con RESET, el menú abre su carpeta con el cursor sobre él. Con No, abre la raíz (la partida se guarda igual) |
+| **Trucos Game Genie** | Sí / No | **De fábrica, No.** Con Sí, Start sobre un juego con archivo en `EDFC/GG` abre su pantalla de trucos y los trucos activados se aplican al lanzar (ver [Trucos Game Genie](#trucos-game-genie)) |
 | **Volumen expansión de audio** | página: FDS, VRC6, VRC7, 5B, N163, MMC5, cada uno −4 … 0 … +4 | Volumen del sonido del cartucho frente al de la consola, **por chip**. 0 = calibrado (los juegos sin chip no cambian). Solo se oye en la Famicom o en una NES modificada |
 | **Controles** | | Resumen de los botones |
 | **Acerca de** | | Versión, desarrollador, licencia y enlaces |

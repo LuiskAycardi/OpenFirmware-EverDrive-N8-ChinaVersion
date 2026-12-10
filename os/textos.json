@@ -970,6 +970,26 @@
   "pt": "◀▶ mudar  B salvar e sair"
  },
  {
+  "id": "o_gg",
+  "seccion": "Opciones",
+  "donde": "Opción: trucos Game Genie (el valor, a la derecha de la misma fila)",
+  "max": 20,
+  "sufijo": "",
+  "en": "Game Genie cheats",
+  "es": "Trucos Game Genie",
+  "pt": "Truques Game Genie"
+ },
+ {
+  "id": "o_ggn",
+  "seccion": "Opciones",
+  "donde": "Nota de los trucos Game Genie",
+  "max": 28,
+  "sufijo": "",
+  "en": "Start on a game opens them",
+  "es": "Start en un juego los abre",
+  "pt": "Start no jogo os abre"
+ },
+ {
   "id": "c_l",
   "seccion": "Página «Controles»",
   "donde": "Línea",
@@ -1038,6 +1058,16 @@
   "en": "Select+Start  options",
   "es": "Select+Start  opciones",
   "pt": "Select+Start  opções"
+ },
+ {
+  "id": "c11",
+  "seccion": "Página «Controles»",
+  "donde": "Lista: arriba/abajo en el borde de la página",
+  "max": 29,
+  "sufijo": "",
+  "en": "Up/Down at the edge: page",
+  "es": "Arriba/abajo al borde: página",
+  "pt": "Cima/baixo na borda: página"
  },
  {
   "id": "c_j",

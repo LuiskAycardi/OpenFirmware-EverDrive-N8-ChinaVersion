@@ -33,7 +33,8 @@
         .include "os.inc"
 
         .export ovl_localizar, ovl_cargar, id_compilacion, ovl_ok
-        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso, gg_aplicar
+        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso, gg_aplicar, gg_pantalla, gg_aviso
+        .import opc_bits
         .import abrir_edfc, dir_buscar, arch_abrir, arch_contiguo, arch_lba, arch_tam, fat_error, pt_err
         .import sd_leer_sector, banco_marca
         .importzp sd_lba, sd_ptr, nombre
@@ -167,11 +168,20 @@ eep_aviso:
 
 ; Los trucos Game Genie (gg.s) al lanzar un .nes. Invalida el registro N8GG de la vez anterior (si el overlay no se puede
 ; cargar, el registro no puede parecer de este lanzamiento). Un fallo se ignora: el juego se lanza igual.
+; Con los trucos en «No» (opc_bits bit 7 a 0) no se carga el overlay: no se aplica nada.
 gg_aplicar:
         jsr     banco_marca
         lda     #0
         sta     GG_REG
+        lda     opc_bits
+        bpl     ovl_rts
         llamar  OVL_GG, 0
+; La pantalla de trucos del juego (Start) y el aviso de los trucos activados (A) de principal.s: gg.s. Un fallo (acarreo = 1) se
+; ignora: el juego se lanza igual.
+gg_pantalla:
+        llamar  OVL_GG, 1
+gg_aviso:
+        llamar  OVL_GG, 2
 
 ; El disco FDS pendiente de guardar: sin marca (casi siempre) no se lee el overlay.
 fds_pend:

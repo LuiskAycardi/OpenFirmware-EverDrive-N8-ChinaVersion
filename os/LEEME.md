@@ -230,7 +230,8 @@ python3 -I os/herramientas/fuente.py /tmp/fuente.glf /tmp/fuente.png
 
 ## Etapa 3: lanzar un juego (`src/lanzar.s`)
 
-En la lista, **A o Start** sobre un juego lo lanzan (las carpetas: etapa 4). Con Select pulsado no se
+En la lista, **A o Start** sobre un juego lo lanzan (las carpetas: etapa 4; con los trucos Game Genie en Sí, Start abre antes
+la pantalla de trucos del juego si tiene archivo). Con Select pulsado no se
 lanza nada: Select y luego Select+A es el reset del kit Lava.
 
 1. **Cabecera iNES:** PRG (hasta 512 KiB), CHR (hasta 512 KiB), mapper y byte 6. Si hay «trainer», se salta.
@@ -276,7 +277,7 @@ Límites: no hay partidas guardadas (un juego con pila arranca con lo que haya e
 
 ## Etapa 4: carpetas y nombres largos (`src/principal.s`, `src/fat.s`)
 
-**Mando:** arriba y abajo mueven el cursor (al pasar del borde, a la página siguiente o anterior, dando la vuelta);
+**Mando:** arriba y abajo mueven el cursor (al pasar del borde, a la página siguiente o anterior, dando la vuelta; ver «Etapa 6»);
 derecha e izquierda cambian de página; **A o Start** abren la entrada: una carpeta se recorre y un juego se lanza;
 **B** vuelve a la carpeta de arriba con el cursor donde estaba. Con Select pulsado no se hace nada (Select y luego
 Select+A es el reset del kit Lava).
@@ -455,8 +456,13 @@ y en Battle Rush, el único con pila, otra 24C01 en el cartucho). El 16 sin pila
 
 ## Etapa 6: menú ordenado, información del juego y último juego (`src/orden.s`, `src/principal.s`)
 
-**Mando** (cambió el 2026-11-18, a petición del usuario): **arriba y abajo se quedan en la página** (paran en la
-primera y en la última fila); **las páginas se cambian solo con derecha e izquierda** (dando la vuelta). Mantener una
+**Mando** (cambió el 2026-11-18 y otra vez el 2026-12-09, a petición del usuario): desde el 18-11 **arriba y abajo se quedaban en la página**; desde el 09-12
+**abajo en la última fila pasa a la página siguiente con el cursor en la primera fila y arriba en la primera fila, a la anterior
+con el cursor en su última fila** (`abajo`/`arriba` de `principal.s`: llaman a `pag_mas`/`pag_menos`; con `fila_c` = 19 antes de `leer_pagina`,
+que la deja en la última si la página tiene menos filas, así que nunca se lee una página con el cursor fuera de rango). Dan la vuelta como derecha e izquierda; con una sola
+página, abajo en la última fila va a la primera y arriba en la primera, a la última (sin leer nada). Vale también mantenido (se repite cada 4 fotogramas: cada
+cambio de página lee la tarjeta) y deja el desplazamiento del nombre largo, la fila roja y la información como en cualquier cambio de página (`leer_pagina`). Derecha e izquierda
+cambian de página solas. Mantener una
 dirección la repite (a los 20 fotogramas, cada 4);
 **Select+Derecha** salta a la primera entrada con otra inicial (desde la última, al principio) y **Select+Izquierda**
 al principio de la inicial actual o, si ya está ahí, al de la anterior. No choca con el reset del kit Lava (Select y
@@ -661,11 +667,11 @@ final, que encender con la marca la borra sin escribir.
 ## Opciones (`src/opciones.s`)
 
 En la lista, **Select+Start** abre la pantalla de opciones (filas 3-27; al salir, la lista vuelve igual que estaba,
-con el cursor en su sitio). Tiene ocho opciones; **▲ ▼** eligen una (dan la vuelta) y **◀ ▶** la cambian. La elegida va
+con el cursor en su sitio). Tiene nueve opciones; **▲ ▼** eligen una (dan la vuelta) y **◀ ▶** la cambian. La elegida va
 en rojo en su etiqueta **y** en su valor (flechas incluidas); las demás, en blanco. Las cinco primeras tienen valor:
 etiquetas en las filas 6, 9, 12, 15 y 18 y valores (desde la columna 3) en la fila de debajo (7, 10, 13, 16 y 19), con una
-fila en blanco entre opciones; las tres últimas son **páginas** (sin valor), una por fila, en las filas 20, 21 y 22 (una
-fila menos de lo previsto: así queda la fila 23 en blanco antes de la descripción). El valor va como «◀ valor ▶» (las
+fila en blanco entre opciones; la sexta, **Trucos Game Genie**, lleva la etiqueta (columna 1) y el valor «◀ No ▶» (columna 23) en la misma fila 20;
+las tres últimas son **páginas** (sin valor), una por fila, en las filas 21, 22 y 23 (pegadas a la descripción, que empieza en la 24). El valor va como «◀ valor ▶» (las
 flechas pegadas al valor, un espacio a cada lado) y el resto de la fila, en blanco hasta la columna 30. Las filas 24-25
 son la **descripción de la opción elegida** (cambia al moverse): Volumen, sus dos líneas («Un volumen por chip» y «Pulsa A
 para ver»); Diagnóstico y los dos Último juego, una; Controles y Acerca de, «Pulsa A para ver»; Idioma y Colores,
@@ -684,6 +690,9 @@ ninguna. Las filas 26-27 son la ayuda:
 - **«Last game after RESET» / «Último juego tras RESET»:** **Sí** (de fábrica) o **No**. Con No, al volver de un juego
   con RESET el menú abre la **raíz** con el cursor arriba en vez de la carpeta del juego; la partida se guarda igual.
   Es independiente del anterior (los cuatro casos valen). Un reset estando en el menú no cambia.
+- **«Game Genie cheats» / «Trucos Game Genie» / «Truques Game Genie»:** **Sí** o **No** (de fábrica, **No**: bit 7 de `N8OP` +6 a 0). Con Sí,
+  Start sobre un juego con archivo en `EDFC/GG` abre su pantalla de trucos y los trucos activados se aplican al lanzar (ver «Trucos Game Genie»). Su nota
+  (fila 24): «Start en un juego los abre».
 - **«Expansion audio volume» / «Volumen expansión de audio» / «Volume do áudio extra»:** una **página** (A o ▶ la abren;
   B o Start vuelven a las opciones con «Volumen» elegido). Título (el de la opción), seis filas (7, 9, ... 17), una por
   chip: el nombre fijo (**FDS**, **VRC6**, **VRC7**, **5B**, **N163**, **MMC5**, sin traducir) desde la columna 2, el
@@ -702,13 +711,13 @@ luego Select+A).
 **VBlank:** con la pantalla encendida solo se repinta lo que cambia, no la pantalla entera: el valor que se toca (en rojo) o, al cambiar de opción, la etiqueta y el valor de la de antes, los de la nueva y cada línea de la
 descripción, cada cosa en su fotograma (cuatro seguidos; lo pulsado entretanto se lee después); las páginas enteras (entrar en las opciones, cambiar de
 idioma, abrir y cerrar Controles, Acerca de o Volumen) se pintan con la pantalla apagada. La página de volumen es el mismo
-bucle que las opciones con otros índices: las filas de los chips son las opciones 8-13 (`opc_sel`), con su fila en lugar
+bucle que las opciones con otros índices: las filas de los chips son las opciones 9-14 (`opc_sel`), con su fila en lugar
 de etiqueta y valor (`vol_fila`).
 
 - Se guarda al salir en el banco 8 (`$6120`: `N8OP`; `+4` paso del FDS 0-8 y `+5` suma `$5A` + paso; **opciones** en `+6`
   (bit 0 = diagnóstico, bit 1 = 1 para no abrir el último juego al encender, bits 2-3 = tema de colores, **bits 4-5 =
   idioma**: 0 inglés, 1 español, 2 portugués, el 3 no existe y vale inglés, **bit 6 = 1 para no volver al juego tras
-  RESET**) y `+7` suma de las opciones + `$A5`; **`+8..+13` los pasos (0-8) de FDS, VRC6, VRC7, 5B, N163 y MMC5** y
+  RESET**, **bit 7 = 1 con los trucos Game Genie activados**, de fábrica 0) y `+7` suma de las opciones + `$A5`; **`+8..+13` los pasos (0-8) de FDS, VRC6, VRC7, 5B, N163 y MMC5** y
   `+14` = `$5A` + su suma). `+4`/`+5` se siguen escribiendo (con el paso del FDS) para que un OS de la v1.0.0 los lea.
   `opc_cargar` (`principal.s`) lo lee en cada arranque, antes del modo banco: sin firma o con la suma de `+4` mal, el
   calibrado (4) en los seis y las opciones de fábrica (diagnóstico oculto, último juego sí en los dos, colores clásicos,
@@ -794,7 +803,7 @@ sucia; sin `LANG.BIN`, de otra versión, de otro formato, con la suma mal o trun
 glifos portugueses en la CHR; que el generador rechaza un texto largo y un carácter que no está en la fuente; y que
 todo cae dentro del VBlank.
 
-Banco: `probar_os.py` prueba las opciones (ocho, con Volumen como página) con el idioma (la primera opción) en rojo; la página
+Banco: `probar_os.py` prueba las opciones (nueve, con Volumen como página) con el idioma (la primera opción) en rojo; la página
 de volumen (los seis chips, ▲ ▼, ▶ hasta +4 con tope, ◀ mantenido hasta −4, B vuelve a las opciones con Volumen elegido y B
 otra vez a la lista, que guarda los seis pasos con su suma, y la SD solo se lee); el reg 137 de un juego de cada chip
 (VRC6 con el mapper 24 y el 26, VRC7, 5B, N163, MMC5), de uno sin chip (4) y de un disco FDS, al encender con la RAM con
@@ -844,40 +853,79 @@ marca del disco FDS y partidas. El OS valida firma y suma, así que arranca con 
 
 ## Trucos Game Genie (`src/gg.s`, overlay 3)
 
-Al lanzar un `.nes`, si existe **`EDFC/GG/<nombre de la ROM sin extensión>.txt`**, el OS parchea la copia de la PRG que
-acaba de dejar en la SRAM (por la ventana `$4800`, reg 128) justo antes de saltar al juego. No hace falta FPGA nueva ni
-escribe nada en la tarjeta. `lanzar.s` llama `gg_aplicar` en `@copiado` (solo con `.nes`, no con `.fds`) y **ignora cualquier
-fallo**: sin overlay legible, sin carpeta o sin archivo, el juego se lanza igual.
+**Opción «Trucos Game Genie» (Sí / No) en las Opciones, de fábrica No** (bit 7 de `N8OP` +6; un `N8OP` viejo o recién hecho lo deja a 0 = No). Con No no
+se lee el overlay al lanzar, no se aplica nada, no hay aviso, y Start lanza como A (sin pantalla de trucos). Con Sí:
 
-- **Nombre:** `ZELDA.NES` -> `EDFC/GG/ZELDA.TXT`; con nombre largo, el mismo nombre con `.txt` (sin distinguir mayúsculas).
-- **Formato** (hasta 2 KiB; LF o CR LF; la última línea puede no llevar salto). Cada línea, sin distinguir mayúsculas y con
-  espacios o tabuladores delante, lleva **uno o varios códigos** separados por espacios, tabs, `+` o `,`
-  (`SXIOPO+SZXLVK`, `GOSSIP, ZEXPYGLA`: las listas de trucos llaman «de 10 letras» a estas combinaciones; no existen como código):
-  - un **código Game Genie** de 6 u 8 letras de `APZLGITYEOXUKSVN` (se ignoran los guiones: `SXIO-PO`, `AAEA-ULPA`);
-  - un **código crudo** `HHHH:VV` o `HHHH?CC:VV` (hexadecimal, con comparación `CC`); la dirección tiene que ser `$8000` o más;
-  - se leen tokens mientras cada uno sea un código válido: **el primero que no lo es empieza el comentario**
-    (`SXIOPO  vidas infinitas`; también `#`). Una línea vacía o que empieza por `#` o `;` se ignora. Cuentan como «no válidos»
-    (y acaban la línea) un token de solo letras Game Genie de otra longitud (10 o 12 pegadas, o una palabra como «esto»)
-    y un crudo con dirección menor de `$8000`; por eso conviene no empezar un comentario con una palabra hecha solo de esas letras.
-  Se leen como mucho **32 códigos** (no líneas); los siguientes se ignoran. Cada línea se lee hasta 96 caracteres; lo que sigue se descarta.
-- **Reglas de aplicación** (P = tamaño de la PRG):
-  - con comparación (8 letras o `?CC`): en **cada página de 8 KiB**, si el byte de `A & $1FFF` vale `CC`, pasa a `VV`;
-    cuenta como aplicado si cambió en alguna. Puede tocar otros bancos que tengan los mismos bytes;
-  - sin comparación: con P <= 32 KiB, el byte `(A - $8000) & (P - 1)`; con P > 32 KiB solo si `A >= $C000` (el último
-    banco de 16 KiB, fijo en UxROM, MMC1 modo 3, MMC3 modo 0...); con `A < $C000` se **salta** (no se puede saber qué banco hay).
-- **Límites:** los códigos no se activan ni se desactivan en el juego, no hay pantalla para ellos y no valen en `.fds`.
-- **Registro** en el banco 8, `$6280` (para el banco de pruebas y una pantalla futura): `"N8GG"`, códigos leídos, aplicados,
-  saltados (sin comparación ambigua o comparación que no casó en ninguna página), no válidos y suma (`$5A` + los cuatro).
-  `overlay.s` pone a cero la firma antes de cargar el overlay: un registro viejo nunca parece de este lanzamiento.
-- **Código:** busca `EDFC/GG` y la entrada (`igual_corto` o `igual_largo` de `partida.s`, con `pt_corto` o `pt_nom` y la
-  extensión cambiada a `txt`, que se deja otra vez en `srm`); lee el archivo sector a sector al búfer del banco 8 (`$6600`) y
-  procesa cada línea al leerla (no guarda los códigos). Variables en `$6800` (compartidas con los otros overlays).
-- Banco 8: `$6280` N8GG (nuevo); el resto del mapa, como arriba.
+- **Start** sobre un `.nes` con `EDFC/GG/<nombre de la ROM sin extensión>.txt` abre la **pantalla de trucos** de ese juego
+  (`gg_pantalla`, entrada 1 del overlay; `abrir_start` en `principal.s` prepara `dir_ent` y `pt_*` con `partida_nombre`, como
+  al lanzar). Sin archivo, con otra cosa que un `.nes`, una carpeta, el overlay ilegible, o con Select pulsado (que no
+  llega aquí: con Select solo valen Select+Start y Select+◀▶), Start lanza como siempre. Un archivo sin ningún truco
+  abre la pantalla con «El archivo no tiene trucos» (Start lanza, B vuelve).
+- **A** sobre el juego lo lanza directo; antes, si hay archivo y algún truco activado, un **aviso de ~2 s** (o hasta pulsar
+  A, B o Start) en las filas 26 y 27: «Trucos activos: N» y, si los hay, «No válidos: K» (`gg_aviso`, entrada 2). **No puede
+  decir «aplicados / no encontrados»**: eso solo se sabe con la PRG ya copiada, y para entonces el FPGA tiene el RBF del juego
+  y ya no sirve la fuente del OS (la copia de la CHR pisó sus bancos), así que no se puede escribir texto en pantalla. Ese
+  resultado lo guarda `N8GG` y lo enseña la pantalla de trucos al volver al menú.
+- **La pantalla** (filas 3-27 como las opciones; con la pantalla apagada se pinta mientras se lee el archivo, sin guardar
+  los nombres): título «Trucos: <juego>» (fila 4), una fila por truco desde la 6 (como mucho 16: 6-21) «[x] nombre   resultado»
+  (nombre cortado a 15 letras con «…»; resultado a la derecha, 10 letras: `aplicado`, `no hallado`, `no válido` en el idioma
+  del menú), la elegida en rojo (`REG_ROJA`), ayuda en las filas 26-27. **▲ ▼** eligen (dan la vuelta; se repiten),
+  **A** activa o desactiva (`[x]` / `[ ]`; los no válidos llevan `[-]` y A no hace nada), **Start** lanza (la pantalla vuelve a
+  quien llama, `lanzar_sel`), **B** vuelve al menú (no vuelve: repinta como al salir de las opciones y salta a `reencender`).
+  Al cambiar una casilla se escribe en la PPU solo ese tile, justo tras la NMI, y después se guarda (N8GT).
+- Los textos de la pantalla (9 por idioma) **no están en `textos.json`**: el bloque de idioma llega al límite de 127 textos
+  (se indexa con X) y la ROM no tiene sitio; van dentro del overlay (`gtab`, tres tablas de 9 punteros, según los bits 4-5
+  de `opc_bits`). Solo la opción y su nota (`o_gg`, `o_ggn`) y la línea de Controles (`c11`) están en el JSON.
+
+**El archivo** (hasta 2 KiB; LF o CR LF; la última línea puede no llevar salto). Cada línea, sin distinguir mayúsculas y con
+espacios o tabuladores delante, es **un truco** si lleva códigos separados por espacios, tabs, `+` o `,`
+(`SXIOPO+SZXLVK`, `GOSSIP, ZEXPYGLA`: las listas de trucos llaman «de 10 letras» a estas combinaciones; no existen como código):
+- un **código Game Genie** de 6 u 8 letras de `APZLGITYEOXUKSVN` (se ignoran los guiones: `SXIO-PO`, `AAEA-ULPA`);
+- un **código crudo** `HHHH:VV` o `HHHH?CC:VV` (hexadecimal, con comparación `CC`); la dirección tiene que ser `$8000` o más;
+- se leen tokens mientras cada uno sea un código válido y **el primero que no lo es empieza el nombre del truco**
+  (`SXIOPO  vidas infinitas`; también tras `#`: `SXIOPO # vidas`); sin nombre, la pantalla enseña los códigos. Una línea
+  vacía o que empieza por `#` o `;` es un comentario. Cuentan como «no válidos» un token de solo letras Game Genie de otra longitud
+  (10 o 12 pegadas, o una palabra como «esto»; acaban la línea), un crudo con dirección menor de `$8000` y una línea cuyo
+  **primer** token no es un código (truco no válido, sin contar en el registro); por eso conviene no empezar un nombre con una palabra hecha solo de esas letras.
+- Como mucho **16 trucos** (las filas de la pantalla; antes eran 32 líneas) y **32 códigos**; lo que pase se ignora. Cada línea se lee hasta 96 caracteres.
+
+**Reglas de aplicación** (P = tamaño de la PRG; al lanzar, `gg_aplicar` en `@copiado` de `lanzar.s`, solo con `.nes`):
+- con comparación (8 letras o `?CC`): en **cada página de 8 KiB**, si el byte de `A & $1FFF` vale `CC`, pasa a `VV`;
+  aplicado si cambió en alguna. Puede tocar otros bancos que tengan los mismos bytes;
+- sin comparación: con P <= 32 KiB, el byte `(A - $8000) & (P - 1)`; con P > 32 KiB solo si `A >= $C000` (el último
+  banco de 16 KiB, fijo en UxROM, MMC1 modo 3, MMC3 modo 0...); con `A < $C000` se **salta** (no se puede saber qué banco hay);
+- los trucos desactivados no se leen ni se cuentan. Un fallo (sin overlay legible, sin carpeta, sin archivo) se ignora: el juego se lanza igual.
+- Los códigos no se activan ni se desactivan jugando y no valen en `.fds`.
+
+**Banco 8** (PRG-RAM con pila; no pisa nada: usa huecos libres comprobados contra el mapa de abajo):
+- **`$6280` N8GG, resultado del último lanzamiento** (ampliado): `"N8GG"`, `+4..+7` códigos leídos, aplicados, saltados (comparación
+  que no casó o sin banco que decida) y no válidos, `+8` suma (`$5A` + los cuatro), **`+9..+12` la clave del juego**, **`+13` trucos
+  del archivo (0-16)**, **`+14..+17` el resultado de cada truco, 2 bits** (truco i: byte `14 + i/4`, bits `2 x (i mod 4)`; 0 = sin
+  resultado o desactivado, 1 aplicado, 2 no encontrado, 3 no válido) y **`+18` suma** (`$5A` + los bytes `+9..+17`). Acaba en `$6292`
+  (el mapa seguía libre hasta `$62FF`). `overlay.s` pone a cero la firma antes de cargar el overlay: un registro viejo nunca parece de este lanzamiento. La pantalla solo lo
+  enseña si firma, sumas y clave coinciden con el juego.
+- **`$6210..$6274` N8GT, trucos desactivados por juego** (los últimos 16): `"N8GT"`, 16 entradas de 6 bytes (clave, 4; máscara, 2: bit i a 1 = el
+  truco i desactivado), la más reciente primero, y en `+100` la suma (`$5A` + los 96 bytes de las entradas). Es el hueco entre
+  N8BK (`$6200`, 15 bytes) y N8GG (`$6280`); `$6190-$61FF` y `$6130-$617F` siguen libres. Un juego que no está tiene todos activados
+  (máscara 0). Cada cambio con A se guarda al momento y sube la entrada al primer puesto (la última se pierde si no está el
+  juego); sin firma o con la suma mal, la tabla se rehace vacía.
+- La clave es el resumen de 32 bits (`h = h x 33 + c`, `h0 = 5381`) de los 8 primeros caracteres de `pt_corto`: el nombre 8.3 o, con
+  nombre largo, las 8 cifras hexadecimales de su resumen (`partida.s`), así que dos ROM con el mismo nombre en carpetas distintas comparten los trucos desactivados.
+- Mapa del banco 8: `$6000` N8SV, `$6040` último juego, `$6120` N8OP, `$6180` N8FD, `$6200` N8BK, **`$6210` N8GT**, `$6280` N8GG,
+  `$6300` lista de cambios del FDS, `$6600` búfer de un sector, `$6800` variables de los overlays, `$6E00` EEPROM, `$7000` el overlay.
+
+**Buscar el archivo:** `EDFC/GG` y la entrada con el nombre de la ROM (`igual_corto` o `igual_largo` de `partida.s`, con `pt_corto` o
+`pt_nom` y la extensión cambiada a `txt`, que se deja otra vez en `srm`); lee el archivo sector a sector al búfer del banco 8 (`$6600`) y procesa cada línea al leerla.
+Variables en `$6800` (compartidas con los otros overlays). La tabla de saltos del overlay: `gg_aplicar` (`$7010`), `gg_pantalla` (`$7013`) y `gg_aviso` (`$7016`),
+con trampolines en `overlay.s` (el de `gg_aplicar` no carga el overlay si la opción está en No). La regla del banco 8 se cumple: las rutinas residentes que llama
+(`ppu_dir`, `subir_filas`, `pintar_fijos`...) no tocan el reg 129.
 
 Banco: `probar_os.py` lanza ROMs sintéticas (16, 32 y 128 KiB) con archivos de 6 y 8 letras (varios por línea con `+`, `,` y espacios, guiones, 10 letras pegadas y comentario; códigos fabricados con la tabla de
 bits de Mesen2, solo leída), crudos con y sin comparación, comentarios y basura, CR LF y sin salto final, nombre 8.3 y largo
-con otras mayúsculas, más de 32 códigos, sin archivo y sin carpeta, y el overlay ilegible; comprueba la PRG byte a byte, el
-registro y que la SD solo se lee.
+con otras mayúsculas, más de 16 trucos y de 32 códigos, sin archivo y sin carpeta, y el overlay ilegible; comprueba la PRG byte a byte, el
+registro y que la SD solo se lee. La pantalla de trucos: nombres, no válidos, A y la máscara en N8GT (con la tabla llena, un juego que ya estaba, la suma mal),
+B (el menú como estaba), Start (los desactivados no se tocan, el resultado por truco), el resultado en la pantalla tras el RESET, el aviso de A, apagar y encender,
+archivo vacío, más de 16 trucos, `.fds`, los tres idiomas, la opción en No y su fila en las Opciones, todo dentro del VBlank.
 
 ## Overlays bajo demanda (`src/overlay.s`)
 La ROM del OS (`$8000-$D4FF`) está casi llena, así que lo que no cabe va en **overlays**: código que corre en el banco 8 de
@@ -912,5 +960,5 @@ la PRG-RAM (`$7000-$7FFF`, con el banco 8 en la ventana `$6000`) y se lee de la 
   falla al guardar (`eep_volcar`) la marca se queda para otro intento.
 - **Regla del banco 8:** una rutina residente que llame un overlay y cambie el reg 129 (`releer_lista`: `escanear` y
   `leer_pagina` usan los bancos 0-11) debe dejar el banco 8 al volver.
-- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 191,
-  overlay 0 (FDS) 1343, overlay 1 (opciones) 2370, overlay 2 (EEPROM) 3922, overlay 3 (Game Genie) 2804 y GRANDE 5.
+- **Presupuesto:** `make` imprime los bytes libres de la ROM, de cada ranura y de GRANDE. Estado en esta versión: ROM 153,
+  overlay 0 (FDS) 1343, overlay 1 (opciones) 2337, overlay 2 (EEPROM) 2898, overlay 3 (Game Genie) 558 y GRANDE 5.

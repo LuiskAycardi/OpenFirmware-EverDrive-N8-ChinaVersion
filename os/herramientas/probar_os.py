@@ -137,12 +137,13 @@ def fila25(pan):
 def fila_texto(pan, n):
     return next((l[3:].strip() for l in pan.split('\n') if int(l[:2]) == n), '')
 
+GG_ON = [False]                             # las pruebas de los trucos Game Genie arrancan con la opción en Sí (bit 7 de N8OP +6)
 DIAG = True                                 # las pruebas viejas miran el diagnóstico: se enciende al arrancar (ver diag_on)
 
 def diag_on(m, on=True, idioma=None):
     """El N8OP del banco 8 de la PRG-RAM ($6120) con las opciones (bit 0 = diagnóstico, bits 4-5 = idioma), como lo deja la
     pantalla de opciones."""
-    bits = int(on) | ((IDIOMA if idioma is None else idioma) << 4)
+    bits = int(on) | ((IDIOMA if idioma is None else idioma) << 4) | (0x80 if GG_ON[0] else 0)
     n = bytearray(b'N8OP') + bytes([4, 4 + 0x5A, bits, (bits + 0xA5) & 0xFF])
     m.prgram[0x10120:0x10128] = n
 
@@ -478,18 +479,31 @@ comprobar(cabecera(pan) == 'Juegos 1/3' and cursor_en(pan, 'Mapper 4 (MMC3)/')
           and lista(pan) == ['Mapper 4 (MMC3)/', 'Vacía/'] + [f'Juego de prueba número {i:02d}' for i in range(18)],
           'dentro de Juegos: cabecera «Juegos 1/3», carpetas, acentos, 20 por página; el borrado no sale')
 comprobar(m.rojas() == {LISTA0}, f'la fila del cursor (la {LISTA0}) va en rojo y las demás no ({sorted(m.rojas())})')
-toca(m, 0x08)
-m.correr(150_000, nmi_cada=9000)
+# arriba y abajo cambian de página en los bordes (la 3 tiene solo 2 filas): abajo en la última fila -> la siguiente con el cursor en la
+# primera; arriba en la primera -> la anterior con el cursor en la última (la última de esa página); dan la vuelta como ◀ ▶
+pulsa(m, 0x08)
 pan = m.pantalla()
-comprobar(cabecera(pan) == 'Juegos 1/3' and cursor_en(pan, 'Mapper 4 (MMC3)/'),
-          'arriba en la primera fila: el cursor se queda (no cambia de página)')
-for _ in range(20):
+comprobar(cabecera(pan) == 'Juegos 3/3' and cursor_en(pan, 'Juego de prueba número 39') and m.rojas() == {LISTA0 + 1} and lista(pan)[0] == 'Juego de prueba número 38',
+          f'arriba en la primera fila de la página 1: la página 3 (da la vuelta) con el cursor en su última fila, que es la 2.ª ({sorted(m.rojas())})')
+pulsa(m, 0x04)
+pan = m.pantalla()
+comprobar(cabecera(pan) == 'Juegos 1/3' and cursor_en(pan, 'Mapper 4 (MMC3)/') and m.rojas() == {LISTA0},
+          'abajo en la última fila de la última página: la página 1 con el cursor en la primera fila')
+for _ in range(FILAS - 1):
     toca(m, 0x04)
 m.correr(150_000, nmi_cada=9000)
 pan = m.pantalla()
 comprobar(cabecera(pan) == 'Juegos 1/3' and cursor_en(pan, 'Juego de prueba número 17') and m.rojas() == {LISTA1},
-          f'abajo hasta el final: se para en la última fila de la página, que va en rojo ({sorted(m.rojas())})')
-for _ in range(FILAS):
+          f'abajo hasta la última fila de la página: sigue en la página 1 y la fila va en rojo ({sorted(m.rojas())})')
+pulsa(m, 0x04)
+pan = m.pantalla()
+comprobar(cabecera(pan) == 'Juegos 2/3' and cursor_en(pan, 'Juego de prueba número 18') and m.rojas() == {LISTA0},
+          'abajo en la última fila: la página 2 con el cursor en la primera fila')
+pulsa(m, 0x08)
+pan = m.pantalla()
+comprobar(cabecera(pan) == 'Juegos 1/3' and cursor_en(pan, 'Juego de prueba número 17') and m.rojas() == {LISTA1},
+          'arriba en la primera fila de la página 2: la página 1 con el cursor en su última fila (la 20.ª)')
+for _ in range(FILAS - 1):
     toca(m, 0x08)
 m.correr(150_000, nmi_cada=9000)
 comprobar(cursor_en(m.pantalla(), 'Mapper 4 (MMC3)/') and m.rojas() == {LISTA0}, 'y arriba vuelve a la primera fila')
@@ -1328,18 +1342,21 @@ def tema(m):
     return list(m.pal[:3])
 # Pantalla de opciones (ocho): fila de la etiqueta y del valor de cada una
 # (una fila en blanco entre las cinco primeras; las filas 24-25 son la descripción de la elegida y la 26-27 la ayuda)
-FILA_OPC = {'idioma': 6, 'diag': 9, 'colores': 12, 'ultimo': 15, 'ultimo_reset': 18, 'volumen': 20, 'controles': 21, 'acerca': 22}
+FILA_OPC = {'idioma': 6, 'diag': 9, 'colores': 12, 'ultimo': 15, 'ultimo_reset': 18, 'gg': 20, 'volumen': 21, 'controles': 22, 'acerca': 23}
 VALOR_OPC = {'idioma': 7, 'diag': 10, 'colores': 13, 'ultimo': 16, 'ultimo_reset': 19}
 # filas en rojo cuando una opción es la elegida: su etiqueta y su valor (Volumen, Controles y Acerca de no tienen valor)
 ROJO_OPC = {o: {FILA_OPC[o]} | ({VALOR_OPC[o]} if o in VALOR_OPC else set()) for o in FILA_OPC}
 # descripción de cada opción: sus textos de las filas 24 y 25 (None = fila vacía)
 DESC_OPC = {'idioma': (None, None), 'diag': ('o_dn', None), 'colores': (None, None), 'ultimo': ('o_un', None),
-            'ultimo_reset': ('o_urn', None), 'volumen': ('o_vd1', 'o_pag'), 'controles': ('o_pag', None), 'acerca': ('o_pag', None)}
+            'ultimo_reset': ('o_urn', None), 'gg': ('o_ggn', None), 'volumen': ('o_vd1', 'o_pag'), 'controles': ('o_pag', None), 'acerca': ('o_pag', None)}
 def desc_ok(pan, opcion, idioma='es'):
     """Las filas 24 y 25 son la descripción de la opción (o están vacías)."""
     a, b = DESC_OPC[opcion]
     return fila_texto(pan, 24) == (tx(a, idioma).strip() if a else '') and fila_texto(pan, 25) == (tx(b, idioma).strip() if b else '')
-ORDEN_OPC = ['idioma', 'diag', 'colores', 'ultimo', 'ultimo_reset', 'volumen', 'controles', 'acerca']
+ORDEN_OPC = ['idioma', 'diag', 'colores', 'ultimo', 'ultimo_reset', 'gg', 'volumen', 'controles', 'acerca']
+def gg_fila(v, idioma='es'):
+    """La fila de los trucos Game Genie: la etiqueta y, 22 columnas más allá de su inicio, «◀ Sí ▶\"."""
+    return tx('o_gg', idioma).ljust(22) + sino(v, idioma)
 # página de volumen: una fila por chip (7, 9, ... 17), el nombre fijo en seis columnas, el paso y la barra
 CHIPS = ('FDS', 'VRC6', 'VRC7', '5B', 'N163', 'MMC5')
 FILA_CHIP = [7 + 2 * c for c in range(6)]
@@ -1405,9 +1422,9 @@ pan = m.pantalla()
 comprobar(m.mapper == 0xFF and 'Opciones' in pan and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol')
           and m.ppu_mask & 0x08 and 'Diagnóstico' in pan and m.rojas() == ROJO_OPC['idioma'] and desc_ok(pan, 'idioma'),
           'Select+Start: la pantalla de opciones, con Volumen entre las páginas, el idioma (etiqueta y valor) en rojo y sin lanzar nada')
-baja(m, 5)                                    # abajo cinco veces: Volumen (la primera es el idioma)
+baja(m, 6)                                    # abajo seis veces: Volumen (la primera es el idioma)
 comprobar(m.rojas() == ROJO_OPC['volumen'] and desc_ok(m.pantalla(), 'volumen') and fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(1),
-          'abajo x5: la opción elegida es Volumen (sin valor, con «Un volumen por chip» y «Pulsa A para ver»)')
+          'abajo x6: la opción elegida es Volumen (sin valor, con «Un volumen por chip» y «Pulsa A para ver»)')
 v = Vigilante(m)
 toca(m, 0x80)
 m.correr(300_000, nmi_cada=9000)
@@ -1470,7 +1487,7 @@ for nombre, mapper, chip in CHIP_ROMS:
     comprobar(r == PASOS_CHIP[chip], f'{nombre} (mapper {mapper}): reg 137 = {PASOS_CHIP[chip]}, el paso del {CHIPS[chip]} ({r})')
 m2, ok2 = encender(img_ch, prgram=bytearray(ram))
 sel_start(m2)
-baja(m2, 5)
+baja(m2, 6)
 toca(m2, 0x80)
 m2.correr(300_000, nmi_cada=9000)
 comprobar(vol_pagina_ok(m2.pantalla(), PASOS_CHIP), 'al encender (RAM con pila): la página de volumen muestra los seis pasos guardados')
@@ -1660,13 +1677,13 @@ v = Vigilante(m)
 pan = m.pantalla()
 volcados_b3.append(('pantalla de opciones (de fábrica)', pan))
 comprobar([fila_texto(pan, r) for r in (4,) + tuple(FILA_OPC[o] for o in ORDEN_OPC)] ==
-          [tx(i) for i in ('o_tit', 'o_idi', 'o_dia', 'o_col', 'o_ule', 'o_ulr', 'o_vol', 'o_ctl', 'o_acd')]
+          [tx('o_tit'), tx('o_idi'), tx('o_dia'), tx('o_col'), tx('o_ule'), tx('o_ulr'), gg_fila(0), tx('o_vol'), tx('o_ctl'), tx('o_acd')]
           and fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1) and fila_texto(pan, VALOR_OPC['colores']) == tema_txt(0)
           and fila_texto(pan, VALOR_OPC['ultimo']) == sino(1) and fila_texto(pan, VALOR_OPC['ultimo_reset']) == sino(1)
           and fila_texto(pan, VALOR_OPC['diag']) == sino(0)
           and m.rojas() == ROJO_OPC['idioma'] and tema(m) == TEMAS[0]
-          and all(fila_texto(pan, r) == '' for r in (8, 11, 14, 17, 23)) and desc_ok(pan, 'idioma'),
-          'opciones: ocho opciones con sus valores (Español, Diagnóstico No, Clásico, Último juego al encender Sí y tras RESET Sí), filas en blanco entre ellas, Volumen, Controles y Acerca de sin valor, la primera (etiqueta y valor) en rojo y la paleta clásica')
+          and all(fila_texto(pan, r) == '' for r in (8, 11, 14, 17)) and desc_ok(pan, 'idioma'),
+          'opciones: nueve opciones con sus valores (Español, Diagnóstico No, Clásico, Último juego al encender Sí y tras RESET Sí, Trucos Game Genie No), filas en blanco entre ellas, Volumen, Controles y Acerca de sin valor, la primera (etiqueta y valor) en rojo y la paleta clásica')
 anchos = [len(l[3:]) for l in pan.split('\n')]
 comprobar(max(anchos) <= 30 + 1, f'la pantalla de opciones cabe en 30 columnas (máx. {max(anchos)})')
 pila_sel = []
@@ -1681,8 +1698,8 @@ baja(m)
 comprobar(m.rojas() == ROJO_OPC['idioma'] and desc_ok(m.pantalla(), 'idioma'), 'abajo desde la última: da la vuelta a la primera')
 baja(m, 1, 0x08)
 comprobar(m.rojas() == ROJO_OPC['acerca'] and desc_ok(m.pantalla(), 'acerca'), 'arriba desde la primera: da la vuelta a la última')
-baja(m, 5, 0x08)
-comprobar(m.rojas() == ROJO_OPC['colores'] and desc_ok(m.pantalla(), 'colores'), 'arriba x5: Colores')
+baja(m, 6, 0x08)
+comprobar(m.rojas() == ROJO_OPC['colores'] and desc_ok(m.pantalla(), 'colores'), 'arriba x6: Colores')
 nombres = []
 for esperado in (1, 2, 3, 0):
     baja(m, 1, 0x01)
@@ -1805,7 +1822,7 @@ pan = volver(m)
 comprobar(ok and cursor_en(pan, 'EDFC/') and cabecera(pan) == 'Raíz 1/1', 'bit 6 en la raíz: la vuelta pone el cursor arriba (EDFC/), no sobre el juego')
 
 # Controles y Acerca de
-CONTROLES = {4: tx('o_ctl'), 6: tx('c_l'), 7: tx('c1'), 8: tx('c2'), 9: tx('c3'), 10: tx('c4'), 11: tx('c5'), 12: tx('c6'),
+CONTROLES = {4: tx('o_ctl'), 6: tx('c_l'), 7: tx('c1'), 8: tx('c2'), 9: tx('c3'), 10: tx('c4'), 11: tx('c5'), 12: tx('c6'), 13: tx('c11'),
              14: tx('c_j'), 15: tx('c7'), 16: tx('c8'), 17: tx('c9'), 18: tx('c10'), 27: tx('c_v')}
 ACERCA = {4: tx('d_tit'), 6: 'OpenFirmware N8 v' + VERSION_OS, 7: tx('d1'), 8: tx('d2'), 10: tx('d3'), 11: 'Luisk Aycardi', 12: tx('d4'),
           14: tx('d5'), 15: 'github.com/LuiskAycardi/', 16: 'OpenFirmware-EverDrive-N8-', 17: 'ChinaVersion', 19: tx('d6'),
@@ -1817,10 +1834,10 @@ v = Vigilante(m)
 toca(m, 0x80)
 m.correr(300_000, nmi_cada=9000)
 comprobar('Opciones' in m.pantalla() and m.rojas() == ROJO_OPC['idioma'], 'A sobre el idioma no hace nada (sigue en las opciones)')
-for sel, nombre, texto, tecla in ((6, 'Controles', CONTROLES, 0x80), (7, 'Acerca de', ACERCA, 0x80)):
+for sel, nombre, texto, tecla in ((7, 'Controles', CONTROLES, 0x80), (8, 'Acerca de', ACERCA, 0x80)):
     m.pad = 0
     pan0 = m.pantalla()
-    baja(m, 6 if sel == 6 else 1)
+    baja(m, 7 if sel == 7 else 1)
     toca(m, tecla)
     m.correr(300_000, nmi_cada=9000)
     pan = m.pantalla()
@@ -1830,7 +1847,7 @@ for sel, nombre, texto, tecla in ((6, 'Controles', CONTROLES, 0x80), (7, 'Acerca
               f'«{nombre}»: todas las líneas caben en 30 columnas, sin rojo')
     pulsa(m, 0x40, 300_000)
     pan = m.pantalla()
-    comprobar('Opciones' in pan and m.rojas() == ROJO_OPC['controles' if sel == 6 else 'acerca'] and tx('o_vol') in pan,
+    comprobar('Opciones' in pan and m.rojas() == ROJO_OPC['controles' if sel == 7 else 'acerca'] and tx('o_vol') in pan,
               f'B: vuelve a las opciones con «{nombre}» elegida')
 toca(m, 0x08)
 m.correr(150_000, nmi_cada=9000)
@@ -2046,7 +2063,65 @@ fotograma(m, 150)
 pan = m.pantalla()
 comprobar(cabecera(pan) == 'Raíz 2/2' and roja(pan) == lista(pan)[next(i for i, (r_, _) in enumerate(filas_pan(pan, LISTA0, LISTA1)) if r_)] and roja(pan) not in ventanas(N40, N40v),
           f'cambiar de página lo para: la fila elegida es la de la página nueva («{roja(pan)}») y nada de la anterior se queda a medias')
+# arriba en la primera fila, con su nombre largo desplazándose: la página anterior (la última, que da la vuelta) con el cursor en su
+# última fila; el desplazamiento no se queda a medias, la fila roja y la información van con la nueva
+pulsa(m, 0x02, 300_000)
+ir_quieto(m, FOLDv)
+fotograma(m, 130)
+comprobar(roja(m.pantalla()) in ventanas(FOLD + '/', FOLDv)[1:] and cabecera(m.pantalla()) == 'Raíz 1/2', 'la primera fila (una carpeta de nombre largo) se está desplazando')
+pulsa(m, 0x08, 300_000)
+fotograma(m, 150)
+pan = m.pantalla()
+n2 = len(lista(pan))
+comprobar(cabecera(pan) == 'Raíz 2/2' and roja(pan) == lista(pan)[-1] and m.rojas() == {LISTA0 + n2 - 1} and FOLDv not in lista(pan)
+          and fila_texto(pan, FILA_INFO) != '', f'arriba en la primera fila: la página 2 (da la vuelta) con el cursor en su última fila, la {n2}.ª («{roja(pan)}») y su información')
+tr = traza(m, 150)
+comprobar(len(tr) == 1, 'y la fila roja nueva (corta) no se mueve')
+pulsa(m, 0x04, 300_000)
+fotograma(m, 20)
+pan = m.pantalla()
+comprobar(cabecera(pan) == 'Raíz 1/2' and m.rojas() == {LISTA0} and roja(pan) in ventanas(FOLD + '/', FOLDv) and len(lista(pan)) == 20,
+          'abajo en la última fila de la última página: la página 1 con el cursor en la primera fila (la carpeta de nombre largo)')
+# mantener abajo (se repite cada 4 fotogramas) atravesando páginas, con el VBlank vigilado
+m, v = vigilado(img4, False)
+ir_a_nombre(m, 'Juegos/')
+pulsa(m, 0x80, 2_000_000)
+m.pad = 0x04
+m.correr(200 * 9000, nmi_cada=9000)
+m.pad = 0
+m.correr(400_000, nmi_cada=9000)
+pan = m.pantalla()
+comprobar(len(m.rojas()) == 1 and cabecera(pan).startswith('Juegos ') and roja(pan) in lista(pan) and v.fuera == 0 and v.apaga == 0,
+          f'mantener abajo 200 fotogramas atraviesa las páginas (ahora «{cabecera(pan)}», cursor «{roja(pan)}») sin salirse del VBlank ni apagar la pantalla')
+m.pad = 0x08
+m.correr(200 * 9000, nmi_cada=9000)
+m.pad = 0
+m.correr(400_000, nmi_cada=9000)
+pan = m.pantalla()
+comprobar(len(m.rojas()) == 1 and cabecera(pan).startswith('Juegos ') and roja(pan) in lista(pan) and v.fuera == 0 and v.apaga == 0,
+          f'mantener arriba 200 fotogramas también (ahora «{cabecera(pan)}», cursor «{roja(pan)}»)')
+v.quitar()
+# carpeta de una sola página: abajo en la última fila va a la primera y arriba en la primera, a la última (sin leer otra página)
+m, _ = arrancar(img3, diag=False)
+m.correr(PASOS, nmi_cada=9000)
+pan = m.pantalla()
+n1 = len(lista(pan))
+l0 = len(m.sd.lecturas)
+toca(m, 0x08)
+m.correr(150_000, nmi_cada=9000)
+pan = m.pantalla()
+comprobar(m.rojas() == {LISTA0 + n1 - 1} and cabecera(pan).endswith('1/1') and len(lista(pan)) == n1 and len(m.sd.lecturas) - l0 < 40,
+          f'una sola página: arriba en la primera fila va a la última ({n1}.ª, «{roja(pan)}»)')
+toca(m, 0x04)
+m.correr(150_000, nmi_cada=9000)
+comprobar(m.rojas() == {LISTA0}, 'una sola página: abajo en la última fila va a la primera')
+for _ in range(2 * n1):
+    toca(m, 0x04)
+m.correr(150_000, nmi_cada=9000)
+comprobar(m.rojas() == {LISTA0}, f'y dar dos vueltas enteras abajo deja el cursor donde estaba')
 # abrir las opciones lo para: al volver, la fila está como siempre
+m, _ = arrancar(img_sc, diag=False)
+m.correr(PASOS, nmi_cada=9000)
 pulsa(m, 0x02, 300_000)
 ir_quieto(m, N40v)
 fotograma(m, 130)
@@ -2316,7 +2391,7 @@ for n, idioma in enumerate(IDIOMAS):
     volcados_idioma.append((f'pantalla de opciones, {idioma}', pan))
     esperado = {4: tx('o_tit', idioma), 6: tx('o_idi', idioma), 7: idi_txt(n), 9: tx('o_dia', idioma), 10: sino(0, idioma),
                 12: tx('o_col', idioma), 13: tema_txt(0, idioma), 15: tx('o_ule', idioma), 16: sino(1, idioma),
-                18: tx('o_ulr', idioma), 19: sino(1, idioma), 20: tx('o_vol', idioma), 21: tx('o_ctl', idioma), 22: tx('o_acd', idioma),
+                18: tx('o_ulr', idioma), 19: sino(1, idioma), 20: gg_fila(0, idioma), 21: tx('o_vol', idioma), 22: tx('o_ctl', idioma), 23: tx('o_acd', idioma),
                 26: tx('o_a1', idioma), 27: tx('o_a2', idioma)}
     obtenido = {int(l[:2]): l[3:].strip() for l in pan.split('\n') if int(l[:2]) != 2}
     comprobar(obtenido == {k: x.strip() for k, x in esperado.items()} and m.rojas() == ROJO_OPC['idioma'],
@@ -2348,11 +2423,11 @@ for n, idioma in enumerate(IDIOMAS):
     m2, _ = arrancar(img3, diag=False, idioma=n)
     m2.correr(PASOS, nmi_cada=9000)
     sel_start(m2)
-    baja(m2, 6)
+    baja(m2, 7)
     toca(m2, 0x80)
     m2.correr(300_000, nmi_cada=9000)
     ctl = {4: tx('o_ctl', idioma), 6: tx('c_l', idioma), 7: tx('c1', idioma), 8: tx('c2', idioma), 9: tx('c3', idioma), 10: tx('c4', idioma),
-           11: tx('c5', idioma), 12: tx('c6', idioma), 14: tx('c_j', idioma), 15: tx('c7', idioma), 16: tx('c8', idioma), 17: tx('c9', idioma),
+           11: tx('c5', idioma), 12: tx('c6', idioma), 13: tx('c11', idioma), 14: tx('c_j', idioma), 15: tx('c7', idioma), 16: tx('c8', idioma), 17: tx('c9', idioma),
            18: tx('c10', idioma), 27: tx('c_v', idioma)}
     comprobar(pagina(m2.pantalla()) == ctl, f'({idioma}) página Controles con los textos exactos')
     volcados_idioma.append((f'página Controles, {idioma}', m2.pantalla()))
@@ -2386,7 +2461,7 @@ comprobar(len(m.sd.lecturas) > leidos0 and bytes(m.sd.img) == bytes(pathlib.Path
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(2) and fila_texto(pan, 4) == tx('o_tit', 'pt') and fila_texto(pan, 22) == tx('o_acd', 'pt')
+comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(2) and fila_texto(pan, 4) == tx('o_tit', 'pt') and fila_texto(pan, 23) == tx('o_acd', 'pt')
           and estado(m, 'idioma_cargado') == 2 and ranura_es(m, 2), '▶ otra vez: Português (con ê, ã, ç, õ en la ranura)')
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
@@ -2722,6 +2797,7 @@ comprobar(cabecera(pan) == 'Root 2/4' and lista(pan) == [f'J{i:03d}' for i in ra
 # Al lanzar un .nes el OS (overlay 3) parchea la copia de la PRG en la SRAM antes de saltar al juego. El registro «N8GG» del banco 8
 # ($6280: firma, leídos, aplicados, saltados, no válidos, suma) dice qué ha pasado. La referencia de la decodificación es la tabla de
 # bits de Mesen2 (CheatManager.cpp, solo leída): aquí se usa para fabricar los códigos de prueba.
+GG_ON[0] = True                       # la opción «Trucos Game Genie» en Sí (de fábrica está en No)
 GGL = 'APZLGITYEOXUKSVN'
 GG_DIR = [14, 13, 12, 19, 22, 21, 20, 7, 10, 9, 8, 15, 18, 17, 16]
 GG_VAL6 = [3, 6, 5, 4, 23, 2, 1, 0]
@@ -2825,12 +2901,14 @@ def prg_ok(m, esperada, texto):
     comprobar(bytes(m.prgrom[:len(esperada)]) == esperada, texto)
 
 imgg = imagen_gg('gg.img', {'SMB.NES': ROM_SMB[0], 'ZELDA.NES': ROM_ZEL[0], 'Super Mario Bros 2.nes': ROM_LFN[0],
-                            'GRANDE.NES': ROM_G[0], 'MULTI.NES': ROM_MULTI[0], 'MUCHOS.NES': ROM_MUCHOS[0], 'SINGG.NES': ROM_SIN[0]},
+                            'GRANDE.NES': ROM_G[0], 'MULTI.NES': ROM_MULTI[0], 'MUCHOS.NES': ROM_MUCHOS[0], 'SINGG.NES': ROM_SIN[0],
+                            'DOBLES.NES': ROM_MUCHOS[0]},
                  {'SMB.TXT': GG_SMB,
                   'ZELDA.TXT': 'sxiopo\n',
                   'SUPER MARIO BROS 2.TXT': 'sxiopo\r\n# nota\r\n\r\nC123:55\r\nD000?' + '%02X' % ROM_LFN[1][0x5000] + ':66\r\nE00F:77',
                   'GRANDE.TXT': grande, 'MULTI.TXT': GG_MULTI,
                   'MUCHOS.TXT': ''.join('%04X:%02X\n' % (0x8100 + i, i + 1) for i in range(40)),
+                  'DOBLES.TXT': ''.join('%04X:%02X+%04X:%02X\n' % (0x8200 + 2 * i, 2 * i + 1, 0x8201 + 2 * i, 2 * i + 2) for i in range(20)),
                   'OTRO.TXT': 'sxiopo\n'})
 
 # 1. NROM-128 con nombre 8.3: un código de 6 letras; el espejo de 16 KiB
@@ -2870,9 +2948,13 @@ prg_ok(m, prg, 'GG varios por línea: «+», «,», espacios y «-»; la compara
 
 # 5. más de 32 códigos: solo los 32 primeros
 m, ok = lanzar_gg(imgg, 'MUCHOS.NES')
-prg = con(ROM_MUCHOS[1], *[(0x100 + i, i + 1) for i in range(32)])
-comprobar(ok and reg_gg(m) == (b'N8GG', (32, 32, 0, 0), True), f'GG 40 códigos: registro 32/32/0/0 ({reg_gg(m)})')
-prg_ok(m, prg, 'GG 40 códigos: se aplican los 32 primeros y los demás se ignoran')
+prg = con(ROM_MUCHOS[1], *[(0x100 + i, i + 1) for i in range(16)])
+comprobar(ok and reg_gg(m) == (b'N8GG', (16, 16, 0, 0), True), f'GG 40 líneas: registro 16/16/0/0 ({reg_gg(m)})')
+prg_ok(m, prg, 'GG 40 líneas: solo 16 trucos (uno por línea): se aplican los 16 primeros y los demás se ignoran')
+m, ok = lanzar_gg(imgg, 'DOBLES.NES')
+prg = con(ROM_MUCHOS[1], *[(0x200 + i, i + 1) for i in range(32)])
+comprobar(ok and reg_gg(m) == (b'N8GG', (32, 32, 0, 0), True), f'GG 20 líneas de 2 códigos: registro 32/32/0/0 ({reg_gg(m)})')
+prg_ok(m, prg, 'GG 20 líneas de 2 códigos: 16 trucos y 32 códigos: se aplican los 32 primeros y los demás se ignoran')
 
 # 6. sin archivo para ese juego (la carpeta existe) y sin la carpeta EDFC/GG: el lanzamiento es el de siempre
 m, ok = lanzar_gg(imgg, 'SINGG.NES')
@@ -2891,6 +2973,329 @@ m, ok = lanzar_gg(imgg, 'SMB.NES', estropear)
 prg_ok(m, ROM_SMB[1], 'GG con el overlay de otra compilación: el juego se lanza igual, sin parches')
 comprobar(ok and m.mapper == 0 and bytes(m.prgram[0x10280:0x10284]) != b'N8GG' and not m.sd.escrituras,
           'GG con el overlay ilegible: el registro de la vez anterior se invalida y no se escribe nada')
+
+
+# ------------------------------------------------------------------ pantalla de trucos (Start), activar y desactivar, resultados, aviso
+# Cada línea con códigos es un truco: nombre = lo que sigue a los códigos (o los códigos); hasta 16. Los desactivados se guardan por juego
+# en N8GT ($6210) y el resultado de cada uno del último lanzamiento, en N8GG ($6280, +13 trucos y +14..+17 dos bits por truco).
+GGT = {'en': dict(tit='Cheats: ', ok='applied', no='not found', mal='invalid', a1='Up/Down  A: on/off', a2='Start: launch  B: back',
+                  av1='Cheats on: #', av2='Invalid: #', vacio='No cheats in the file'),
+       'es': dict(tit='Trucos: ', ok='aplicado', no='no hallado', mal='no válido', a1='Arriba/abajo  A: sí/no', a2='Start: lanzar  B: volver',
+                  av1='Trucos activos: #', av2='No válidos: #', vacio='El archivo no tiene trucos'),
+       'pt': dict(tit='Truques: ', ok='aplicado', no='não achado', mal='inválido', a1='Cima/baixo  A: sim/não', a2='Start: iniciar  B: voltar',
+                  av1='Truques ativos: #', av2='Inválidos: #', vacio='O arquivo não tem truques')}
+
+def gg_clave(nombre8):
+    h = 5381
+    for c in nombre8.ljust(8).encode()[:8]:
+        h = (h * 33 + c) & 0xFFFFFFFF
+    return h.to_bytes(4, 'little')
+
+def gt_tabla(m):
+    """N8GT: (¿válida?, [(clave, máscara) x 16])."""
+    r = bytes(m.prgram[0x10210:0x10275])
+    ok = r[:4] == b'N8GT' and (0x5A + sum(r[4:100])) & 0xFF == r[100]
+    return ok, [(r[4 + 6 * i:8 + 6 * i], r[8 + 6 * i] | r[9 + 6 * i] << 8) for i in range(16)]
+
+def gt_con(entradas):
+    """Los bytes de una N8GT válida con esas entradas (clave, máscara); el resto vacío."""
+    r = bytearray(b'N8GT' + bytes(96) + b'\x00')
+    for i, (k, mk) in enumerate(entradas):
+        r[4 + 6 * i:8 + 6 * i] = k
+        r[8 + 6 * i:10 + 6 * i] = mk.to_bytes(2, 'little')
+    r[100] = (0x5A + sum(r[4:100])) & 0xFF
+    return bytes(r)
+
+def gg_res(m):
+    """N8GG ampliado: (¿firma y las dos sumas bien?, clave, trucos, resultado de cada truco)."""
+    r = bytes(m.prgram[0x10280:0x10293])
+    ok = (r[:4] == b'N8GG' and r[8] == (0x5A + sum(r[4:8])) & 0xFF and r[18] == (0x5A + sum(r[9:18])) & 0xFF)
+    return ok, r[9:13], r[13], [(r[14 + i // 4] >> (2 * (i % 4))) & 3 for i in range(16)]
+
+def tr_fila(marca, nombre, estado=''):
+    return (f'[{marca}] ' + nombre.ljust(15) + ' ' + estado).strip()
+
+def filas_tr(pan, n=16):
+    return [fila_texto(pan, 6 + i) for i in range(n)]
+
+def empieza_start(m, despues=600_000):
+    pulsa(m, 0x10, despues)
+    return m.pantalla()
+
+def espera_tecla(m, mascara):
+    toca(m, mascara)
+    m.correr(60_000, nmi_cada=9000)
+
+def lanza_hasta(m, boton):
+    """Mantiene `boton` hasta que el juego corre (mapper != $FF) y lo suelta."""
+    m.pad = boton
+    r = m.correr(8_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    m.pad = 0
+    m.correr(300_000, nmi_cada=9000)
+    return r == 'parada'
+
+cam_tr = [(p * 8192 + 0x200, 0x10 + p) for p in range(4)]
+ROM_TR = rom_gg(2, 1, 0, 31, cam_tr)
+c8n = gg_codigo(0x8200, 0x11, 0x77)                  # la comparación $77 no casa en ninguna página: no encontrado
+TXT_TR = '\n'.join([
+    '# Trucos de prueba', 'SXIOPO  vidas infinitas', '', c8n + ' # nunca casa', 'c123:55',
+    'SXIOPO+' + gg_codigo(0x9200, 0x21) + ' # dos codigos con un nombre muy largo', 'esto no es un truco', '7FFF:12 mala direccion',
+    'Hola mundo', ';fin']) + '\n'
+ROM_VACIO = rom_gg(2, 1, 0, 32)
+TXT_MUCHOS = ''.join('%04X:%02X  truco %d\n' % (0x8100 + i, i + 1, i) for i in range(20))
+img2 = imagen_gg('gg2.img', {'TRUCOS.NES': ROM_TR[0], 'SMB.NES': ROM_SMB[0], 'SINGG.NES': ROM_SIN[0], 'VACIO.NES': ROM_VACIO[0],
+                             'MUCHOS.NES': ROM_MUCHOS[0], 'Super Mario Bros 2.nes': ROM_LFN[0], 'SOLO.FDS': b'\x00' * 100},
+                 {'TRUCOS.TXT': TXT_TR, 'SMB.TXT': GG_SMB, 'VACIO.TXT': '# nada\n;\n\n', 'MUCHOS.TXT': TXT_MUCHOS,
+                  'SUPER MARIO BROS 2.TXT': 'sxiopo  nombre largo\n', 'SOLO.TXT': 'sxiopo\n'})
+KT = gg_clave('TRUCOS')
+ESP = GGT['es']
+NOMBRES_TR = ['vidas infinitas', 'nunca casa', 'c123:55', 'dos codigos co…', 'esto no es un …', '7FFF:12 mala d…', 'Hola mundo']
+
+# 1. Start abre la pantalla: título, una fila por truco (los no válidos con «-» y su texto), la primera en rojo, la ayuda; nada se lanza
+m = menu3(img2, 'TRUCOS.NES')
+v = Vigilante(m)
+pan = empieza_start(m)
+comprobar(m.mapper == 0xFF and m.ppu_mask & 0x08 and m.rojas() == {6} and fila_texto(pan, 4) == 'Trucos: TRUCOS'
+          and fila_texto(pan, 26) == ESP['a1'] and fila_texto(pan, 27) == ESP['a2'] and 'Raíz' not in pan,
+          f'GG Start: la pantalla de trucos (título con el juego, ayuda, primera fila en rojo) y no se lanza nada ({fila_texto(pan, 4)})')
+comprobar(filas_tr(pan) == [tr_fila('x', NOMBRES_TR[0]), tr_fila('x', NOMBRES_TR[1]), tr_fila('x', NOMBRES_TR[2]), tr_fila('x', NOMBRES_TR[3]),
+                            tr_fila('-', NOMBRES_TR[4], ESP['mal']), tr_fila('-', NOMBRES_TR[5], ESP['mal']), tr_fila('-', NOMBRES_TR[6], ESP['mal'])]
+          + [''] * 9, f'GG pantalla: siete trucos (nombres tras los códigos o «#»; sin nombre, los códigos; cortados con «…»; tres no válidos) ({filas_tr(pan)[:8]})')
+volcados_gg = [('pantalla de trucos (español)', pan)]
+comprobar(max(len(l[3:]) for l in pan.split('\n')) <= 31 and solo_lectura(m), 'GG pantalla: cabe en 30 columnas y la SD solo se lee')
+ok_t, tabla = gt_tabla(m)
+comprobar(ok_t and all(k == bytes(4) for k, _ in tabla), 'GG pantalla: sin cambios todavía, N8GT sin entradas')
+
+# 2. A activa o desactiva; se guarda al momento (N8GT, el más reciente primero); los no válidos no cambian; abajo y arriba dan la vuelta
+espera_tecla(m, 0x80)
+pan = m.pantalla()
+ok_t, tabla = gt_tabla(m)
+comprobar(fila_texto(pan, 6) == tr_fila(' ', NOMBRES_TR[0]) and ok_t and tabla[0] == (KT, 1) and all(k == bytes(4) for k, _ in tabla[1:]),
+          f'GG A: el primero queda desactivado ([ ]) y N8GT lo guarda con la clave del juego ({tabla[0]})')
+espera_tecla(m, 0x04)
+comprobar(m.rojas() == {7}, 'GG abajo: la fila elegida pasa a la segunda (en rojo)')
+espera_tecla(m, 0x04)
+espera_tecla(m, 0x80)                                      # el tercero (c123:55): desactivado
+ok_t, tabla = gt_tabla(m)
+comprobar(m.rojas() == {8} and fila_texto(m.pantalla(), 8) == tr_fila(' ', NOMBRES_TR[2]) and tabla[0] == (KT, 5), f'GG: el tercero desactivado, máscara 5 ({tabla[0]})')
+espera_tecla(m, 0x80)
+espera_tecla(m, 0x80)
+comprobar(fila_texto(m.pantalla(), 8) == tr_fila(' ', NOMBRES_TR[2]) and gt_tabla(m)[1][0] == (KT, 5), 'GG: A dos veces más lo deja como estaba (desactivado) y la máscara no cambia')
+for _ in range(2):
+    espera_tecla(m, 0x04)                                  # hasta el quinto (no válido)
+espera_tecla(m, 0x80)
+comprobar(m.rojas() == {10} and fila_texto(m.pantalla(), 10) == tr_fila('-', NOMBRES_TR[4], ESP['mal']) and gt_tabla(m)[1][0] == (KT, 5),
+          'GG: A sobre un truco no válido no hace nada')
+for _ in range(3):
+    espera_tecla(m, 0x04)
+comprobar(m.rojas() == {6}, 'GG abajo desde el último: da la vuelta al primero')
+espera_tecla(m, 0x08)
+comprobar(m.rojas() == {12}, 'GG arriba desde el primero: da la vuelta al último')
+comprobar(v.fuera == 0, f'GG: cambiar de fila y de casilla escribe en la PPU solo en el VBlank (máximo {v.max_ppu} ciclos)')
+v.quitar()
+
+# 3. B vuelve al menú tal como estaba (la lista, el cursor sobre el juego); Start otra vez: la máscara sigue
+pulsa(m, 0x40, 600_000)
+pan = m.pantalla()
+comprobar(m.mapper == 0xFF and cursor_en(pan, 'TRUCOS') and cabecera(pan) == 'Raíz 1/1' and 'Trucos:' not in pan and m.ppu_mask & 0x08,
+          'GG B: vuelve al menú (la lista, el cursor sobre el juego), sin la pantalla de trucos')
+pan = empieza_start(m)
+comprobar(filas_tr(pan)[:4] == [tr_fila(' ', NOMBRES_TR[0]), tr_fila('x', NOMBRES_TR[1]), tr_fila(' ', NOMBRES_TR[2]), tr_fila('x', NOMBRES_TR[3])]
+          and m.rojas() == {6}, 'GG: al abrirla otra vez, la máscara guardada (el primero y el tercero desactivados) y la elegida otra vez la primera')
+
+# 4. Start lanza con lo elegido: los desactivados no se tocan; resultado por truco en N8GG
+comprobar(lanza_hasta(m, 0x10), 'GG Start en la pantalla de trucos: lanza el juego')
+prg_ok(m, con(ROM_TR[1], (0x11D9, 0xAD), (0x1200, 0x21)), 'GG: sin los desactivados (el $91D9 solo por el truco de dos códigos; el c123:55, no), con los activados')
+comprobar(reg_gg(m) == (b'N8GG', (3, 2, 1, 2), True), f'GG lanzamiento: leídos 3, aplicados 2, saltados 1, no válidos 2 ({reg_gg(m)})')
+ok_r, kr, ntr, res = gg_res(m)
+comprobar(ok_r and kr == KT and ntr == 7 and res[:7] == [0, 2, 0, 1, 3, 3, 3] and not any(res[7:]),
+          f'GG N8GG ampliado: clave del juego, 7 trucos y un resultado por cada uno (desactivado 0, no encontrado 2, aplicado 1, no válido 3) ({res[:8]})')
+comprobar(solo_lectura(m) and not m.sd.escrituras, 'GG: nada se escribe en la tarjeta (ni al guardar los trucos)')
+
+# 5. de vuelta al menú: los resultados en la pantalla, junto a cada truco (los desactivados, sin ellos)
+pan = volver(m)
+comprobar('vuelta de juego' in pan and cursor_en(pan, 'TRUCOS'), 'GG: RESET en el juego: vuelve al menú con el cursor sobre él')
+pan = empieza_start(m)
+comprobar(filas_tr(pan)[:7] == [tr_fila(' ', NOMBRES_TR[0]), tr_fila('x', NOMBRES_TR[1], ESP['no']), tr_fila(' ', NOMBRES_TR[2]),
+                                tr_fila('x', NOMBRES_TR[3], ESP['ok']), tr_fila('-', NOMBRES_TR[4], ESP['mal']), tr_fila('-', NOMBRES_TR[5], ESP['mal']),
+                                tr_fila('-', NOMBRES_TR[6], ESP['mal'])],
+          f'GG: la pantalla enseña el resultado del último lanzamiento (no hallado, aplicado, no válido) ({filas_tr(pan)[:7]})')
+pulsa(m, 0x40, 600_000)
+
+# 6. A sobre el juego lanza directo, con el aviso de los activados (2) y de los no válidos (3) antes de lanzar
+v = Vigilante(m)
+m.pad = 0x80
+m.correr(600_000, nmi_cada=9000)
+pan = m.pantalla()
+comprobar(m.mapper == 0xFF and fila_texto(pan, 26) == ESP['av1'].replace('#', '2') and fila_texto(pan, 27) == ESP['av2'].replace('#', '3'),
+          f'GG A: aviso antes de lanzar («{fila_texto(pan, 26)}» / «{fila_texto(pan, 27)}»)')
+comprobar(v.fuera == 0 and v.apaga == 0, f'GG aviso: escribe en la PPU solo en el VBlank (máximo {v.max_ppu} ciclos) y sin apagar la pantalla')
+v.quitar()
+m.pad = 0
+comprobar(lanza_hasta(m, 0x80), 'GG A: tras el aviso se lanza')
+prg_ok(m, con(ROM_TR[1], (0x11D9, 0xAD), (0x1200, 0x21)), 'GG A: con los mismos trucos activos')
+
+# 7. apagar y encender (la PRG-RAM con pila): la máscara, el resultado y la opción siguen
+ram = bytearray(m.prgram)
+m2, ok2 = encender(bytes(m.sd.img), prgram=ram)
+ir_a_nombre(m2, 'TRUCOS')
+pan = empieza_start(m2)
+comprobar(filas_tr(pan)[:4] == [tr_fila(' ', NOMBRES_TR[0]), tr_fila('x', NOMBRES_TR[1], ESP['no']), tr_fila(' ', NOMBRES_TR[2]),
+                                tr_fila('x', NOMBRES_TR[3], ESP['ok'])], 'GG tras apagar y encender: la opción sigue en Sí, la máscara y los resultados también')
+
+# 8. sin archivo, otra cosa que un .nes, archivo sin trucos, más de 16 trucos
+m = menu3(img2, 'SINGG.NES')
+comprobar(lanzar(m, 0x10) and m.mapper == 0, 'GG Start sin archivo para el juego: lanza como siempre (sin pantalla de trucos)')
+m = menu3(img2, 'SOLO.FDS')
+pulsa(m, 0x10, 600_000)
+comprobar('Trucos:' not in m.pantalla(), 'GG Start sobre un .fds con archivo de trucos: no abre la pantalla')
+m = menu3(img2, 'VACIO.NES')
+pan = empieza_start(m)
+comprobar(fila_texto(pan, 6) == ESP['vacio'] and fila_texto(pan, 7) == '' and m.mapper == 0xFF and m.ppu_mask & 0x08,
+          f'GG archivo sin trucos (solo comentarios): la pantalla lo dice ({fila_texto(pan, 6)})')
+comprobar(lanza_hasta(m, 0x10) and bytes(m.prgrom[:len(ROM_VACIO[1])]) == ROM_VACIO[1], 'GG archivo sin trucos: Start lanza el juego sin tocarlo')
+m = menu3(img2, 'MUCHOS.NES')
+pan = empieza_start(m)
+comprobar(filas_tr(pan, 17)[:16] == [tr_fila('x', f'truco {i}') for i in range(16)] and fila_texto(pan, 22) == '' and fila_texto(pan, 23) == '',
+          'GG más de 16 líneas: la pantalla lista 16 trucos (filas 6-21) y se ignoran las demás')
+volcados_gg.append(('pantalla de trucos con 16 trucos', pan))
+pulsa(m, 0x40, 600_000)
+comprobar(lanza_hasta(m, 0x80), 'GG A sobre un juego de 16 trucos: lo lanza')
+comprobar(gg_res(m)[2] == 16 and reg_gg(m)[1] == (16, 16, 0, 0), f'GG 16 trucos: N8GG con 16 trucos ({gg_res(m)[2]}, {reg_gg(m)})')
+
+# 9. nombre largo (la clave sale de su resumen); la tabla guarda los últimos 16 (el más reciente primero)
+m = menu3(img2, 'Super Mario Bros 2.nes')
+pan = empieza_start(m)
+comprobar(fila_texto(pan, 4) == 'Trucos: Super Mario Bros 2' and fila_texto(pan, 6) == tr_fila('x', 'nombre largo'),
+          f'GG nombre largo: el título lleva el nombre del juego ({fila_texto(pan, 4)})')
+espera_tecla(m, 0x80)
+ok_t, tabla = gt_tabla(m)
+comprobar(ok_t and tabla[0][1] == 1 and tabla[0][0] != KT and tabla[1][0] == bytes(4), 'GG nombre largo: su entrada de N8GT lleva otra clave que la del 8.3')
+pulsa(m, 0x40, 600_000)
+ram_t = gt_con([(bytes([i + 1, 0, 0, i]), 1 + i) for i in range(16)])
+m, _ = arrancar(img2)
+m.prgram[0x10210:0x10275] = ram_t
+m.correr(PASOS, nmi_cada=9000)
+m.n_cfg = len(m.fpga_cfgs)
+ir_a_nombre(m, 'TRUCOS')
+pan = empieza_start(m)
+espera_tecla(m, 0x80)
+ok_t, tabla = gt_tabla(m)
+comprobar(ok_t and tabla[0] == (KT, 1) and tabla[1:] == [(bytes([i + 1, 0, 0, i]), 1 + i) for i in range(15)],
+          'GG N8GT llena (16 juegos): el juego nuevo va el primero, los demás un puesto más abajo y el más antiguo se pierde')
+espera_tecla(m, 0x80)
+ok_t, tabla = gt_tabla(m)
+comprobar(ok_t and tabla[0] == (KT, 0) and len(tabla) == 16, 'GG: volver a activarlo deja su máscara a 0 (la entrada sigue la primera)')
+pulsa(m, 0x40, 600_000)
+ram_t = gt_con([(bytes([i + 1, 0, 0, i]), 1 + i) for i in range(5)] + [(KT, 6)] + [(bytes([i + 20, 0, 0, i]), 1) for i in range(10)])
+m, _ = arrancar(img2)
+m.prgram[0x10210:0x10275] = ram_t
+m.correr(PASOS, nmi_cada=9000)
+m.n_cfg = len(m.fpga_cfgs)
+ir_a_nombre(m, 'TRUCOS')
+pan = empieza_start(m)
+comprobar(filas_tr(pan)[:4] == [tr_fila('x', NOMBRES_TR[0]), tr_fila(' ', NOMBRES_TR[1]), tr_fila(' ', NOMBRES_TR[2]), tr_fila('x', NOMBRES_TR[3])],
+          'GG: la máscara de un juego que ya estaba en la tabla (en el puesto 6) se lee bien')
+espera_tecla(m, 0x80)
+ok_t, tabla = gt_tabla(m)
+comprobar(ok_t and tabla[0] == (KT, 7) and tabla[1:6] == [(bytes([i + 1, 0, 0, i]), 1 + i) for i in range(5)] and len(set(k for k, _ in tabla)) == 16,
+          'GG N8GT: el juego que ya estaba sube al primer puesto (sin duplicarse) y los anteriores bajan uno')
+pulsa(m, 0x40, 600_000)
+m, _ = arrancar(img2)
+bad = bytearray(ram_t)
+bad[100] ^= 0xFF
+m.prgram[0x10210:0x10275] = bad
+m.correr(PASOS, nmi_cada=9000)
+m.n_cfg = len(m.fpga_cfgs)
+ir_a_nombre(m, 'TRUCOS')
+pan = empieza_start(m)
+comprobar(filas_tr(pan)[:4] == [tr_fila('x', NOMBRES_TR[i]) for i in range(4)], 'GG N8GT con la suma mal: se descarta y todos los trucos empiezan activados')
+espera_tecla(m, 0x80)
+ok_t, tabla = gt_tabla(m)
+comprobar(ok_t and tabla[0] == (KT, 1) and all(k == bytes(4) for k, _ in tabla[1:]), 'GG N8GT con la suma mal: se rehace con solo el juego de ahora')
+
+# 10. los tres idiomas: título, ayuda, resultados y aviso
+for n, idioma in enumerate(IDIOMAS):
+    T = GGT[idioma]
+    m, _ = arrancar(img2, idioma=n)
+    m.correr(PASOS, nmi_cada=9000)
+    m.n_cfg = len(m.fpga_cfgs)
+    ir_a_nombre(m, 'TRUCOS')
+    pan = empieza_start(m)
+    comprobar(fila_texto(pan, 4) == T['tit'].strip() + ' TRUCOS' and fila_texto(pan, 26) == T['a1'] and fila_texto(pan, 27) == T['a2']
+              and fila_texto(pan, 10) == tr_fila('-', NOMBRES_TR[4], T['mal']), f'GG ({idioma}) pantalla de trucos: título, ayuda y «{T["mal"]}»')
+    volcados_gg.append((f'pantalla de trucos ({idioma})', pan))
+    comprobar(all(len(l[3:]) <= 31 for l in pan.split('\n')), f'GG ({idioma}) pantalla de trucos: cabe en 30 columnas')
+    pulsa(m, 0x40, 600_000)
+    m.pad = 0x80
+    m.correr(600_000, nmi_cada=9000)
+    pan = m.pantalla()
+    comprobar(fila_texto(pan, 26) == T['av1'].replace('#', '4') and fila_texto(pan, 27) == T['av2'].replace('#', '3'),
+              f'GG ({idioma}) aviso: «{fila_texto(pan, 26)}» / «{fila_texto(pan, 27)}»')
+    volcados_gg.append((f'aviso al lanzar ({idioma})', pan))
+    m.pad = 0
+    comprobar(lanza_hasta(m, 0x80), f'GG ({idioma}): tras el aviso, el juego se lanza')
+    pan = volver(m)
+    pan = empieza_start(m)
+    comprobar(fila_texto(pan, 7) == tr_fila('x', NOMBRES_TR[1], T['no']) and fila_texto(pan, 9) == tr_fila('x', NOMBRES_TR[3], T['ok']),
+              f'GG ({idioma}) resultados: «{T["no"]}» y «{T["ok"]}»')
+m, _ = arrancar(img2, idioma=1)
+m.correr(PASOS, nmi_cada=9000)
+m.n_cfg = len(m.fpga_cfgs)
+ir_a_nombre(m, 'VACIO')
+volcados_gg.append(('pantalla de trucos sin trucos (español)', empieza_start(m)))
+
+# 11. con la opción en No (de fábrica): Start y A lanzan como siempre, nada se aplica ni se avisa y el registro no se escribe
+GG_ON[0] = False
+m = menu3(img2, 'TRUCOS.NES')
+comprobar(lanza_hasta(m, 0x10) and bytes(m.prgrom[:len(ROM_TR[1])]) == ROM_TR[1], 'GG opción en No: Start lanza el juego sin pantalla de trucos y sin aplicar nada')
+comprobar(bytes(m.prgram[0x10280:0x10284]) != b'N8GG' and solo_lectura(m), 'GG opción en No: no se escribe el registro N8GG y la SD solo se lee')
+m = menu3(img2, 'SMB.NES')
+m.pad = 0x80
+m.correr(600_000, nmi_cada=9000)
+comprobar(fila_texto(m.pantalla(), 26) != ESP['av1'].replace('#', '1'), 'GG opción en No: A no muestra ningún aviso')
+m.pad = 0
+comprobar(lanza_hasta(m, 0x80), 'GG opción en No: A lanza')
+prg_ok(m, ROM_SMB[1], 'GG opción en No: A lanza el juego sin parches')
+
+# 12. la opción en la pantalla de opciones: entre «Último juego tras RESET» y «Volumen»; ◀ ▶; se guarda en N8OP +6 bit 7
+m = opc_abre()
+baja(m, 5)
+pan = m.pantalla()
+comprobar(m.rojas() == ROJO_OPC['gg'] and fila_texto(pan, 20) == gg_fila(0) and desc_ok(pan, 'gg') and fila_texto(pan, 21) == tx('o_vol'),
+          f'opciones: Trucos Game Genie (en rojo, «No» de fábrica, con su nota) ({fila_texto(pan, 20)})')
+baja(m, 1, 0x01)
+comprobar(fila_texto(m.pantalla(), 20) == gg_fila(1) and m.rojas() == ROJO_OPC['gg'], 'opciones: ▶ en Trucos Game Genie: Sí')
+baja(m, 1, 0x01)
+comprobar(fila_texto(m.pantalla(), 20) == gg_fila(1), 'opciones: ▶ otra vez: se queda en Sí')
+baja(m, 4, 0x08)
+baja(m, 1, 0x01)                                      # el diagnóstico: Sí (no debe tocar el bit 7)
+baja(m, 4)
+comprobar(fila_texto(m.pantalla(), 20) == gg_fila(1), 'opciones: encender el diagnóstico no cambia los trucos')
+baja(m, 1, 0x02)
+comprobar(fila_texto(m.pantalla(), 20) == gg_fila(0), 'opciones: ◀ en Trucos Game Genie: No')
+baja(m, 1, 0x01)
+pulsa(m, 0x40, 400_000)
+comprobar(opc_bits_guardados(m) == 1 | 0x80 | LB and opc_guardado(m) == 4, f'opciones: B guarda el bit 7 (trucos en Sí) sin tocar los demás ({opc_bits_guardados(m)})')
+ram = bytearray(m.prgram)
+m2, ok2 = encender(bytes(m.sd.img), prgram=ram)
+sel_start(m2)
+baja(m2, 5)
+comprobar(fila_texto(m2.pantalla(), 20) == gg_fila(1), 'opciones: tras apagar y encender, Trucos Game Genie sigue en Sí')
+volcados_gg.append(('opciones con Trucos Game Genie elegida', m2.pantalla()))
+baja(m2, 4, 0x08)
+baja(m2, 1, 0x02)                                     # el diagnóstico a No: el bit 7 se queda
+pulsa(m2, 0x40, 400_000)
+comprobar(opc_bits_guardados(m2) == 0x80 | LB, f'opciones: apagar el diagnóstico no apaga los trucos ({opc_bits_guardados(m2)})')
+m4, _ = encender(pathlib.Path(img2).read_bytes(), prgram=bytearray(m2.prgram))          # (la tarjeta con TRUCOS.NES y las opciones de recién)
+ir_a_nombre(m4, 'TRUCOS')
+comprobar('Trucos:' in empieza_start(m4), 'opciones: con los trucos en Sí desde las opciones, Start abre la pantalla de trucos')
+print('--- volcados de m.pantalla() de la pantalla de trucos ---')
+for titulo, pan in volcados_gg:
+    print(f'[{titulo}]')
+    print(pan)
+
+GG_ON[0] = False
 
 # ------------------------------------------------------------------ NES 2.0: mappers 256-767 y submapper (reg 141)
 # MAPROUT.BIN de 1 KiB: el sector 1 tiene los RBF de los mappers 256-767 (índice = mapper - 256). El de 512 bytes (el de

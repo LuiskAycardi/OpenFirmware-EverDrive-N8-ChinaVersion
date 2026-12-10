@@ -39,7 +39,7 @@
         .import fat_montar, dir_abrir_raiz, dir_abrir_c, dir_siguiente, dir_guardar, dir_restaurar, ent_clus
         .import fat_error, fat_tipo, fat_spc, lfn_buf, lfn_val
         .import lanzar, l_error, nombre_rbf, ultimo_juego, ult_pagina, ult_fila
-        .import partida_pendiente, pt_err, banco_marca, fds_pend
+        .import partida_pendiente, pt_err, banco_marca, fds_pend, partida_nombre, gg_pantalla, gg_aviso
         .import orden_ini, orden_clave, orden_fin, orden_k, orden_letra, ord_ok, orden_pos_ptr, orden_pos_traer
         .import orden_puesto
         .importzp ord_src, ord_k, ord_n
@@ -118,7 +118,8 @@ vol_reg:    .res 6              ; volumen del sonido de expansión de cada chip:
 opc_bits:   .res 1              ; opciones: bit 0 = diagnóstico a la vista (de fábrica, 0); bit 1 = 1: no abrir el último juego al
                                 ; encender (de fábrica, 0 = sí); bits 2-3 = tema de colores (0 = clásico); bits 4-5 = idioma
                                 ; (0 inglés, 1 español, 2 portugués; el 3 no vale); bit 6 = 1: tras RESET en un juego, el menú
-                                ; abre la raíz con el cursor arriba (de fábrica, 0 = vuelve al juego) (opciones.s, idioma.s)
+                                ; abre la raíz con el cursor arriba (de fábrica, 0 = vuelve al juego); bit 7 = 1: trucos Game Genie
+                                ; activados (de fábrica, 0 = no) (opciones.s, idioma.s, gg.s)
 diag_err:   .res 1              ; código del error de la tarjeta o de la FAT que se ve en la fila de la SD
 esc_act:    .res 1              ; 1 = el nombre de la fila elegida se desplaza (esc_pinta)
 esc_pos:    .res 1              ; letras que se ha desplazado ya (0 = la fila tal como está en filas_txt)
@@ -566,7 +567,8 @@ entrada:
         cmp     #%10000000              ; ...y solos
         beq     @abrir
         cmp     #%00010000
-        beq     @abrir
+        bne     @n5
+        jmp     abrir_start             ; Start solo: con los trucos activados, la pantalla de trucos del juego
 @n5:    lda     nuevos
         and     #%01000000
         beq     @fin
@@ -614,18 +616,37 @@ repetir:
         sta     rep_cnt
         rts
 
-; Arriba y abajo se quedan en la página: paran en la primera y en la última fila (las páginas, con derecha e
-; izquierda).
+; Abajo en la última fila pasa a la página siguiente con el cursor en la primera fila; arriba en la primera, a la anterior con el
+; cursor en la última (leer_pagina deja fila_c en la última si la página tiene menos filas). Da la vuelta como derecha e
+; izquierda; con una sola página, abajo en la última fila va a la primera y arriba en la primera, a la última.
 abajo:  ldx     fila_c
         inx
         cpx     filas_pag
-        bcs     @fin
+        bcs     @sig
         stx     fila_c
+        rts
+@sig:   ldx     #0
+        stx     fila_c
+        lda     paginas
+        cmp     #2
+        bcc     @fin
+        jmp     pag_mas
 @fin:   rts
 
 arriba: lda     fila_c
-        beq     @fin
+        beq     @ini
         dec     fila_c
+        rts
+@ini:   lda     paginas
+        cmp     #2
+        bcc     @una
+        lda     #FILAS - 1
+        sta     fila_c
+        jmp     pag_menos
+@una:   ldx     filas_pag
+        beq     @fin
+        dex
+        stx     fila_c
 @fin:   rts
 
 pag_der:
@@ -654,14 +675,43 @@ pag_menos:
 pag_fin:
         rts
 
-; A sobre la fila del cursor: entra en la carpeta o lanza el juego.
+; A sobre la fila del cursor: entra en la carpeta o lanza el juego (con los trucos activados, tras avisar de los suyos).
 abrir_sel:
         lda     filas_pag
         beq     @fin
         ldx     fila_c
         lda     filas_dir,x
         bne     entrar
-        jmp     lanzar_sel
+        lda     opc_bits
+        bpl     @lanza                  ; trucos Game Genie en «No»
+        jsr     gg_prep
+        bcs     @lanza
+        jsr     gg_aviso                ; (un fallo del overlay no impide lanzar)
+@lanza: jmp     lanzar_sel
+@fin:   rts
+
+; Start sobre un juego con los trucos activados (gg.s): si tiene EDFC/GG/<nombre>.txt, su pantalla de trucos; B vuelve al menú
+; (la pantalla no vuelve) y Start lanza. Sin archivo, con otra cosa que un .nes o sin el overlay, lanza como siempre.
+abrir_start:
+        lda     opc_bits
+        bpl     abrir_sel
+        lda     filas_pag
+        beq     @fin
+        ldx     fila_c
+        lda     filas_dir,x
+        bne     abrir_sel
+        jsr     gg_prep
+        bcs     @lanza
+        jsr     gg_pantalla
+@lanza: jmp     lanzar_sel
+@fin:   rts
+
+; Deja listo el nombre del juego del cursor para el overlay de los trucos (dir_ent y pt_*, como al lanzar). Acarreo = 1 si falla.
+gg_prep:
+        jsr     buscar_sel
+        bcs     @fin
+        jsr     partida_nombre
+        clc
 @fin:   rts
 
 entrar: lda     ruta_n
@@ -2110,13 +2160,12 @@ opc_cargar:
         cmp     OPC+7
         bne     @no
         lda     OPC+6
-        and     #%1111111
         sta     opc_bits
         and     #%110000                ; el idioma 3 no existe: inglés
         cmp     #%110000
         bne     @no
         lda     opc_bits
-        and     #%1001111
+        and     #%11001111
         sta     opc_bits
 @no:    rts
 
