@@ -146,7 +146,7 @@ def ayuda(trozos):
 def dos(a, ta, b, tb):
     iz = cod_texto([('cb', a), ('cb', ' '), ('cr', ta)])
     return ayuda([('cb', a), ('cb', ' '), ('cr', ta), ('cb', ' ' * (15 - len(iz))), ('cb', b), ('cb', ' '), ('cr', tb)])
-TB(25, 2, dos('◀ ▶', TXT['a_pista'], '▲ ▼', TXT['a_avance']))
+TB(25, 2, dos('◀▶', TXT['a_pista'], '▲ ▼', TXT['a_avance']))
 TB(26, 2, dos('B', TXT['a_pausa'], 'A', TXT['a_nuevo']))
 TB(27, 2, ayuda([('cb', 'RESET'), ('cb', ' '), ('cr', TXT['a_menu'])]))
 

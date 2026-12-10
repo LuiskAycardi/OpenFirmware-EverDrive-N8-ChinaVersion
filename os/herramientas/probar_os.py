@@ -1519,7 +1519,7 @@ volcados_idioma = [('pantalla principal, de fábrica (inglés)', pan)]
 comprobar(ok and fila_texto(pan, 2) == 'OpenFirmware N8 v' + VERSION_OS, f'título: «{fila_texto(pan, 2)}» (la versión de os/build/version.inc: {VERSION_OS})')
 comprobar(fila_texto(pan, 3) == '' and fila_texto(pan, 5) == '' and 'Boot:' not in pan and 'SD:' not in pan and 'Pad' not in pan,
           'de fábrica el diagnóstico está oculto: sin «Boot:», «SD:» ni «Pad:» y las filas 3 y 5 vacías')
-comprobar(fila_texto(pan, FILA_AYUDA) == tx('ayuda', 'en') == 'A open  B back  ◀ ▶ page', f'de fábrica, en inglés: la ayuda va en la fila 27: «{fila_texto(pan, FILA_AYUDA)}»')
+comprobar(fila_texto(pan, FILA_AYUDA) == tx('ayuda', 'en') == 'A open  B back  ◀▶ page', f'de fábrica, en inglés: la ayuda va en la fila 27: «{fila_texto(pan, FILA_AYUDA)}»')
 comprobar(cabecera(pan) == 'Root 1/1' and cursor_en(pan, 'EDFC/') and m.rojas() == {LISTA0} and contadores(m) == (1, 0, 0)
           and estado(m, 'idioma_cargado') == 0,
           'inglés de fábrica (RAM a cero): cabecera «Root 1/1» en la fila 4, la lista desde la 6, la fila elegida en rojo')

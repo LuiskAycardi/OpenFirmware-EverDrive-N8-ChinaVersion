@@ -649,7 +649,7 @@ opc_color:
         lda     opc_bits
         and     #%1100
         tax
-        ldy     #3
+        ldy     #4                      ; los cuatro colores (el 4.º: la línea de información, color 3)
 @p:     lda     temas,x
         sta     PPUDATA
         inx

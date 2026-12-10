@@ -5,9 +5,9 @@
   "donde": "Fila 27: ayuda fija",
   "max": 30,
   "sufijo": "",
-  "en": "A open  B back  ◀ ▶ page",
-  "es": "A abrir  B atrás  ◀ ▶ página",
-  "pt": "A abrir  B voltar  ◀ ▶ página"
+  "en": "A open  B back  ◀▶ page",
+  "es": "A abrir  B atrás  ◀▶ página",
+  "pt": "A abrir  B voltar  ◀▶ página"
  },
  {
   "id": "raiz",
@@ -965,9 +965,9 @@
   "donde": "Ayuda fila 27",
   "max": 30,
   "sufijo": "",
-  "en": "◀ ▶ change  B save and exit",
-  "es": "◀ ▶ cambia  B guardar y salir",
-  "pt": "◀ ▶ mudar  B salvar e sair"
+  "en": "◀▶ change  B save and exit",
+  "es": "◀▶ cambia  B guardar y salir",
+  "pt": "◀▶ mudar  B salvar e sair"
  },
  {
   "id": "c_l",
@@ -1015,9 +1015,9 @@
   "donde": "Línea",
   "max": 29,
   "sufijo": "",
-  "en": "◀ ▶           change page",
-  "es": "◀ ▶           cambiar página",
-  "pt": "◀ ▶           mudar página"
+  "en": "◀▶            change page",
+  "es": "◀▶            cambiar página",
+  "pt": "◀▶            mudar página"
  },
  {
   "id": "c5",
@@ -1025,9 +1025,9 @@
   "donde": "Línea",
   "max": 29,
   "sufijo": "",
-  "en": "Select+◀ ▶    jump by letter",
-  "es": "Select+◀ ▶    saltar de letra",
-  "pt": "Select+◀ ▶    pular por letra"
+  "en": "Select+◀▶     jump by letter",
+  "es": "Select+◀▶     saltar de letra",
+  "pt": "Select+◀▶     pular por letra"
  },
  {
   "id": "c6",
