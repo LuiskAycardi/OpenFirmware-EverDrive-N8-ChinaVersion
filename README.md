@@ -41,6 +41,7 @@ fuzzing, simulation testbenches and real games on the console.
 - [How it was made (clean room)](#how-it-was-made-clean-room)
 - [Layout](#layout)
 - [Usage (building)](#usage)
+- [Thanks](#thanks)
 - [License](#license)
 
 ## Tested cartridges
@@ -449,6 +450,10 @@ To use the RBF files on the N8: copy `hdl/out/1xx.RBF` into the SD card's `EDFC/
 generate `MAPROUT.BIN` with `hdl/tools/gen_maprout.py` (or edit an existing one with
 `hdl/tools/maprout.py`).
 
+## Thanks
+
+- [Edwin Lagos](https://www.facebook.com/edwinlagos78), for his feedback on the menu font.
+
 ## License
 
 Copyright © 2026 Luis Carlos Aycardi Salgado.
@@ -512,6 +517,7 @@ simulación y juegos reales en la consola.
 - [Cómo se ha hecho (clean room)](#cómo-se-ha-hecho-clean-room)
 - [Estructura](#estructura)
 - [Uso (compilar)](#uso)
+- [Agradecimientos](#agradecimientos)
 - [Licencia](#licencia)
 
 ## Cartuchos probados
@@ -867,6 +873,10 @@ python3 -I os/herramientas/probar_os.py --bios BIOS.bin --rbf 255.RBF --trabajo 
 
 Para usar los RBF en el N8: copiar `hdl/out/1xx.RBF` a `EDFC/MAPS/` de la SD y generar el
 `MAPROUT.BIN` con `hdl/tools/gen_maprout.py` (o editar uno existente con `hdl/tools/maprout.py`).
+
+## Agradecimientos
+
+- A [Edwin Lagos](https://www.facebook.com/edwinlagos78), por sus apreciaciones sobre la fuente del menú.
 
 ## Licencia
 
