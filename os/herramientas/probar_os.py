@@ -242,12 +242,12 @@ comprobar(estado(m, 'en_juego') == 0 and m.cpld[9] == 1, 'marca en_juego borrada
 cpld = [e for e in m.log[m.n_log:] if e[0] == 'CPLD']
 comprobar(all(e[1] in (2, 9) for e in cpld) and all(e[3] == 1 for e in cpld if e[1] == 9),
           'del CPLD solo escribe el reg 2 (SD) y reg 9 = 01')
-otros = [e for e in m.log[m.n_log:] if e[0] in ('4402', 'ESCRITURA_EN_FLASH', 'USB_TX') or (e[0] == 'FPGA' and e[1] not in (129, 130))]
-comprobar(not otros, f'no toca la flash, $4402 ni otros registros del FPGA que el 129 (marca de partida) y el 130 ({otros[:3]})')
+otros = [e for e in m.log[m.n_log:] if e[0] in ('4402', 'ESCRITURA_EN_FLASH', 'USB_TX') or (e[0] == 'FPGA' and e[1] not in (129, 130, 142))]
+comprobar(not otros, f'no toca la flash, $4402 ni otros registros del FPGA que el 129 (marca de partida), el 130 y el 142 (fila roja) ({otros[:3]})')
 tocados = {b for b, n in m.escrituras_prgram.items() if n != m.prg_antes.get(b, 0)}
-comprobar(tocados <= set(range(12)) - {8} and bytes(m.prgram[0x10000:0x12000]) == m.partidas[0x10000:0x12000],
-          f'en la PRG-RAM solo escribe el orden (claves en los bancos 0-7, posiciones en 9-11) y el banco 8 queda como estaba: '
-          f'sin overlays que cargar, no se toca ni $7000 ({sorted(tocados)})')
+comprobar(tocados <= set(range(12)) and bytes(m.prgram[0x10000:0x11000]) == m.partidas[0x10000:0x11000],
+          f'en la PRG-RAM solo escribe el orden (claves en los bancos 0-7, posiciones en 9-11) y en el banco 8 solo la zona de '
+          f'overlays ($7000: la mitad alta de la fuente); sus marcas ($6000-$6FFF) quedan como estaban ({sorted(tocados)})')
 comprobar(solo_lectura(m) and bytes(m.sd.img) == pathlib.Path(img32).read_bytes(), 'la imagen de la SD queda idéntica')
 
 # ------------------------------------------------------------------ otras tarjetas
@@ -2626,8 +2626,8 @@ def tocar_ovl(m, ranura, campo=5):
 
 m, _ = arrancar(img3, diag=False, idioma=0)
 m.correr(PASOS, nmi_cada=9000)
-comprobar(m.ram[etiquetas['ovl_ok']] == 1 and bytes(m.prgram[0x10000:0x12000]) == m.partidas[0x10000:0x12000],
-          'OS.BIN de 48 KiB contiguo: se localiza al arrancar (sin leer ningún overlay: el banco 8 queda como estaba)')
+comprobar(m.ram[etiquetas['ovl_ok']] == 1 and bytes(m.prgram[0x10000:0x11000]) == m.partidas[0x10000:0x11000],
+          'OS.BIN de 48 KiB contiguo: se localiza al arrancar (solo se lee la ranura 2, la fuente alta: las marcas del banco 8 quedan como estaban)')
 off = tocar_ovl(m, 1)
 sel_start(m)
 pan = m.pantalla()

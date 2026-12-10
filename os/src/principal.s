@@ -349,6 +349,10 @@ cursor: lda     sd_bien
         lda     fila_c
         cmp     sel_ant
         beq     @fin
+        ldx     sel_ant                 ; la de antes, con su texto de siempre: si su nombre se estaba desplazando,
+        bmi     @pon                    ; vuelve a su «…» (el color lo pone la FPGA, pero el texto no se arregla solo)
+        jsr     fila_ppu
+        lda     fila_c
 @pon:   sta     sel_ant
         clc
         adc     #FILA_T                 ; la fila de tiles de la pantalla
