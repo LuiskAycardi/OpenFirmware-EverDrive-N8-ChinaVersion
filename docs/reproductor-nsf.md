@@ -70,7 +70,7 @@ llega al 5B). Mezcla: cada chip con la ganancia base de su juego, sumados y reco
 
 | Dirección | Qué |
 |---|---|
-| `$5400-$57FF` | 1 KiB de RAM propia (página `0x2400` de la PRG-RAM): el núcleo del reproductor vive ahí, así el NSF tiene para él toda la RAM de la consola, como manda el formato (en la RAM de la consola, el driver de Konami de *Akumajou Densetsu* lo pisaba) |
+| `$5400-$57FF` | 1 KiB de RAM propia (página `0x2400` de la PRG-RAM): el núcleo del reproductor vive ahí (`$5400-$553F`) y su página de sprites (`$5700-$57FF`), así el NSF tiene para él toda la RAM de la consola, como manda el formato (en la RAM de la consola, el driver de Konami de *Akumajou Densetsu* lo pisaba) |
 | `$5800-$5802` | (lectura) canales de los chips encendidos y con volumen |
 | `$5810-$5814` | (lectura) nivel 0-3 de la consola: pulso 1, pulso 2, triángulo, ruido, DMC |
 | `$5820-$5828` | VRC6 (pulso 1, pulso 2, sierra), MMC5 (pulsos y PCM), 5B (A, B, C) |
@@ -90,7 +90,9 @@ INIT y a PLAY una vez por fotograma (medido con el *sprite 0 hit*, o con el vbla
 hace la pausa. La pantalla en vivo: tras PLAY, en el vblank, el núcleo pone un momento el banco del reproductor en la
 ventana de PLAY (comprueba antes con una suma que sigue el banco de INIT), llama a `vivo` (código que no depende de
 dónde está) y vuelve a poner el del NSF. `vivo` alterna: un fotograma las tres filas de barras (preparadas fuera del
-vblank) y el siguiente el reloj, el botón y el avance.
+vblank) y el siguiente el reloj, el botón y el avance; en este, antes, rehace la OAM con una DMA desde `$5700` (la página
+de sprites del reproductor: el sprite 0 y los demás escondidos), porque hay NSF cuyo código escribe en la OAM y dejaban
+sprites basura en la pantalla (issue #17).
 
 ## Limitaciones
 

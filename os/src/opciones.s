@@ -106,8 +106,8 @@ opc_fallo:  .res 1              ; 1 = no se pudo cargar el idioma: la próxima v
         jmp     opc_pantalla            ; $7010
 
 opc_pantalla:
-        lda     #$FF                    ; aquí la fila 26 es la ayuda: sin el color de la línea de información
-        jsr     fila_info
+        lda     #3                      ; el título (fila 3, las cuatro páginas) en el color de la línea de información; la fila
+        jsr     fila_info               ; 26 es la ayuda
         lda     #0
         sta     opc_sel
         sta     opc_idi_cambio

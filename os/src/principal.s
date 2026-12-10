@@ -2656,7 +2656,7 @@ letras_mando:
 ; elegido (color 2, rojo en el clásico) y la línea de información (color 3, issue #16). Sin $0D (negro «más negro que negro»).
 temas:
         .byte   $0F, $30, $16, $28      ; clásico: blanco, rojo y amarillo
-        .byte   $01, $30, $28, $3C      ; azul: blanco, amarillo y celeste
+        .byte   $01, $30, $28, $27      ; azul: blanco, amarillo y naranja (el celeste no se distinguía sobre el azul)
         .byte   $0F, $2A, $30, $28      ; verde: verde, blanco y amarillo
         .byte   $0F, $27, $30, $3C      ; ámbar: ámbar, blanco y celeste
 fuente:

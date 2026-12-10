@@ -1495,6 +1495,7 @@ comprobar(vol_pagina_ok(m2.pantalla(), PASOS_CHIP), 'al encender (RAM con pila):
 pulsa(m2, 0x10, 300_000)
 pulsa(m2, 0x10, 300_000)
 comprobar(cursor_en(m2.pantalla(), 'JUEGO') and 'Opciones' not in m2.pantalla(), 'Start también vuelve (de la página a las opciones y de ahí a la lista)')
+comprobar(m2.fpga[143] == 26, f'al volver a la lista, la línea de información otra vez en su color (registro 143 = {m2.fpga[143]})')
 ram2 = bytearray(ram)
 ram2[0x10125] ^= 0xFF                         # la suma del +4 mal: nada vale
 comprobar(reg137(img_ch, ram2, 'VRC6A.NES') == 4, 'suma de +4 mal: volumen calibrado en todos (reg 137 = 4)')
@@ -1712,6 +1713,7 @@ comprobar(fila_texto(m.pantalla(), VALOR_OPC['colores']) == tema_txt(3) and tema
 baja(m, 1, 0x01)
 baja(m, 1, 0x01)
 comprobar(fila_texto(m.pantalla(), VALOR_OPC['colores']) == tema_txt(1) and tema(m) == TEMAS[1], 'Colores: otra vez Azul (el que se guarda)')
+comprobar(m.pal[3] == 0x27 and m.fpga[143] == FILA_TIT_OPC, f'Azul: la línea de información y el título de las opciones en naranja ($27: el celeste no se distinguía; {m.pal[3]:02X}) y el título (fila 3) en ese color (registro 143 = {m.fpga[143]})')
 baja(m)
 baja(m, 1, 0x02)
 comprobar(m.rojas() == ROJO_OPC['ultimo'] and fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(0), 'Último juego ◀: No (el valor sigue en rojo)')

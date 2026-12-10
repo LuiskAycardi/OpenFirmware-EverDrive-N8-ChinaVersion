@@ -28,6 +28,8 @@ PPUMASK   = $2001
 PPUSTATUS = $2002
 OAMADDR   = $2003
 OAMDATA   = $2004
+OAMDMA    = $4014
+OAM_PAG   = $5700               ; la OAM del reproductor, en la RAM propia del 107.RBF (el núcleo usa $5400-$553F)
 PPUSCROLL = $2005
 PPUADDR   = $2006
 PPUDATA   = $2007
@@ -268,7 +270,10 @@ vivo:   lda     n_cuadros               ; el reloj: los fotogramas tocados desde
         sta     PPUSCROLL
         sta     PPUCTRL
         rts
-@texto: lda     #>P_RELOJ
+@texto: lda     #>OAM_PAG               ; la OAM otra vez desde OAM_PAG (513 ciclos: cabe en los fotogramas sin barras; OAMADDR ya
+                                        ; es 0, la PPU lo pone al dibujar): un NSF que escribe en la OAM dejaba sprites basura (#17)
+        sta     OAMDMA
+        lda     #>P_RELOJ
         sta     PPUADDR
         lda     #<P_RELOJ
         sta     PPUADDR
@@ -543,9 +548,8 @@ empezar:
         jsr     pinta_pista
         jsr     vivo                    ; reloj, canales y avance tal como empiezan
         lda     #>P_RELOJ               ; el reloj, «--:--» hasta que llegue el primer fotograma en vivo
-        sta     PPUADDR
-        lda     #<P_RELOJ
-        sta     PPUADDR
+        ldx     #<P_RELOJ
+        jsr     ppu_ax
         ldx     #4
 :       lda     guiones,x
         sta     PPUDATA
@@ -705,9 +709,8 @@ esperar_vbl:
 ; Tiles: $20-$7F (y los de `altas`) la fuente en el color 1; desde $A0 los de pantalla.inc (estilo y glifo o dibujo de cada uno).
 subir_fuente:
         lda     #$02                    ; tile $20
-        sta     PPUADDR
-        lda     #$00
-        sta     PPUADDR
+        ldx     #$00
+        jsr     ppu_ax
         lda     #$20
         sta     n
 @f:     lda     n
@@ -862,9 +865,8 @@ ocho:   ldy     #8
         rts
 
 paleta: lda     #$3F
-        sta     PPUADDR
-        lda     #$00
-        sta     PPUADDR
+        ldx     #$00
+        jsr     ppu_ax
         ldx     #0
 @p:     lda     colores,x
         sta     PPUDATA
@@ -876,9 +878,8 @@ paleta: lda     #$3F
 ; Pantalla fija: borra la tabla de nombres 0, atributos, textos fijos, cabecera, chips y las barras.
 pantalla:
         lda     #$20
-        sta     PPUADDR
-        lda     #$00
-        sta     PPUADDR
+        ldx     #$00
+        jsr     ppu_ax
         lda     #' '
         ldx     #4
         ldy     #0
@@ -888,9 +889,8 @@ pantalla:
         dex
         bne     @b
         lda     #$23
-        sta     PPUADDR
-        lda     #$C0
-        sta     PPUADDR
+        ldx     #$C0
+        jsr     ppu_ax
         ldx     #0                      ; (pares: cuántos y cuál; 0 = fin)
 @a:     ldy     atributos,x
         beq     @at
@@ -903,9 +903,8 @@ pantalla:
         bne     @a
 @at:
         lda     #$20                    ; la banda roja (fila 2): 32 tiles iguales, más corta en código que en los textos
-        sta     PPUADDR
-        lda     #$40
-        sta     PPUADDR
+        ldx     #$40
+        jsr     ppu_ax
         lda     #T_BANDA
         ldx     #32
 :       sta     PPUDATA
@@ -953,9 +952,8 @@ pantalla:
         lda     #$21
         jsr     cadena32
         lda     #>P_CHIPS               ; los chips: blanco = suena, rojo = no suena; y «PAL»
-        sta     PPUADDR
-        lda     #<P_CHIPS
-        sta     PPUADDR
+        ldx     #<P_CHIPS
+        jsr     ppu_ax
         lda     CAB_CHIP
         and     #$3F
         sta     n
@@ -1119,12 +1117,16 @@ cadena32:
         bne     @c
 @f:     rts
 
-; «n / total» en la fila 11.
+; «n / total» en la fila 11: primero en blanco sus 9 columnas (hasta «255 / 255»; la 16 ya es la de los chips, P_CHIPS, que
+; solo se pintan al abrir el NSF: borrar de más se comía el «5» de «5B» con las pistas de dos cifras).
 pinta_pista:
-        lda     #>P_PISTA
-        sta     PPUADDR
-        lda     #<P_PISTA
-        sta     PPUADDR
+        jsr     pista_dir
+        ldx     #9
+        lda     #' '
+:       sta     PPUDATA
+        dex
+        bne     :-
+        jsr     pista_dir
         ldx     n_pista
         inx
         txa
@@ -1136,10 +1138,13 @@ pinta_pista:
         lda     #' '
         sta     PPUDATA
         lda     CAB_TOTAL
-        jsr     dec3
-        lda     #' '                    ; borra lo que quedara de un número más largo
-        sta     PPUDATA
-        sta     PPUDATA
+        jmp     dec3
+pista_dir:
+        lda     #>P_PISTA
+        ldx     #<P_PISTA
+; PPUADDR = A (alto) y X (bajo).
+ppu_ax: sta     PPUADDR
+        stx     PPUADDR
         rts
 
 ; A en decimal, sin ceros a la izquierda.
@@ -1176,22 +1181,23 @@ dec3:   ldx     #0
 
 ; OAM: todos los sprites fuera de la pantalla y el sprite 0, un bloque detrás de la banda roja (no se ve).
 sprites:
+        lda     #$FF                    ; en OAM_PAG (vivo la vuelve a copiar cada dos fotogramas) y de ahí a la OAM
+        ldx     #0
+@s:     sta     OAM_PAG,x
+        inx
+        bne     @s
+        ldx     #3                      ; el sprite 0 (spr0)
+:       lda     spr0,x
+        sta     OAM_PAG,x
+        dex
+        bpl     :-
         lda     #0
         sta     OAMADDR
-        lda     #$0F                    ; Y = 15: el sprite se ve una línea más abajo (fila 2, línea 16)
-        sta     OAMDATA
-        lda     #T_LLENO
-        sta     OAMDATA
-        lda     #$20                    ; detrás del fondo
-        sta     OAMDATA
-        lda     #$40                    ; X
-        sta     OAMDATA
-        lda     #$FF
-        ldx     #252
-@s:     sta     OAMDATA
-        dex
-        bne     @s
+        lda     #>OAM_PAG
+        sta     OAMDMA
         rts
+
+spr0:   .byte   $0F, T_LLENO, $20, $40  ; Y = 15 (se ve en la línea 16, fila 2), tile, detrás del fondo, X
 
 PILA = $FF                              ; la pila: la página 1 entera (el NSF tiene toda la RAM de la consola)
 
