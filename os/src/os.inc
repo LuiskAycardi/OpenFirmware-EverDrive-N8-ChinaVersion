@@ -19,6 +19,9 @@ CPLD_CFG  = $4403               ; escritura: byte de configuración del FPGA (co
 REG_CHR   = 130                 ; FPGA, modo OS: banco de la CHR visible en $0000-$1FFF de la PPU
 REG_ROJA  = 142                 ; FPGA, modo OS: fila de tiles del fondo que usa la tabla $1000 (la fuente roja): bits 4-0 = la
                                 ; fila (0-29), bit 6 = también la siguiente, bit 7 = ninguna ($FF = apagado)
+REG_INFO  = 143                 ; FPGA, modo OS: fila de tiles del fondo que usa el banco de REG_CHR + 1 (la fuente en el
+                                ; color 3: la línea de información del juego, issue #16); bit 7 = ninguna
+FILA_INFO_T = 26                ; la fila de tiles de la línea de información
 
 ; pantalla del menú (principal.s): filas de la lista por página y letras de cada fila (columnas 1-30 de la nametable)
 FILAS     = 20

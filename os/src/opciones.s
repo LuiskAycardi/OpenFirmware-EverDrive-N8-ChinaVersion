@@ -45,7 +45,7 @@
         .include "textos_ids.inc"
 
         .import compon_ayuda, vol_reg, opc_bits, ppu_dir, textos_fijos, espacio, sin_scroll, repetir, subir_filas, reencender
-        .import firma_opc, pintar_fijos, temas, cadena, txt_ptr, idioma_cargar, releer_lista, fila_roja
+        .import firma_opc, pintar_fijos, temas, cadena, txt_ptr, idioma_cargar, releer_lista, fila_roja, fila_info
         .importzp ptr, nmis, botones, antes, nuevos, fila_sub, filas_pend, sel_ant
 
 NT       = $2000
@@ -101,6 +101,8 @@ opc_fallo:  .res 1              ; 1 = no se pudo cargar el idioma: la próxima v
         jmp     opc_pantalla            ; $7010
 
 opc_pantalla:
+        lda     #$FF                    ; aquí la fila 26 es la ayuda: sin el color de la línea de información
+        jsr     fila_info
         lda     #0
         sta     opc_sel
         sta     opc_idi_cambio
@@ -242,6 +244,8 @@ opc_pantalla:
         sta     PPUMASK
         lda     #$FF                    ; la lista vuelve sin fila en rojo (principal.s: cursor la pone)
         jsr     fila_roja
+        lda     #FILA_INFO_T            ; y con la línea de información en su color
+        jsr     fila_info
         lda     opc_idi_cambio          ; idioma nuevo: la carpeta otra vez (deja el banco 8 en la ventana)
         beq     :+
         jsr     releer_lista

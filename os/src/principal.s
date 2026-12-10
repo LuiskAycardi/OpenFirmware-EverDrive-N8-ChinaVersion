@@ -29,7 +29,7 @@
 
         .export principal, nmi, ppu_dir, cadena, info_de_ent, dec16, fila_blanca, copia_src
         .export vol_reg, textos_fijos, espacio, sin_scroll, repetir, subir_filas, releer_lista
-        .export fila_roja, reencender, firma_opc, opc_bits, pintar_fijos, compon_ayuda, temas
+        .export fila_roja, fila_info, reencender, firma_opc, opc_bits, pintar_fijos, compon_ayuda, temas
         .exportzp antes, nuevos, fila_sub, filas_pend, sel_ant
         .import txt_src, txt_ptr, idioma_arranque, ovl_localizar, ovl_cargar
         .exportzp ptr, dst, src, botones, nmis, mando_on, w16
@@ -288,6 +288,8 @@ principal:
         lda     #$FF
         sta     sel_ant
         jsr     fila_roja               ; ninguna fila en rojo todavía (un RESET dentro del OS no apaga el registro)
+        lda     #FILA_INFO_T            ; la línea de información (mapper, tamaños) en el color 3 (issue #16)
+        jsr     fila_info
         lda     #$FF
         sta     antes                   ; lo que esté pulsado al encender la pantalla no cuenta
         sta     info_pag                ; ($FF) la información del juego, cuando el cursor se quede quieto
@@ -371,8 +373,12 @@ cursor: lda     sd_bien
 @fin:   rts
 
 ; REG_ROJA = A (la fila de tiles en rojo; bit 6 = también la siguiente; $FF = ninguna). Cambia X.
+fila_info:                              ; REG_INFO = A (la fila de tiles en el color 3; $FF = ninguna). Cambia X.
+        ldx     #REG_INFO
+        bne     fila_reg
 fila_roja:
         ldx     #REG_ROJA
+fila_reg:
         stx     REG_SEL
         sta     REG_DAT
         rts
@@ -2289,13 +2295,22 @@ subir_fuente:
         lda     #0
         jsr     sf_tabla
         lda     #1
+        jsr     sf_tabla
+        lda     #1                      ; la tercera copia (color 3: los dos planos) en el banco siguiente: con REG_CHR = 1
+        jsr     reg_chr                 ; la tabla $1000 es ese banco
+        lda     #2
+        jsr     sf_tabla
+        lda     #0
+reg_chr:
+        ldx     #REG_CHR
+        stx     REG_SEL
+        sta     REG_DAT
+        rts
 sf_tabla:
-        sta     tmp2                    ; 0 = tabla $0000 (plano 0), 1 = tabla $1000 (plano 1)
-        asl
-        asl
-        asl
-        asl
-        ldx     #0
+        sta     tmp2                    ; 0 = tabla $0000 (plano 0), 1 = tabla $1000 (plano 1), 2 = $1000 (los dos planos)
+        beq     :+
+        lda     #$10
+:       ldx     #0
         jsr     ppu_dir
         ldx     #32                     ; tiles $00-$1F: vacíos
         jsr     sf_vacios
@@ -2319,18 +2334,25 @@ sf_tiles:
         jsr     sf_glifo
         jsr     sf_ceros
         jmp     @sig
-@rojo:  jsr     sf_ceros
-        jsr     sf_glifo
+@rojo:  lsr
+        bcs     @r1
+        jsr     sf_plano                ; color 3: el glifo en los dos planos
+        jmp     @r2
+@r1:    jsr     sf_ceros
+@r2:    jsr     sf_glifo
 @sig:   dex
         bne     sf_tiles
         rts
-sf_glifo:
+sf_plano:                               ; los 8 bytes del glifo de (ptr), sin avanzar
         ldy     #0
 @g:     lda     (ptr),y
         sta     PPUDATA
         iny
         cpy     #8
         bne     @g
+        rts
+sf_glifo:
+        jsr     sf_plano
         lda     ptr
         clc
         adc     #8
@@ -2359,13 +2381,19 @@ fuente_alta:
 @ok:    lda     #0
         jsr     @tabla
         lda     #1
+        jsr     @tabla
+        lda     #1                      ; y la del color 3, en el banco siguiente (como en subir_fuente)
+        jsr     reg_chr
+        lda     #2
+        jsr     @tabla
+        lda     #0
+        jmp     reg_chr
 @tabla: sta     tmp2
-        asl
-        asl
-        asl
-        asl
-        ora     #$08                    ; el tile $80 de la tabla: $0800 o $1800
-        ldx     #0
+        lda     #$08                    ; el tile $80 de la tabla: $0800 o $1800
+        ldy     tmp2
+        beq     :+
+        lda     #$18
+:       ldx     #0
         jsr     ppu_dir
         lda     #<OVL_FUENTE
         sta     ptr
@@ -2390,7 +2418,7 @@ paleta:
         sta     PPUDATA
         lda     temas+2,y
         sta     PPUDATA
-        lda     #0
+        lda     temas+3,y               ; el color 3: la línea de información
         sta     PPUDATA
         dex
         bne     @g
@@ -2564,11 +2592,11 @@ cifras:
 letras_mando:
         .byte   "ABSTUDLR"              ; A, B, Select, sTart, arriba (Up), abajo (Down), izquierda (Left), derecha (Right)
 ; Los temas de colores de la pantalla de opciones (opciones.s; mismo orden que sus nombres): fondo, texto (color 1),
-; elegido (color 2, rojo en el clásico) y relleno. Sin $0D (negro «más negro que negro»).
+; elegido (color 2, rojo en el clásico) y la línea de información (color 3, issue #16). Sin $0D (negro «más negro que negro»).
 temas:
-        .byte   $0F, $30, $16, $00      ; clásico
-        .byte   $01, $30, $28, $00      ; azul
-        .byte   $0F, $2A, $30, $00      ; verde
-        .byte   $0F, $27, $30, $00      ; ámbar
+        .byte   $0F, $30, $16, $28      ; clásico: blanco, rojo y amarillo
+        .byte   $01, $30, $28, $3C      ; azul: blanco, amarillo y celeste
+        .byte   $0F, $2A, $30, $28      ; verde: verde, blanco y amarillo
+        .byte   $0F, $27, $30, $3C      ; ámbar: ámbar, blanco y celeste
 fuente:
         .incbin "fuente_asc.glf"

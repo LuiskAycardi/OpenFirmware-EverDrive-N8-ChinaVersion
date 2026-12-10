@@ -126,12 +126,32 @@ module tb_fila_roja;
         tile2(5'd5, 0);
         check(b_lo == 7'd5, "fila 5 otra vez");
 
+        // reg 143: la fila de información desde el banco chr_bank + 1 (6); la roja manda
+        os_reg(8'd143, 8'd26);
+        tile2(5'd26, 0);
+        check(b_lo == 7'd6 && b_hi == 7'd6, "reg 143: fila 26 con el banco 6 (color 3)");
+        tile2(5'd25, 0);
+        check(b_lo == 7'd4, "reg 143: fila 25 normal");
+        tile2(5'd26, 1);
+        check(b_lo == 7'd5, "reg 143: con A12 = 1 sigue el banco 5");
+        tile2(5'd5, 0);
+        check(b_lo == 7'd5, "reg 143 y 142 a la vez: la fila 5 sigue roja");
+        os_reg(8'd142, 8'd26);
+        tile2(5'd26, 0);
+        check(b_lo == 7'd5, "si coinciden, manda la roja");
+        os_reg(8'd142, 8'd5);
+        os_reg(8'd143, 8'hFF);
+        tile2(5'd26, 0);
+        check(b_lo == 7'd4, "reg 143 = $FF: apagado");
+        os_reg(8'd143, 8'd26);
+
         // volver al OS (map_reset) apaga la fila: fuerza el reset por falta de M2 (idle >= 128 ciclos)
         m2 = 0; #5000;
         wr(16'h0000, 8'h00);
         #200;
         tile2(5'd5, 0);
         check(dut.fila_roja == 8'hFF || b_lo == 7'd4, "tras el reset de M2 la fila roja vuelve a apagado");
+        check(dut.fila_info == 8'hFF, "tras el reset de M2 la fila de información vuelve a apagado");
 
         if (fails == 0) $display("tb_fila_roja: TODO BIEN");
         else $display("tb_fila_roja: %0d FALLOS", fails);

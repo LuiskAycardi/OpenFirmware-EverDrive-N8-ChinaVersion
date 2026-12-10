@@ -145,7 +145,7 @@ class Maquina:
         self.cpld = collections.defaultdict(int)
         self.sel = 0
         self.m4402 = None
-        self.fpga = {128: 0, 129: 0, 130: 0, 142: 0xFF}   # 142 (fila roja del fondo): $FF = apagado
+        self.fpga = {128: 0, 129: 0, 130: 0, 142: 0xFF, 143: 0xFF}   # 142 (fila roja del fondo) y 143 (línea de información): $FF = apagado
         self.mapper = 0xFF             # reg 131: $FF = modo OS; otro valor = juego (modelo NROM: solo PRG)
         self.configurando = False      # entre el pulso de nCONFIG y el final de la carga: el FPGA no mapea nada
         self.pc_en_config = set()      # instrucciones ejecutadas en $8000-$FFFF mientras se configuraba
@@ -364,7 +364,7 @@ class Maquina:
                 self.log.append(('4402', v, self.cpu.pc))
             if self.configurando and self.m4402 == 5 and v == 3:    # fin de la carga: RBF nuevo, en modo OS
                 self.configurando = False
-                self.fpga = {128: 0, 129: 0, 130: 0, 142: 0xFF}
+                self.fpga = {128: 0, 129: 0, 130: 0, 142: 0xFF, 143: 0xFF}
                 self.mapper = 0xFF
                 self.eeprom = bytearray(0x180) if self.RBF_EEPROM and self.RBF_EEPROM(self.fpga_cfgs[-1]) else None
                 self.log.append(('FPGA_CONFIG', len(self.fpga_cfgs[-1]), self.cpu.pc))
@@ -392,6 +392,7 @@ class Maquina:
         """Reset de la consola: M2 se para, el RBF vuelve al modo OS y la CPU lee su vector de reset."""
         self.mapper = 0xFF
         self.fpga[142] = 0xFF            # al volver al modo OS la fila roja está apagada
+        self.fpga[143] = 0xFF            # y la línea de información también
         self.cpu.reset()
 
     def arrancar_bios(self, max_pasos=4_000_000):

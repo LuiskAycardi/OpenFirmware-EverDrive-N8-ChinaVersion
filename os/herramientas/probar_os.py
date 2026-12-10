@@ -242,8 +242,8 @@ comprobar(estado(m, 'en_juego') == 0 and m.cpld[9] == 1, 'marca en_juego borrada
 cpld = [e for e in m.log[m.n_log:] if e[0] == 'CPLD']
 comprobar(all(e[1] in (2, 9) for e in cpld) and all(e[3] == 1 for e in cpld if e[1] == 9),
           'del CPLD solo escribe el reg 2 (SD) y reg 9 = 01')
-otros = [e for e in m.log[m.n_log:] if e[0] in ('4402', 'ESCRITURA_EN_FLASH', 'USB_TX') or (e[0] == 'FPGA' and e[1] not in (129, 130, 142))]
-comprobar(not otros, f'no toca la flash, $4402 ni otros registros del FPGA que el 129 (marca de partida), el 130 y el 142 (fila roja) ({otros[:3]})')
+otros = [e for e in m.log[m.n_log:] if e[0] in ('4402', 'ESCRITURA_EN_FLASH', 'USB_TX') or (e[0] == 'FPGA' and e[1] not in (129, 130, 142, 143))]
+comprobar(not otros, f'no toca la flash, $4402 ni otros registros del FPGA que el 129 (marca de partida), el 130, el 142 (fila roja) y el 143 (línea de información) ({otros[:3]})')
 tocados = {b for b, n in m.escrituras_prgram.items() if n != m.prg_antes.get(b, 0)}
 comprobar(tocados <= set(range(12)) and bytes(m.prgram[0x10000:0x11000]) == m.partidas[0x10000:0x11000],
           f'en la PRG-RAM solo escribe el orden (claves en los bancos 0-7, posiciones en 9-11) y en el banco 8 solo la zona de '
@@ -1552,6 +1552,11 @@ for car in 'ãõâêôçàÂéñ¿¡€“”ß▶◀…█':
               f'glifo «{car}» (${cod:02X}) en las dos tablas de la CHR de la PPU')
 comprobar(all(not any(m.chr[m._chr_dir(base + t * 16 + i)] for i in range(16)) for base in (0, 0x1000) for t in range(0x20)),
           'los tiles $00-$1F quedan vacíos en las dos tablas')
+# la tercera copia (color 3: el glifo en los dos planos) en el banco siguiente al de la tabla $1000, para la línea de información
+banco3 = ((m.fpga[130] + 1) & 0x7F) << 12
+gl = fuentemod.glifos()
+ok3 = all(bytes(m.chr[banco3 + c * 16:banco3 + c * 16 + 16]) == gl[(c - 0x20) * 8:(c - 0x20) * 8 + 8] * 2 for c in range(0x20, 0x100))
+comprobar(ok3 and m.fpga[143] == 26, 'la línea de información (fila 26) en el color 3: registro 143 = 26 y la fuente en los dos planos en el banco de REG_CHR + 1')
 m3, _ = arrancar(img32, diag=False)
 m3.sd.__class__ = SDmuda
 m3.correr(PASOS, nmi_cada=9000)
