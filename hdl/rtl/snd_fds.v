@@ -30,7 +30,8 @@ module snd_fds (
     input  wire [7:0] a,           // A7-A0
     input  wire [7:0] d,
     output reg  [5:0] out,
-    output wire [5:0] lee          // lo que se lee en a: $4040-$407F (onda), $4090 y $4092 (ganancias)
+    output wire [5:0] lee,         // lo que se lee en a: $4040-$407F (onda), $4090 y $4092 (ganancias)
+    output wire [5:0] gan          // ganancia del volumen (0 con la onda parada): para las barras del reproductor NSF
 );
 
     reg [5:0]  onda [0:63];
@@ -110,6 +111,7 @@ module snd_fds (
         end
     endfunction
 
+    assign gan = onda_parada ? 6'd0 : v_gan;
     assign lee = (a[7:6] == 2'b01) ? (escribe_onda ? onda[a[5:0]] : onda[o_pos]) :
                  (a == 8'h90) ? v_gan : (a == 8'h92) ? m_gan : 6'd0;
 

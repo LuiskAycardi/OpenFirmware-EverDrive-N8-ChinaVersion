@@ -207,6 +207,8 @@ work: rename them to `.srm` and put them in `EDFC/SAVE/`.
 │   ├── MAPS/
 │   │   ├── 100.RBF … 106.RBF   mappers
 │   │   ├── 107.RBF        the NSF music player
+│   │   ├── 108.RBF        the NSF music player with the VRC7
+│   │   ├── 109.RBF        the NSF music player with the FDS
 │   │   ├── 254.RBF        Famicom Disk System
 │   │   └── 255.RBF        the menu's FPGA
 │   └── SAVE/              saves (.srm)
@@ -308,9 +310,9 @@ Everything is done with controller 1.
 ## NSF music player
 
 Opening an `.nsf` file plays it on the console, with the expansion sound chips it declares (VRC6, MMC5, Namco 163,
-Sunsoft 5B, or VRC7 on its own): title, author, track, clock, a level bar per channel, auto-advance and pause, in the menu language.
-It needs `EDFC/NSFPLAY.BIN`, `EDFC/MAPS/107.RBF` and `EDFC/MAPS/108.RBF` (the one with the VRC7) from the zip. NSFs
-with the FDS chip are not supported yet. Contributed by [SCano92](https://github.com/SCano92); details in [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
+Sunsoft 5B, or VRC7 on its own, or the FDS): title, author, track, clock, a level bar per channel, auto-advance and pause, in the menu language.
+It needs `EDFC/NSFPLAY.BIN`, `EDFC/MAPS/107.RBF`, `EDFC/MAPS/108.RBF` (the one with the VRC7) and `EDFC/MAPS/109.RBF`
+(the one with the FDS) from the zip. Contributed by [SCano92](https://github.com/SCano92); details in [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
 
 ## Game Genie cheats
 
@@ -677,6 +679,8 @@ de los emuladores sirven: cámbiales la extensión a `.srm` y ponlas en `EDFC/SA
 │   ├── MAPS/
 │   │   ├── 100.RBF … 106.RBF   mappers
 │   │   ├── 107.RBF        el reproductor de música NSF
+│   │   ├── 108.RBF        el reproductor de música NSF con el VRC7
+│   │   ├── 109.RBF        el reproductor de música NSF con el FDS
 │   │   ├── 254.RBF        Famicom Disk System
 │   │   └── 255.RBF        el FPGA del menú
 │   └── SAVE/              partidas (.srm)
@@ -778,9 +782,9 @@ Todo se maneja con el mando 1.
 ## Reproductor de música NSF
 
 Abrir un archivo `.nsf` lo reproduce en la consola con los chips de sonido de expansión que declare (VRC6, MMC5,
-Namco 163, Sunsoft 5B, o el VRC7 solo): título, autor, pista, reloj, una barra de volumen por canal, avance automático y pausa, en
-el idioma del menú. Necesita `EDFC/NSFPLAY.BIN`, `EDFC/MAPS/107.RBF` y `EDFC/MAPS/108.RBF` (el del VRC7) del zip. Los NSF
-con el chip del FDS aún no van. Aporte de [SCano92](https://github.com/SCano92); detalles en [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
+Namco 163, Sunsoft 5B, o el VRC7 solo, o el FDS): título, autor, pista, reloj, una barra de volumen por canal, avance automático y pausa, en
+el idioma del menú. Necesita `EDFC/NSFPLAY.BIN`, `EDFC/MAPS/107.RBF`, `EDFC/MAPS/108.RBF` (el del VRC7) y `EDFC/MAPS/109.RBF` (el del
+FDS) del zip. Aporte de [SCano92](https://github.com/SCano92); detalles en [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
 
 ## Trucos Game Genie
 

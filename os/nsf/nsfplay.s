@@ -49,6 +49,8 @@ CAB_COP   = CAB + $4E
 CAB_BAN   = CAB + $70
 CAB_REG   = CAB + $7A
 CAB_CHIP  = CAB + $7B
+CAB_VMIN  = CAB + $7C           ; (el OS) la ventana más baja de PLAY con pantalla en vivo: $80, o $60 con el FDS
+CAB_NFDS  = CAB + $7D           ; (el OS) FDS: bancos de 4 KiB que se reponen en cada pista; 0 = sin FDS
 SUENA     = $FF00               ; chips que suenan (bits como CAB_CHIP; lo escribe el OS: los del 107.RBF o el VRC7 del 108)
 
 ; Posiciones en la pantalla
@@ -75,9 +77,9 @@ q:      .res 2                  ; barras: la segunda letra y cuántos canales qu
 ; ---------------------------------------------------------------------------------------- núcleo en la RAM
 .segment "NUCLEO"
 nucleo:
-n_ir:   ldx     #7                      ; los bancos del NSF
-@b:     lda     n_bancos,x
-        sta     BANCOS,x
+n_ir:   ldx     #9                      ; los bancos del NSF ($5FF6/$5FF7: los de $6000/$7000 del FDS; sin él,
+@b:     lda     n_bancos,x              ; nadie los mira)
+        sta     BANCOS-2,x
         dex
         bpl     @b
         jsr     n_suma                  ; firma de la ventana de PLAY antes de INIT
@@ -152,7 +154,7 @@ n_sl:   adc     $0000,y
         bpl     n_sl
         rts
 .segment "NUCLEOV"                      ; las variables del núcleo (en la RAM, sin copia en la ROM; se ponen a 0)
-n_bancos: .res 8
+n_bancos: .res 10                       ; $5FF6-$5FFF
 n_pista:  .res 1
 n_pausa:  .res 1
 n_antes:  .res 1
@@ -468,11 +470,7 @@ reset:  sei
         txs
         lda     #0
         sta     PPUCTRL
-        sta     PPUMASK
-        sta     $4010
-        sta     $4015
-        lda     #$40
-        sta     $4017
+        sta     PPUMASK                 ; (el sonido se pone a cero al empezar la pista)
         bit     PPUSTATUS
 @v1:    bit     PPUSTATUS
         bpl     @v1
@@ -627,7 +625,13 @@ empezar:
         dex
         bpl     :-
 @nv7:
-        ; los bancos del NSF
+        lda     CAB_NFDS                ; FDS (109.RBF): el NSF limpio otra vez (el NSF se escribe a sí mismo); la
+        beq     @nfds                   ; rutina la deja el OS en el banco 126 (nsf_ovl.s: `ayuda`)
+        lda     #126
+        sta     BANCOS+6
+        jsr     $E000
+@nfds:
+        ; los bancos del NSF (y los de $6000/$7000, que el OS deja en $6E/$6F de la cabecera)
         ldx     #7
         lda     #0
 @hay:   ora     CAB_BAN,x
@@ -635,21 +639,21 @@ empezar:
         bpl     @hay
         tax
         beq     @fijo
-        ldx     #7
-@cb:    lda     CAB_BAN,x
+        ldx     #9
+@cb:    lda     CAB_BAN-2,x
         sta     n_bancos,x
         dex
         bpl     @cb
         bmi     @dirs
 @fijo:  lda     CAB_CARGA+1             ; sin bancos: ventana de la carga = banco 0, las siguientes seguidas
-        lsr
-        lsr
+        lsr                             ; (ventanas de $6000 a $F000: con el FDS, el OS pone los datos desde
+        lsr                             ; $6000 = banco 0)
         lsr
         lsr
         sec
-        sbc     #8
+        sbc     #6
         sta     t                       ; primera ventana con datos
-        ldx     #7
+        ldx     #9
 @cf:    txa
         sec
         sbc     t
@@ -668,8 +672,9 @@ empezar:
         sta     n_play+2
         ; la ventana de PLAY: ahí se pone el reproductor un momento en cada vblank
         lda     CAB_PLAY+1
-        bmi     :+
-        lda     #0                      ; PLAY fuera de $8000-$FFFF: sin pantalla en vivo
+        cmp     CAB_VMIN
+        bcs     :+
+        lda     #0                      ; PLAY fuera de $8000-$FFFF (FDS: $6000-$FFFF): sin pantalla en vivo
         sta     n_vivo
         lda     #$F0
 :       and     #$F0
@@ -683,12 +688,11 @@ empezar:
         lsr
         lsr
         lsr
-        and     #7
-        tax
-        ora     #<BANCOS
+        ora     #$F0                    ; $5FF6-$5FFF
         sta     n_v1+1
         sta     n_v2+1
-        lda     n_bancos,x
+        tax
+        lda     n_bancos-$F6,x
         sta     n_vbank
         ; la RAM del NSF a cero ($0000 hasta la pila y $0200-$07FF); el núcleo y la pila del reproductor ya no se usan
         lda     #0
@@ -1222,12 +1226,13 @@ guiones: .byte "--:--"
 .segment "RODATA"
 bits:    .byte $01, $02, $04, $08, $10, $20
 ; Canales, en grupos: bit del chip en CAB_CHIP ($80: la consola), registro de nivel ($58xx) y dos letras del primero y
-; cuántos son (los siguientes: registro y segunda letra + 1). Orden: la consola, VRC6, VRC7 (solo con el 108.RBF),
+; cuántos son (los siguientes: registro y segunda letra + 1). Orden: la consola, VRC6, VRC7 (solo con el 108.RBF), FDS (109),
 ; MMC5, N163, 5B.
 canales:
         .byte $80, $10, "P1", 2,  $80, $12, "TR", 1,  $80, $13, "NS", 1,  $80, $14, "DM", 1
         .byte $01, $20, "V1", 2,  $01, $22, "VS", 1
         .byte $02, $38, "F1", 6
+        .byte $04, $3E, "FD", 1
         .byte $08, $23, "M1", 2,  $08, $25, "MP", 1
         .byte $10, $30, "N1", 8
         .byte $20, $26, "SA", 3

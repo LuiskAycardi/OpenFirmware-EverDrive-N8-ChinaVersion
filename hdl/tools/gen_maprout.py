@@ -9,7 +9,7 @@ a los mappers de 256 en adelante. Aquí:
   - cada mapper del selector de n8_top.v va al RBF en cuyo bloque `ifdef N8_RBF_nnn` aparece
     (el mapper 0 lo tienen todos; va al 100);
   - 254 (FDS) queda apuntando a 254.RBF, el del propio cartucho, si se pide con --fds;
-  - el 107.RBF y el 108.RBF (reproductor NSF; el 108, con el VRC7) no entran: los elige el OS al abrir un .nsf (SOLO_OS);
+  - el 107.RBF, el 108.RBF y el 109.RBF (reproductor NSF; el 108, con el VRC7; el 109, con el FDS) no entran: los elige el OS al abrir un .nsf (SOLO_OS);
   - la tabla de save state queda vacía: nuestros RBF no implementan save states.
 
   python3 -I hdl/tools/gen_maprout.py SALIDA/MAPROUT.BIN [--fds] [--lista]
@@ -22,9 +22,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-# RBF que no van en MAPROUT: los elige el OS (107 y 108: el reproductor NSF, con su mapper 31, y el 108 con el VRC7;
-# los juegos del mapper 31 siguen en el RBF de siempre).
-SOLO_OS = {107, 108}
+# RBF que no van en MAPROUT: los elige el OS (107, 108 y 109: el reproductor NSF, con su mapper 31; el 108 con el VRC7
+# y el 109 con el FDS; los juegos del mapper 31 siguen en el RBF de siempre).
+SOLO_OS = {107, 108, 109}
 
 
 def routing(text):
