@@ -24,6 +24,8 @@
 ; idioma (0 inglés, 1 español, 2 portugués), bit 6 = 1 si NO se vuelve al juego tras RESET, bit 7 = 1 con los trucos Game Genie
 ; activados (de fábrica 0 = No: con No, gg.s no se carga ni al lanzar ni con Start).
 ;  - Trucos Game Genie: Sí o No (de fábrica, No); el valor va en la misma fila que la etiqueta (columna 23).
+;    Las cinco primeras ocupan las filas 5-18 (etiqueta y valor, y una en blanco entre ellas); la 19 en blanco, los trucos en la
+;    20 y Volumen, Controles y Acerca de en la 21-23. El título de las cuatro páginas va en la fila 3.
 ; opc_cargar (principal.s) lo lee al arrancar; si las opciones no cuadran (un N8OP de antes de que existieran), todo
 ; vuelve a fábrica (inglés) y el volumen sigue valiendo (un N8OP de la v1.0.0 vale para los seis chips).
 ;
@@ -53,12 +55,12 @@
 NT       = $2000
 OPC      = $6120
 OPCIONES = 9                    ; idioma, diagnóstico, colores, último juego (encender y RESET), trucos Game Genie, volumen, controles, acerca de
-FILA_ENC = NT + 4 * 32 + 1      ; el título (la cabecera de la lista)
-FILA_IDI = NT + 7 * 32 + 3      ; el idioma
-FILA_DV  = NT + 10 * 32 + 3     ; el diagnóstico: Sí / No
-FILA_COL = NT + 13 * 32 + 3     ; el tema de colores
-FILA_UL  = NT + 16 * 32 + 3     ; el último juego al encender: Sí / No
-FILA_UR  = NT + 19 * 32 + 3     ; el último juego tras RESET: Sí / No
+FILA_ENC = NT + 3 * 32 + 1      ; el título (la cabecera de la lista)
+FILA_IDI = NT + 6 * 32 + 3      ; el idioma
+FILA_DV  = NT + 9 * 32 + 3     ; el diagnóstico: Sí / No
+FILA_COL = NT + 12 * 32 + 3     ; el tema de colores
+FILA_UL  = NT + 15 * 32 + 3     ; el último juego al encender: Sí / No
+FILA_UR  = NT + 18 * 32 + 3     ; el último juego tras RESET: Sí / No
 FILA_GG  = NT + 20 * 32 + 23    ; los trucos Game Genie: Sí / No (a la derecha de su etiqueta)
 FILA_D1  = NT + 24 * 32 + 3     ; la descripción de la opción elegida, línea 1
 FILA_D2  = NT + 25 * 32 + 3     ; y línea 2
@@ -798,13 +800,13 @@ opc_guardar:
 
 ; Etiquetas de las opciones: texto y dirección de la PPU (columna 1)
 etq_id:     .byte   T_O_IDI, T_O_DIA, T_O_COL, T_O_ULE, T_O_ULR, T_O_GG, T_O_VOL, T_O_CTL, T_O_ACD
-etq_hi:     .byte   >(NT + 6 * 32 + 1), >(NT + 9 * 32 + 1), >(NT + 12 * 32 + 1), >(NT + 15 * 32 + 1), >(NT + 18 * 32 + 1)
+etq_hi:     .byte   >(NT + 5 * 32 + 1), >(NT + 8 * 32 + 1), >(NT + 11 * 32 + 1), >(NT + 14 * 32 + 1), >(NT + 17 * 32 + 1)
             .byte   >(NT + 20 * 32 + 1), >(NT + 21 * 32 + 1), >(NT + 22 * 32 + 1), >(NT + 23 * 32 + 1)
-etq_lo:     .byte   <(NT + 6 * 32 + 1), <(NT + 9 * 32 + 1), <(NT + 12 * 32 + 1), <(NT + 15 * 32 + 1), <(NT + 18 * 32 + 1)
+etq_lo:     .byte   <(NT + 5 * 32 + 1), <(NT + 8 * 32 + 1), <(NT + 11 * 32 + 1), <(NT + 14 * 32 + 1), <(NT + 17 * 32 + 1)
             .byte   <(NT + 20 * 32 + 1), <(NT + 21 * 32 + 1), <(NT + 22 * 32 + 1), <(NT + 23 * 32 + 1)
 ; REG_ROJA de cada opción elegida (15: las nueve y los seis chips): la fila de tiles de su etiqueta (más la siguiente: el valor) o
 ; la fila del chip (los trucos Game Genie llevan el valor en la misma fila que la etiqueta)
-roja_reg:   .byte   6 | $40, 9 | $40, 12 | $40, 15 | $40, 18 | $40, 20, 21, 22, 23
+roja_reg:   .byte   5 | $40, 8 | $40, 11 | $40, 14 | $40, 17 | $40, 20, 21, 22, 23
             .byte   7, 9, 11, 13, 15, 17
 ; Rutinas que pintan el valor de las cinco primeras (menos 1: opc_val salta a ellas con un RTS)
 val_lo:     .byte   <(opc_idi - 1), <(opc_diag - 1), <(opc_color - 1), <(opc_ult - 1), <(opc_ulr - 1), <(opc_gg - 1)

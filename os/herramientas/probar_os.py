@@ -1342,8 +1342,9 @@ def tema(m):
     return list(m.pal[:3])
 # Pantalla de opciones (ocho): fila de la etiqueta y del valor de cada una
 # (una fila en blanco entre las cinco primeras; las filas 24-25 son la descripción de la elegida y la 26-27 la ayuda)
-FILA_OPC = {'idioma': 6, 'diag': 9, 'colores': 12, 'ultimo': 15, 'ultimo_reset': 18, 'gg': 20, 'volumen': 21, 'controles': 22, 'acerca': 23}
-VALOR_OPC = {'idioma': 7, 'diag': 10, 'colores': 13, 'ultimo': 16, 'ultimo_reset': 19}
+FILA_OPC = {'idioma': 5, 'diag': 8, 'colores': 11, 'ultimo': 14, 'ultimo_reset': 17, 'gg': 20, 'volumen': 21, 'controles': 22, 'acerca': 23}
+VALOR_OPC = {'idioma': 6, 'diag': 9, 'colores': 12, 'ultimo': 15, 'ultimo_reset': 18}
+FILA_TIT_OPC = 3    # el título de las páginas de opciones (la 19, en blanco: aire antes de los trucos)
 # filas en rojo cuando una opción es la elegida: su etiqueta y su valor (Volumen, Controles y Acerca de no tienen valor)
 ROJO_OPC = {o: {FILA_OPC[o]} | ({VALOR_OPC[o]} if o in VALOR_OPC else set()) for o in FILA_OPC}
 # descripción de cada opción: sus textos de las filas 24 y 25 (None = fila vacía)
@@ -1377,7 +1378,7 @@ def fila_chip(pan, chip):
     return fila_texto(pan, FILA_CHIP[chip])
 def vol_pagina_ok(pan, pasos, idioma='es'):
     """Título, las seis filas con sus pasos, las dos notas y las dos ayudas de la página de volumen."""
-    return (fila_texto(pan, 4) == tx('o_vol', idioma) and all(fila_chip(pan, c) == vol_txt(pasos[c], c) for c in range(6))
+    return (fila_texto(pan, FILA_TIT_OPC) == tx('o_vol', idioma) and all(fila_chip(pan, c) == vol_txt(pasos[c], c) for c in range(6))
             and fila_texto(pan, 21) == tx('o_vp1', idioma) and fila_texto(pan, 22) == tx('o_vp2', idioma)
             and fila_texto(pan, 26) == tx('o_a1', idioma) and fila_texto(pan, 27) == tx('o_a2', idioma))
 def sel_start(m):
@@ -1676,13 +1677,13 @@ m = opc_abre()
 v = Vigilante(m)
 pan = m.pantalla()
 volcados_b3.append(('pantalla de opciones (de fábrica)', pan))
-comprobar([fila_texto(pan, r) for r in (4,) + tuple(FILA_OPC[o] for o in ORDEN_OPC)] ==
+comprobar([fila_texto(pan, r) for r in (FILA_TIT_OPC,) + tuple(FILA_OPC[o] for o in ORDEN_OPC)] ==
           [tx('o_tit'), tx('o_idi'), tx('o_dia'), tx('o_col'), tx('o_ule'), tx('o_ulr'), gg_fila(0), tx('o_vol'), tx('o_ctl'), tx('o_acd')]
           and fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1) and fila_texto(pan, VALOR_OPC['colores']) == tema_txt(0)
           and fila_texto(pan, VALOR_OPC['ultimo']) == sino(1) and fila_texto(pan, VALOR_OPC['ultimo_reset']) == sino(1)
           and fila_texto(pan, VALOR_OPC['diag']) == sino(0)
           and m.rojas() == ROJO_OPC['idioma'] and tema(m) == TEMAS[0]
-          and all(fila_texto(pan, r) == '' for r in (8, 11, 14, 17)) and desc_ok(pan, 'idioma'),
+          and all(fila_texto(pan, r) == '' for r in (4, 7, 10, 13, 16, 19)) and desc_ok(pan, 'idioma'),
           'opciones: nueve opciones con sus valores (Español, Diagnóstico No, Clásico, Último juego al encender Sí y tras RESET Sí, Trucos Game Genie No), filas en blanco entre ellas, Volumen, Controles y Acerca de sin valor, la primera (etiqueta y valor) en rojo y la paleta clásica')
 anchos = [len(l[3:]) for l in pan.split('\n')]
 comprobar(max(anchos) <= 30 + 1, f'la pantalla de opciones cabe en 30 columnas (máx. {max(anchos)})')
@@ -2453,7 +2454,7 @@ leidos0 = len(m.sd.lecturas)
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1) and fila_texto(pan, 4) == tx('o_tit') and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol')
+comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit') and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol')
           and fila_texto(pan, 26) == tx('o_a1') and m.rojas() == ROJO_OPC['idioma'] and estado(m, 'idioma_cargado') == 1 and ranura_es(m, 1) and m.ppu_mask & 0x08,
           '▶ sobre el idioma: Español (la pantalla de opciones se repinta entera, con el idioma elegido en rojo)')
 comprobar(len(m.sd.lecturas) > leidos0 and bytes(m.sd.img) == bytes(pathlib.Path(imgm).read_bytes()) and solo_lectura(m),
@@ -2461,12 +2462,12 @@ comprobar(len(m.sd.lecturas) > leidos0 and bytes(m.sd.img) == bytes(pathlib.Path
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(2) and fila_texto(pan, 4) == tx('o_tit', 'pt') and fila_texto(pan, 23) == tx('o_acd', 'pt')
+comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(2) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', 'pt') and fila_texto(pan, 23) == tx('o_acd', 'pt')
           and estado(m, 'idioma_cargado') == 2 and ranura_es(m, 2), '▶ otra vez: Português (con ê, ã, ç, õ en la ranura)')
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(0) and fila_texto(pan, 4) == tx('o_tit', 'en') and estado(m, 'idioma_cargado') == 0 and ranura_es(m, 0),
+comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(0) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', 'en') and estado(m, 'idioma_cargado') == 0 and ranura_es(m, 0),
           '▶ desde Português: da la vuelta a English (el bloque inglés se recarga de LANG.BIN)')
 toca(m, 0x02)
 m.correr(1_500_000, nmi_cada=9000)
@@ -2523,7 +2524,7 @@ comprobar(estado(m3, 'idioma_cargado') == 1 and cabecera(m3.pantalla()) == 'Raí
 sel_start(m3)
 toca(m3, 0x02)
 m3.correr(1_500_000, nmi_cada=9000)
-comprobar(fila_texto(m3.pantalla(), VALOR_OPC['idioma']) == idi_txt(0) and estado(m3, 'idioma_cargado') == 0 and fila_texto(m3.pantalla(), 4) == 'Options',
+comprobar(fila_texto(m3.pantalla(), VALOR_OPC['idioma']) == idi_txt(0) and estado(m3, 'idioma_cargado') == 0 and fila_texto(m3.pantalla(), FILA_TIT_OPC) == 'Options',
           '◀ desde Español: English (otra vez desde LANG.BIN)')
 pulsa(m3, 0x40, 4_000_000)
 comprobar(opc_bits_guardados(m3) == 0 and cabecera(m3.pantalla()) == 'Root 1/4' and fila_texto(m3.pantalla(), FILA_AYUDA) == tx('ayuda', 'en'),
@@ -2719,7 +2720,7 @@ m.correr(300_000, nmi_cada=9000)
 comprobar(not cursor_en(m.pantalla(), 'EDFC/') and cursor_en(m.pantalla(), lista(m.pantalla())[1]), 'tras el error el cursor se mueve (sin cuelgue)')
 m.sd.img[off + 5] ^= 0xFF
 sel_start(m)
-comprobar(fila_texto(m.pantalla(), 4) == tx('o_tit', 'en'), 'con el OS.BIN bueno otra vez, las opciones se abren (el overlay se lee en cada uso)')
+comprobar(fila_texto(m.pantalla(), FILA_TIT_OPC) == tx('o_tit', 'en'), 'con el OS.BIN bueno otra vez, las opciones se abren (el overlay se lee en cada uso)')
 
 # un disco FDS con el overlay del FDS de otra compilación: error sin tocar el FPGA ni la SD
 m = menu3(imgf, 'Disco (Japan).fds')
