@@ -219,14 +219,12 @@ lanzar:
 @p2:    lda     sector+256,x
 @t:     sta     l_rbf
         cmp     #$FF
-        bne     @nsf107
+        bne     @nsf
 @sinmap:
         lda     #L_SINMAPPER
         jmp     falla
-@nsf107:
-        lda     l_nsf                   ; NSF: siempre el 107.RBF (mapper 31 + chips + la RAM del reproductor)
-        beq     @rbf
-        lda     #107
+@nsf:   lda     l_nsf                   ; NSF: el RBF que eligió nsf_prep (107, o 108 con el VRC7: mapper 31 + chips +
+        beq     @rbf                    ; la RAM del reproductor)
         sta     l_rbf
         ; ---- 3. EDFC/MAPS/NNN.RBF
 @rbf:   ldx     #10

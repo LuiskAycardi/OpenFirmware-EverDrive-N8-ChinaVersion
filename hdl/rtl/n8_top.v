@@ -21,6 +21,7 @@
 `ifndef N8_RBF_106
 `ifndef N8_RBF_254
 `ifndef N8_RBF_107
+`ifndef N8_RBF_108
 `define N8_RBF_100
 `define N8_RBF_101
 `define N8_RBF_102
@@ -29,6 +30,7 @@
 `define N8_RBF_105
 `define N8_RBF_106
 `define N8_RBF_254
+`endif
 `endif
 `endif
 `endif
@@ -361,6 +363,11 @@ module n8_top (
     // el nivel de cada canal en $5800-$5837 (nsf_niveles.v). El OS lo carga para todos los NSF (docs/reproductor-nsf.md).
     `N8_MAPPER_DS(mapper_nsf, m031, bus_031, do_031, doe_031, snd_031)
 `endif
+`ifdef N8_RBF_108
+    // 108.RBF: el mismo reproductor NSF con el chip VRC7 (vrc7_fm.v) en lugar de los otros cuatro, que no caben con él.
+    // El OS lo carga para los NSF que declaran el VRC7 y ningún otro chip (docs/reproductor-nsf.md).
+    `N8_MAPPER_DS(mapper_nsf_vrc7, m031, bus_031, do_031, doe_031, snd_031)
+`endif
 `ifdef N8_RBF_254
     // 254.RBF: Famicom Disk System (BIOS del usuario parcheada por el OS; docs/fds-diseno.md)
     `N8_MAPPER_DS(mapper_fds, m254, bus_254, do_254, doe_254, snd_254)   // con el sonido del FDS (snd_fds.v)
@@ -465,6 +472,9 @@ module n8_top (
 `ifdef N8_RBF_107
             8'd31:                             g = bus_031;
 `endif
+`ifdef N8_RBF_108
+            8'd31:                             g = bus_031;
+`endif
 `ifdef N8_RBF_254
             8'd254:                            g = bus_254;
 `endif
@@ -505,6 +515,9 @@ module n8_top (
             8'd59,8'd83: begin g_dout=do_559; g_doe=doe_559; end
 `endif
 `ifdef N8_RBF_107
+            8'd31: begin g_dout=do_031; g_doe=doe_031; end
+`endif
+`ifdef N8_RBF_108
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_254
@@ -655,6 +668,9 @@ module n8_top (
 `endif
 `ifdef N8_RBF_107
             8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd0;    end   // mezcla del NSF
+`endif
+`ifdef N8_RBF_108
+            8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd5;    end   // NSF con VRC7
 `endif
 `ifdef N8_RBF_254
             8'd254:       begin snd_on = 1'b1; snd_level = snd_254; snd_chip = 3'd1;    end
