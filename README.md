@@ -454,6 +454,20 @@ generate `MAPROUT.BIN` with `hdl/tools/gen_maprout.py` (or edit an existing one 
 
 - [Edwin Lagos](https://www.facebook.com/edwinlagos78), for his feedback on the menu font.
 
+**Code contributions**
+
+- [SCano92](https://github.com/SCano92): the NSF music player with expansion sound chips ([#10](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/10)).
+- [Cappuccin0PT](https://github.com/Cappuccin0PT): mapper 208, Gouder's Street Fighter IV ([#6](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/6)).
+
+**Reports of cartridges that work** (with photos, see [Tested cartridges](#tested-cartridges))
+
+- [KRLP1](https://github.com/KRLP1): EverDrive-N8 Plus KY ([#1](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/1)).
+- orbitaretro: EverDrive-N8 Pro clone ([Emu-Land forum](https://www.emu-land.net/forum/index.php?topic=70437)).
+- [Kert](https://github.com/Kert): blue EverGenesis N8 ([#3](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/3)).
+- Angel Maya Marcelo: Krikzz's original EverDrive N8 ([Facebook group](https://www.facebook.com/groups/592467477571536/posts/3829041603914091/?comment_id=3829180850566833&reply_comment_id=3829234110561507)).
+- [SantiagoAcevedo](https://github.com/SantiagoAcevedo): SuperGame N8 PRO ([#8](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/8)).
+- [chipset-tech](https://github.com/chipset-tech): EverDive FC-N8 ([#15](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/15)).
+
 ## License
 
 Copyright © 2026 Luis Carlos Aycardi Salgado.
@@ -877,6 +891,20 @@ Para usar los RBF en el N8: copiar `hdl/out/1xx.RBF` a `EDFC/MAPS/` de la SD y g
 ## Agradecimientos
 
 - A [Edwin Lagos](https://www.facebook.com/edwinlagos78), por sus apreciaciones sobre la fuente del menú.
+
+**Aportes de código**
+
+- [SCano92](https://github.com/SCano92): el reproductor de música NSF con los chips de sonido de expansión ([#10](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/10)).
+- [Cappuccin0PT](https://github.com/Cappuccin0PT): el mapper 208, Street Fighter IV de Gouder ([#6](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/pull/6)).
+
+**Reportes de cartuchos que funcionan** (con fotos, ver [Cartuchos probados](#cartuchos-probados))
+
+- [KRLP1](https://github.com/KRLP1): EverDrive-N8 Plus KY ([#1](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/1)).
+- orbitaretro: EverDrive-N8 Pro clon ([foro de Emu-Land](https://www.emu-land.net/forum/index.php?topic=70437)).
+- [Kert](https://github.com/Kert): EverGenesis N8 azul ([#3](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/3)).
+- Angel Maya Marcelo: el EverDrive N8 original de Krikzz ([grupo de Facebook](https://www.facebook.com/groups/592467477571536/posts/3829041603914091/?comment_id=3829180850566833&reply_comment_id=3829234110561507)).
+- [SantiagoAcevedo](https://github.com/SantiagoAcevedo): SuperGame N8 PRO ([#8](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/8)).
+- [chipset-tech](https://github.com/chipset-tech): EverDive FC-N8 ([#15](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/15)).
 
 ## Licencia
 
