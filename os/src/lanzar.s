@@ -11,7 +11,7 @@
 ;   3. EDFC/MAPS/NNN.RBF: tiene que estar contiguo, porque se pasa al FPGA con una sola lectura múltiple;
 ;   4. configurar el FPGA desde la RAM (ram_config): mientras se configura no hay nada en $8000-$FFFF;
 ;   5. copiar la PRG por la ventana $4800 (reg 128) y la CHR por la PPU (reg 130);
-;   6. regs 132 (PRG), 133 (CHR), 134 (byte 6 de la cabecera), 141 (byte 8 NES 2.0: mapper alto y submapper), 136 (reset corto), 137 (volumen), marca de partida pendiente (con
+;   6. regs 132 (PRG), 133 (CHR), 134 (byte 6 de la cabecera), 141 (byte 8 NES 2.0: mapper alto y submapper), 136 (reset: opc_rst), 137 (volumen), marca de partida pendiente (con
 ;      pila), marca en_juego y, desde la RAM, reg 131 = mapper y salto al vector de reset del juego.
 ;      (con .nes, antes de esos registros: trucos Game Genie de EDFC/GG/<nombre>.txt sobre la PRG copiada, gg.s)
 ; Volumen del sonido de expansión (reg 137): el paso del chip del mapper (vol_reg: FDS, VRC6, VRC7, 5B, N163, MMC5); un mapper
@@ -33,7 +33,7 @@
         .import tramo_ini, tramo_sig, tr_lba, tr_n, tr_fin, fat_desp
         .importzp E_FIN, E_DATOS
         .import sd_multi_ini, sd_parar, sd_base
-        .import en_juego, vol_reg
+        .import en_juego, vol_reg, opc_rst
         .import partida_nombre, partida_preparar, partida_marcar, partida_pendiente, pt_sect_nueva, pt_eep_tam
         .import eep_cargar, eep_aviso, fds_carga, fds_pend, fds_bios, gg_aplicar
         .importzp sd_lba, nombre
@@ -477,9 +477,12 @@ lanzar:
         ldx     #REG_MAPPER_HI          ; siempre (también 0): que no quede el del juego anterior. Lo recoge el reg 131
         lda     l_n20
         jsr     fpga_reg
-        ldx     #REG_CART_CFG
-        lda     #0                      ; reset corto: el reset vuelve al OS
-        jsr     fpga_reg
+        ldx     #REG_CART_CFG               ; bit 0: 0 = cualquier RESET vuelve al OS; 1 = un RESET corto reinicia el juego y se
+        lda     opc_rst                     ; vuelve con RESET mantenido 3 s o tres seguidos (opción; con NSF, siempre 0: su
+        ldy     l_nsf                       ; pantalla dice «RESET: al menú»)
+        beq     :+
+        lda     #0
+:       jsr     fpga_reg
         lda     l_nsf                   ; NSF: el volumen que eligió nsf_prep
         beq     @vmap
         lda     nsf_volv

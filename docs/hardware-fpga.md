@@ -207,7 +207,10 @@ flancos de A12 (MMC3, MMC6, Namco 108 con IRQ, etc.) debe filtrarla.
 - Reset: `m2_ok` = M2 alto durante las últimas 4 muestras de `clk`; los /CE de PRG y PRG-RAM
   solo se activan con `m2_ok`. Si pasan 128 ciclos de `clk` sin flanco de M2 → se deshabilitan
   todas las memorias. Con CART_CFG.0 = 0 el mapper vuelve al menú tras 128 ciclos; con 1,
-  tras 2^25 ciclos (reset corto = reiniciar juego, largo = volver al menú).
+  tras 2^25 ciclos (reset corto = reiniciar juego, largo = volver al menú). **En nuestro RTL** (v1.2.1), con 1 el
+  reset largo es de 150 000 000 ciclos (3 s a 50 MHz) y también vuelve al menú el tercero de tres resets seguidos,
+  cada uno a menos de 2 s del anterior (la ráfaga del kit Lava RGB); en el menú no se cuentan. El OS propio escribe
+  1 con la opción «RESET reinicia el juego» (salvo con un NSF) y 0 sin ella; hdl/sim/tb_reset_largo.v.
 - **Reset**: si M2 deja de oscilar (botón RESET de la consola), un contador vuelve
   `map_idx` a 0xFF → regresa al menú. `m2_ok` bloquea los /CE hasta que M2 es estable.
 - Los 128 KB de PRG-RAM contienen datos del OS en los 64 KB altos: un mapper **no debe**

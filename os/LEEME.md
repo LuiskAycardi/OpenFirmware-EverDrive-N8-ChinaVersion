@@ -692,7 +692,16 @@ ninguna. Las filas 26-27 son la ayuda:
   Es independiente del anterior (los cuatro casos valen). Un reset estando en el menú no cambia.
 - **«Game Genie cheats» / «Trucos Game Genie» / «Truques Game Genie»:** **Sí** o **No** (de fábrica, **No**: bit 7 de `N8OP` +6 a 0). Con Sí,
   Start sobre un juego con archivo en `EDFC/GG` abre su pantalla de trucos y los trucos activados se aplican al lanzar (ver «Trucos Game Genie»). Su nota
-  (fila 24): «Start en un juego los abre».
+  (fila 25): «Start en un juego los abre».
+- **«RESET restarts game» / «RESET reinicia juego» / «RESET reinicia jogo»** (v1.2.1; fila 21, el valor en la misma fila,
+  columna 23): **Sí** o **No** (de fábrica, **No**). Se guarda en `N8OP` `+15` (0 o 1) con `+16` = `+15` + `$A5` (un
+  `N8OP` de antes, sin la suma, deja No) y va en `opc_rst`. El lanzador escribe en el **reg 136** (CART_CFG) ese valor
+  (con un NSF, siempre 0: su pantalla dice «RESET: al menú»). Con 1, la FPGA (`n8_os_iface.v`) solo vuelve al menú con
+  RESET mantenido **3 s** o con el tercero de **tres resets seguidos** (menos de 2 s entre ellos: la ráfaga del kit Lava
+  al mantener Select+A); un RESET corto reinicia el juego como el cartucho original. Su nota: «Mantén RESET 3 s: al
+  menú». Su etiqueta y su nota no están en `textos.json` (el bloque de idioma llega a 127 textos) sino en el overlay de
+  opciones (`prop_lo/hi`, textos `$F0`-`$F1`, `txt_x`). Los textos «Pulsa RESET antes de apagar» (a26) y la línea de
+  RESET de Controles (c7) dicen ahora «Mantén RESET…»: valen con la opción y sin ella.
 - **«Expansion audio volume» / «Volumen expansión de audio» / «Volume do áudio extra»:** una **página** (A o ▶ la abren;
   B o Start vuelven a las opciones con «Volumen» elegido). Título (el de la opción), seis filas (7, 9, ... 17), una por
   chip: el nombre fijo (**FDS**, **VRC6**, **VRC7**, **5B**, **N163**, **MMC5**, sin traducir) desde la columna 2, el
@@ -709,16 +718,16 @@ ninguna. Las filas 26-27 son la ayuda:
 luego Select+A).
 
 **VBlank:** con la pantalla encendida solo se repinta lo que cambia, no la pantalla entera: el valor que se toca (en rojo) o, al cambiar de opción, la etiqueta y el valor de la de antes, los de la nueva y cada línea de la
-descripción, cada cosa en su fotograma (cuatro seguidos; lo pulsado entretanto se lee después); las páginas enteras (entrar en las opciones, cambiar de
+descripción (una línea, la 25; v1.2.1), cada cosa en su fotograma (lo pulsado entretanto se lee después); las páginas enteras (entrar en las opciones, cambiar de
 idioma, abrir y cerrar Controles, Acerca de o Volumen) se pintan con la pantalla apagada. La página de volumen es el mismo
-bucle que las opciones con otros índices: las filas de los chips son las opciones 9-14 (`opc_sel`), con su fila en lugar
+bucle que las opciones con otros índices: las filas de los chips son las opciones 10-15 (`opc_sel`), con su fila en lugar
 de etiqueta y valor (`vol_fila`).
 
 - Se guarda al salir en el banco 8 (`$6120`: `N8OP`; `+4` paso del FDS 0-8 y `+5` suma `$5A` + paso; **opciones** en `+6`
   (bit 0 = diagnóstico, bit 1 = 1 para no abrir el último juego al encender, bits 2-3 = tema de colores, **bits 4-5 =
   idioma**: 0 inglés, 1 español, 2 portugués, el 3 no existe y vale inglés, **bit 6 = 1 para no volver al juego tras
   RESET**, **bit 7 = 1 con los trucos Game Genie activados**, de fábrica 0) y `+7` suma de las opciones + `$A5`; **`+8..+13` los pasos (0-8) de FDS, VRC6, VRC7, 5B, N163 y MMC5** y
-  `+14` = `$5A` + su suma). `+4`/`+5` se siguen escribiendo (con el paso del FDS) para que un OS de la v1.0.0 los lea.
+  `+14` = `$5A` + su suma; **`+15` RESET reinicia el juego** (0 o 1) y `+16` = `+15` + `$A5`). `+4`/`+5` se siguen escribiendo (con el paso del FDS) para que un OS de la v1.0.0 los lea.
   `opc_cargar` (`principal.s`) lo lee en cada arranque, antes del modo banco: sin firma o con la suma de `+4` mal, el
   calibrado (4) en los seis y las opciones de fábrica (diagnóstico oculto, último juego sí en los dos, colores clásicos,
   **inglés**); con la suma de `+14` mal (un `N8OP` de la v1.0.0, un solo paso) o algún paso mayor que 8, los seis

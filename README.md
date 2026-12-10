@@ -307,8 +307,8 @@ Everything is done with controller 1.
 
 | In a game | |
 |---|---|
-| Console **RESET** button | Back to the menu, with the cursor on the game. It **saves** the battery save and whatever the game wrote to an FDS disk |
-| **Lava RGB kit** (controller reset) | Hold **Select for 2.5 s**, then **Select + A for 5 s**: same as RESET |
+| Console **RESET** button | Back to the menu, with the cursor on the game. It **saves** the battery save and whatever the game wrote to an FDS disk. With the option **RESET restarts game**, a short press restarts the game like the original cartridge, and you go back to the menu by **holding RESET 3 s** (or with three quick presses) |
+| **Lava RGB kit** (controller reset) | Hold **Select for 2.5 s**, then **Select + A for 5 s**: same as RESET (with **RESET restarts game**, its burst of resets also takes you back to the menu; Select + A for about 1 s only restarts the game) |
 | **B + Select** ~1 s (FDS disks) | Flip the disk by hand, for the few disks with the same ID on both sides (normally sides switch automatically) |
 
 - **Switching off:** battery saves are also kept if you switch off inside the game (written at the next power-on: "Game saved"). What the game writes to an **FDS disk** and to the **EEPROM** of the Bandai games
@@ -352,6 +352,7 @@ ones; 8-letter codes patch every 8 KiB page where the compare byte matches. Deta
 | **Last game at power-on** | Yes / No | At power-on the menu opens the last game's folder with the cursor on it. With No, it opens the root |
 | **Last game after RESET** | Yes / No | When a game goes back to the menu with RESET, the menu opens its folder with the cursor on it. With No, it opens the root (the battery save is written anyway) |
 | **Game Genie cheats** | Yes / No | **No by default.** With Yes, Start on a game with a file in `EDFC/GG` opens its cheats screen and the active cheats are applied when launching (see [Game Genie cheats](#game-genie-cheats)) |
+| **RESET restarts game** | Yes / No | **No by default** (any RESET goes back to the menu). With Yes, a short RESET restarts the game like the original cartridge; **hold RESET 3 s**, or press it three times in a row, to go back to the menu (the Lava RGB kit's controller reset does the latter). NSF files always go back to the menu |
 | **Expansion audio volume** | page: FDS, VRC6, VRC7, 5B, N163, MMC5, each −4 … 0 … +4 | Cartridge sound volume against the console's, **per chip**. 0 = calibrated (games without a chip are unchanged). Only heard on a Famicom or a modded NES |
 | **Controls** | | Button summary |
 | **About** | | Version, developer, licence and links |
@@ -787,8 +788,8 @@ Todo se maneja con el mando 1.
 
 | Durante el juego | |
 |---|---|
-| Botón **RESET** de la consola | Volver al menú, con el cursor sobre el juego. **Guarda** la partida con pila y lo que el juego haya escrito en un disco FDS |
-| **Kit Lava RGB** (reset por mando) | Mantener **Select 2,5 s** y luego **Select + A 5 s**: hace lo mismo que RESET |
+| Botón **RESET** de la consola | Volver al menú, con el cursor sobre el juego. **Guarda** la partida con pila y lo que el juego haya escrito en un disco FDS. Con la opción **RESET reinicia el juego**, un toque corto reinicia el juego como el cartucho original, y se vuelve al menú **manteniendo RESET 3 s** (o con tres toques seguidos) |
+| **Kit Lava RGB** (reset por mando) | Mantener **Select 2,5 s** y luego **Select + A 5 s**: hace lo mismo que RESET (con **RESET reinicia el juego**, su ráfaga de resets también lleva al menú; Select + A solo un segundo, más o menos, solo reinicia el juego) |
 | **B + Select** ~1 s (discos FDS) | Dar la vuelta al disco a mano, para los pocos discos con el mismo ID en las dos caras (normalmente el cambio de cara es automático) |
 
 - **Apagar:** las partidas con pila se guardan también si apagas dentro del juego (al encender sale «Partida
@@ -832,6 +833,7 @@ o en `$C000-$FFFF` si es mayor; los de 8 letras parchean cada página de 8 KiB d
 | **Último juego al encender** | Sí / No | Al encender, el menú abre la carpeta del último juego con el cursor sobre él. Con No, abre la raíz |
 | **Último juego tras RESET** | Sí / No | Al volver de un juego con RESET, el menú abre su carpeta con el cursor sobre él. Con No, abre la raíz (la partida se guarda igual) |
 | **Trucos Game Genie** | Sí / No | **De fábrica, No.** Con Sí, Start sobre un juego con archivo en `EDFC/GG` abre su pantalla de trucos y los trucos activados se aplican al lanzar (ver [Trucos Game Genie](#trucos-game-genie)) |
+| **RESET reinicia el juego** | Sí / No | **De fábrica, No** (cualquier RESET vuelve al menú). Con Sí, un RESET corto reinicia el juego como el cartucho original; para volver al menú, **mantén RESET 3 s** o púlsalo tres veces seguidas (es lo que hace el reset por mando del kit Lava RGB). Los NSF siempre vuelven al menú |
 | **Volumen expansión de audio** | página: FDS, VRC6, VRC7, 5B, N163, MMC5, cada uno −4 … 0 … +4 | Volumen del sonido del cartucho frente al de la consola, **por chip**. 0 = calibrado (los juegos sin chip no cambian). Solo se oye en la Famicom o en una NES modificada |
 | **Controles** | | Resumen de los botones |
 | **Acerca de** | | Versión, desarrollador, licencia y enlaces |
