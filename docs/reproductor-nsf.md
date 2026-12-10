@@ -88,9 +88,15 @@ Compilado con Quartus II 13.0sp1: 2 545 elementos lógicos (55 % del EP2C5), tie
 Banco de 4 KiB en `$F000`. Mientras suena, `$8000-$FFFF` es del NSF: el núcleo (en `$5400`) pone los bancos, llama a
 INIT y a PLAY una vez por fotograma (medido con el *sprite 0 hit*, o con el vblank), lleva el reloj, lee el mando y
 hace la pausa. La pantalla en vivo: tras PLAY, en el vblank, el núcleo pone un momento el banco del reproductor en la
-ventana de PLAY (comprueba antes con una suma que sigue el banco de INIT), llama a `vivo` (código que no depende de
-dónde está) y vuelve a poner el del NSF. `vivo` alterna: un fotograma las tres filas de barras (preparadas fuera del
-vblank) y el siguiente el reloj, el botón y el avance.
+ventana de PLAY (comprueba antes, fuera del vblank, con una suma que sigue el banco de INIT), llama a `vivo` (código
+que no depende de dónde está) y vuelve a poner el del NSF. `vivo` va en ciclos de 4 fotogramas: en uno el reloj, el
+botón y el avance (y prepara las barras fuera del vblank) y en cada uno de los otros tres una fila de barras, así que
+cada vblank escribe como mucho unos 32 bytes. Si PLAY acaba ya dentro del vblank (un fotograma pesado), no se sabe
+cuánto queda de él: ese fotograma no toca la pantalla (el reloj no se atrasa). Escribir fuera del vblank, con la PPU
+dibujando, deja artefactos en la pantalla y en la CHR-RAM (la fuente), que se acumulan: pasaba con las tres filas de
+barras a la vez, que casi llenaban el vblank (*Gimmick!* al cambiar de pista), y con un PLAY de unos 26 700 ciclos
+(un NSF del N163 hacia el segundo 38). En EmuDrive, la última escritura queda ahora en la línea 250 (el vblank acaba
+en la 261).
 
 ## Limitaciones
 

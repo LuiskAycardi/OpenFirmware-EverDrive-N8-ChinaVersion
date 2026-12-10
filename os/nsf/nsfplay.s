@@ -99,16 +99,18 @@ n_bucle:
         bne     n_esp
 n_play: jsr     $0000                   ; PLAY
         inc     n_cuadros               ; para el reloj de `vivo`
-n_esp:  bit     PPUSTATUS               ; el vblank de este fotograma (si ya pasó, sin pantalla esta vez)
-        bmi     @vb
-        bvs     n_esp
-        bvc     n_mando
-@vb:    lda     n_vivo
+n_esp:  bit     PPUSTATUS               ; ¿PLAY acabó ya dentro del vblank? no se sabe cuánto queda: este fotograma
+        bmi     n_mando                 ; sin pantalla (el reloj no se atrasa: n_cuadros lleva la cuenta)
+        lda     n_vivo
         beq     n_mando
-        jsr     n_suma                  ; ¿la ventana de PLAY sigue con su banco?
+        jsr     n_suma                  ; ¿la ventana de PLAY sigue con su banco? (antes del vblank: no le quita tiempo)
         cmp     n_firma
         bne     n_mando
-        lda     #127                    ; el reproductor en la ventana de PLAY: `vivo` (reloj, mando, pantalla)
+@vb:    bit     PPUSTATUS               ; el vblank de este fotograma (si ya pasó, sin pantalla esta vez)
+        bmi     @vv
+        bvs     @vb
+        bvc     n_mando
+@vv:    lda     #127                    ; el reproductor en la ventana de PLAY: `vivo` (reloj, mando, pantalla)
 n_v1:   sta     BANCOS
 n_vpic: jsr     $0000
         lda     n_vbank                 ; y el banco del NSF otra vez
@@ -171,7 +173,7 @@ n_bw:     .res 1                        ; ancho de cada barra (2 o 3 tiles)
 n_bsep:   .res 1                        ; 1 = un tile de separación
 n_breg:   .res MAX_BAR                  ; registro de nivel de cada una ($58xx)
 n_bl:     .res MAX_BAR                  ; su nivel en este fotograma
-n_vez:    .res 1                        ; `vivo` alterna: 1 reloj, botón y avance (y prepara las barras); 0 las barras
+n_vez:    .res 1                        ; `vivo` en 4 fotogramas (n_vez & 3): 0 reloj, botón y avance (y prepara las barras); 1-3 una fila de barras
 n_blen:   .res 1                        ; bytes de cada fila de barras
 n_buf:    .res 96                       ; las tres filas de las barras, listas para la PPU
 nucleo_fin:
@@ -236,20 +238,26 @@ vivo:   lda     n_cuadros               ; el reloj: los fotogramas tocados desde
 @boton: ldx     #127
         stx     BANCOS + 7
         jmp     boton
-@reloj: lda     n_vez                   ; un fotograma sí y otro no (el vblank no da para todo)
-        eor     #1
-        sta     n_vez
-        bne     @texto
-        ldx     #0                      ; ---- las barras, ya preparadas en n_buf
+@reloj: lda     n_vez                   ; en 4 fotogramas: el texto (y prepara las barras) y una fila de barras en
+        inc     n_vez                   ; cada uno de los otros tres: así cada vblank escribe como mucho unos 32
+        and     #3                      ; bytes y no se pasa del vblank (con las tres filas a la vez, casi lo llenaba)
+        beq     @texto
+        tay                             ; ---- la fila Y (1-3) de las barras, ya preparadas en n_buf
         lda     n_bx0
         clc
-        adc     #<P_BARRAS
-        sta     n_t2
-        lda     #3
-        sta     n_t1
-@fb:    lda     #>P_BARRAS
-        sta     PPUADDR
-        lda     n_t2
+        adc     #<(P_BARRAS - 32)
+        ldx     #0                      ; X = la fila en n_buf (n_blen bytes cada una)
+@fy:    adc     #32                     ; (C = 0: la dirección no pasa de $FF ni X de 96)
+        dey
+        beq     @fw
+        pha
+        txa
+        adc     n_blen
+        tax
+        pla
+        bne     @fy
+@fw:    ldy     #>P_BARRAS
+        sty     PPUADDR
         sta     PPUADDR
         ldy     n_blen
 :       lda     n_buf,x
@@ -257,12 +265,6 @@ vivo:   lda     n_cuadros               ; el reloj: los fotogramas tocados desde
         inx
         dey
         bne     :-
-        lda     n_t2
-        clc
-        adc     #32
-        sta     n_t2
-        dec     n_t1
-        bne     @fb
         lda     #0
         sta     PPUSCROLL
         sta     PPUSCROLL
