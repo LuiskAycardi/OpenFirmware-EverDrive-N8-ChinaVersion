@@ -308,9 +308,9 @@ Everything is done with controller 1.
 ## NSF music player
 
 Opening an `.nsf` file plays it on the console, with the expansion sound chips it declares (VRC6, MMC5, Namco 163,
-Sunsoft 5B): title, author, track, clock, a level bar per channel, auto-advance and pause, in the menu language.
-It needs `EDFC/NSFPLAY.BIN` and `EDFC/MAPS/107.RBF` from the zip. NSFs with the FDS or VRC7 chip are not supported
-yet. Contributed by [SCano92](https://github.com/SCano92); details in [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
+Sunsoft 5B, or VRC7 on its own): title, author, track, clock, a level bar per channel, auto-advance and pause, in the menu language.
+It needs `EDFC/NSFPLAY.BIN`, `EDFC/MAPS/107.RBF` and `EDFC/MAPS/108.RBF` (the one with the VRC7) from the zip. NSFs
+with the FDS chip are not supported yet. Contributed by [SCano92](https://github.com/SCano92); details in [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
 
 ## Game Genie cheats
 
@@ -778,9 +778,9 @@ Todo se maneja con el mando 1.
 ## Reproductor de música NSF
 
 Abrir un archivo `.nsf` lo reproduce en la consola con los chips de sonido de expansión que declare (VRC6, MMC5,
-Namco 163, Sunsoft 5B): título, autor, pista, reloj, una barra de volumen por canal, avance automático y pausa, en
-el idioma del menú. Necesita `EDFC/NSFPLAY.BIN` y `EDFC/MAPS/107.RBF` del zip. Los NSF con el chip del FDS o el VRC7
-aún no van. Aporte de [SCano92](https://github.com/SCano92); detalles en [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
+Namco 163, Sunsoft 5B, o el VRC7 solo): título, autor, pista, reloj, una barra de volumen por canal, avance automático y pausa, en
+el idioma del menú. Necesita `EDFC/NSFPLAY.BIN`, `EDFC/MAPS/107.RBF` y `EDFC/MAPS/108.RBF` (el del VRC7) del zip. Los NSF
+con el chip del FDS aún no van. Aporte de [SCano92](https://github.com/SCano92); detalles en [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
 
 ## Trucos Game Genie
 

@@ -18,7 +18,7 @@
 ; Pantalla: la fuente del OS (fuente.glf: 1 plano; aquí $20-$7A y los glifos altos de `altas` en los tiles $80 + índice) en blanco y, desde $A0, los tiles que
 ; arma gen_pantalla.py (pantalla.inc): letras rojas, letras de los recuadros negros, barras, botones y la banda roja.
 ; Paletas: 0 blanco/rojo/negro, 1 blanco/negro/amarillo (barras), 2 verde/gris/negro («Auto»), 3 celeste/blanco/negro
-; (botones), sobre el azul. Las barras son el nivel 0-3 de cada canal que da el 107.RBF en $5810-$5837.
+; (botones), sobre el azul. Las barras son el nivel 0-3 de cada canal que da el 107.RBF (o el 108) en $5810-$583D.
 
         .setcpu "6502"
         .import __NUCLEO_LOAD__, __NUCLEO_RUN__, __NUCLEO_SIZE__, __NUCLEOV_RUN__, __NUCLEOV_SIZE__
@@ -49,7 +49,7 @@ CAB_COP   = CAB + $4E
 CAB_BAN   = CAB + $70
 CAB_REG   = CAB + $7A
 CAB_CHIP  = CAB + $7B
-SUENA     = $FF00               ; chips que suenan (bits como CAB_CHIP; lo escribe el OS: con el 107.RBF)
+SUENA     = $FF00               ; chips que suenan (bits como CAB_CHIP; lo escribe el OS: los del 107.RBF o el VRC7 del 108)
 
 ; Posiciones en la pantalla
 P_PISTA   = $2167               ; fila 11, columna 7: «1 / 60»
@@ -59,7 +59,7 @@ P_BARRAS  = $21A0               ; fila 13: la de arriba de las barras (+ columna
 P_NOMBRES = $2200               ; fila 16: los nombres de los canales (y la 17 si van muy juntas)
 P_AUTO    = $2248               ; fila 18, columna 8
 P_ICONO   = $22AF               ; filas 21-22, columnas 15-16: ▶ o ❚❚
-NIVELES   = $5800               ; (107.RBF) $5810-$5837: nivel 0-3 de cada canal
+NIVELES   = $5800               ; (107.RBF y 108.RBF) $5810-$583D: nivel 0-3 de cada canal
 MAX_BAR   = 15
 
         .include "pantalla.inc"
@@ -70,6 +70,7 @@ MAX_BAR   = 15
 p:      .res 2
 n:      .res 1
 t:      .res 1
+q:      .res 2                  ; barras: la segunda letra y cuántos canales quedan del grupo
 
 ; ---------------------------------------------------------------------------------------- núcleo en la RAM
 .segment "NUCLEO"
@@ -614,7 +615,18 @@ empezar:
         sta     $E000
         cpx     #10
         bne     :-
-@n5b:
+@n5b:   lda     n
+        and     #$02                    ; VRC7 (108.RBF): las teclas de los 6 canales, soltadas
+        beq     @nv7
+        ldx     #5
+:       txa
+        ora     #$20
+        sta     $9010
+        lda     #0
+        sta     $9030
+        dex
+        bpl     :-
+@nv7:
         ; los bancos del NSF
         ldx     #7
         lda     #0
@@ -1004,38 +1016,40 @@ avanza: inc     p                       ; p++ (no toca A ni Y)
 ; Las barras: los 5 canales de la consola y los de los chips que suenan (hasta MAX_BAR), con su ancho y nombres.
 ; Nombres en $0700 mientras tanto (primeras letras y segundas; la RAM del NSF se borra al empezar la pista).
 NOMBRES_T = $0700
-barras: ldx     #0
-@apu:   lda     apu_reg,x
-        sta     n_breg,x
-        lda     apu_nom,x
-        sta     NOMBRES_T,x
-        lda     apu_nom+5,x
-        sta     NOMBRES_T+MAX_BAR,x
-        inx
-        cpx     #5
-        bne     @apu
-        stx     n_nb
+barras: lda     #0
+        sta     n_nb
         lda     CAB_CHIP
         and     SUENA
+        ora     #$80                    ; $80: la consola, siempre
         sta     t
         ldy     #0
 @cc:    lda     canales,y               ; bit del chip; 0 = fin
         beq     @fin
         and     t
         beq     @sig
-        ldx     n_nb
+        lda     canales+1,y             ; registro de nivel del primer canal del grupo
+        sta     n
+        lda     canales+3,y             ; su segunda letra
+        sta     q
+        lda     canales+4,y             ; canales del grupo
+        sta     q+1
+@uno:   ldx     n_nb
         cpx     #MAX_BAR
         bcs     @fin
-        lda     canales+1,y
+        lda     n
         sta     n_breg,x
         lda     canales+2,y
         sta     NOMBRES_T,x
-        lda     canales+3,y
+        lda     q
         sta     NOMBRES_T+MAX_BAR,x
         inc     n_nb
+        inc     n                       ; el siguiente: registro y segunda letra + 1
+        inc     q
+        dec     q+1
+        bne     @uno
 @sig:   tya
         clc
-        adc     #4
+        adc     #5
         tay
         bne     @cc
 @fin:   lda     #3                      ; ancho: hasta 8 canales 3 + 1; hasta 10, 2 + 1; más, 2 + 0
@@ -1207,16 +1221,16 @@ atributos:
 guiones: .byte "--:--"
 .segment "RODATA"
 bits:    .byte $01, $02, $04, $08, $10, $20
-; La consola: registro de nivel ($58xx) y nombres (primeras letras, luego segundas)
-apu_reg: .byte $10, $11, $12, $13, $14
-apu_nom: .byte "PPTND", "12RSM"
-; Canales de los chips: bit del chip en CAB_CHIP, registro de nivel ($58xx) y dos letras. Orden: VRC6, MMC5, N163, 5B.
+; Canales, en grupos: bit del chip en CAB_CHIP ($80: la consola), registro de nivel ($58xx) y dos letras del primero y
+; cuántos son (los siguientes: registro y segunda letra + 1). Orden: la consola, VRC6, VRC7 (solo con el 108.RBF),
+; MMC5, N163, 5B.
 canales:
-        .byte $01, $20, "V1",  $01, $21, "V2",  $01, $22, "VS"
-        .byte $08, $23, "M1",  $08, $24, "M2",  $08, $25, "MP"
-        .byte $10, $30, "N1",  $10, $31, "N2",  $10, $32, "N3",  $10, $33, "N4"
-        .byte $10, $34, "N5",  $10, $35, "N6",  $10, $36, "N7",  $10, $37, "N8"
-        .byte $20, $26, "SA",  $20, $27, "SB",  $20, $28, "SC"
+        .byte $80, $10, "P1", 2,  $80, $12, "TR", 1,  $80, $13, "NS", 1,  $80, $14, "DM", 1
+        .byte $01, $20, "V1", 2,  $01, $22, "VS", 1
+        .byte $02, $38, "F1", 6
+        .byte $08, $23, "M1", 2,  $08, $25, "MP", 1
+        .byte $10, $30, "N1", 8
+        .byte $20, $26, "SA", 3
         .byte 0
 ; Nombres de los chips de expansión (bits 0-5 del byte $7B de la cabecera)
 ch_nom: .byte "VRC6", 0, "VRC7", 0, "FDS", 0, "MMC5", 0, "N163", 0, "5B", 0
