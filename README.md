@@ -13,7 +13,15 @@ here: **our own OS** (menu in English, Spanish and Portuguese, battery saves, Fa
 **199 mappers** in Verilog. Clean-room implementation, validated against the Mesen2 emulator with synthetic-ROM
 fuzzing, simulation testbenches and real games on the console.
 
-> 🛠️ **Latest version: v1.1.1 (3 Dec 2026), minor revision.** New **mapper 208** (Gouder's Street Fighter IV,
+> 🚀 **Latest version: v1.2.0 (10 Dec 2026).** **NES 2.0** headers (mappers 256-767 and submappers; new mappers 268,
+> 286 and 319), an **NSF music player** with expansion sound chips (contributed by SCano92), a new **224-character
+> menu font** (Windows-1252: accents for most Western European languages) with the selected row painted red by the
+> FPGA, the game information line in its own colour (issue #16), **Game Genie** cheats you can switch on and off per
+> game from the menu (and a global option, off by default), and ▲▼ that move to the next / previous page. Two more
+> cartridges confirmed. Download it from [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); what is new in every version is in
+> [CHANGELOG.md](CHANGELOG.md).
+>
+> 🛠️ **v1.1.1 (3 Dec 2026), minor revision.** New **mapper 208** (Gouder's Street Fighter IV,
 > contributed by Cappuccin0PT) and a fix for **mapper 51** (the 11-in-1 Ball Games / Side Pocket multicart did not
 > start). Download it from [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); what is new in every version is in
 > [CHANGELOG.md](CHANGELOG.md).
@@ -193,10 +201,12 @@ work: rename them to `.srm` and put them in `EDFC/SAVE/`.
 ├── EDFC/                  ← from the zip, copied first
 │   ├── OS.BIN             the menu
 │   ├── LANG.BIN           Spanish and Portuguese
+│   ├── NSFPLAY.BIN        the NSF music player
 │   ├── MAPROUT.BIN        which RBF each mapper uses
 │   ├── DISKSYS.ROM        ← YOUR FDS BIOS (not in the zip)
 │   ├── MAPS/
 │   │   ├── 100.RBF … 106.RBF   mappers
+│   │   ├── 107.RBF        the NSF music player
 │   │   ├── 254.RBF        Famicom Disk System
 │   │   └── 255.RBF        the menu's FPGA
 │   └── SAVE/              saves (.srm)
@@ -294,6 +304,13 @@ Everything is done with controller 1.
 - **Nothing is launched while Select is held**, so the Lava kit reset never opens a game by mistake. Select + B does
   not reset.
 - The "Controls" screen in the Options shows this summary on the console itself.
+
+## NSF music player
+
+Opening an `.nsf` file plays it on the console, with the expansion sound chips it declares (VRC6, MMC5, Namco 163,
+Sunsoft 5B): title, author, track, clock, a level bar per channel, auto-advance and pause, in the menu language.
+It needs `EDFC/NSFPLAY.BIN` and `EDFC/MAPS/107.RBF` from the zip. NSFs with the FDS or VRC7 chip are not supported
+yet. Contributed by [SCano92](https://github.com/SCano92); details in [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
 
 ## Game Genie cheats
 
@@ -517,7 +534,15 @@ sus dos versiones: **Famicom y NES**. Todo lo que el cartucho lee de la microSD 
 Verilog. Implementación clean room, validada contra el emulador Mesen2 con fuzz de ROMs sintéticas, bancos de
 simulación y juegos reales en la consola.
 
-> 🛠️ **Última versión: v1.1.1 (03-12-2026), revisión menor.** Nuevo **mapper 208** (Street Fighter IV de Gouder,
+> 🚀 **Última versión: v1.2.0 (10-12-2026).** Cabeceras **NES 2.0** (mappers 256-767 y submappers; mappers nuevos 268,
+> 286 y 319), **reproductor de música NSF** con los chips de sonido de expansión (aporte de SCano92), **fuente nueva
+> del menú de 224 caracteres** (Windows-1252: los acentos de casi todas las lenguas de Europa occidental) con la fila
+> elegida pintada en rojo por la FPGA, la línea de información del juego en su propio color (issue #16), trucos
+> **Game Genie** que se activan y desactivan por juego desde el menú (y una opción global, apagada de fábrica), y ▲▼
+> que pasan a la página siguiente o anterior. Dos cartuchos más confirmados. Descárgala en [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases);
+> las novedades de todas las versiones están en [CHANGELOG.md](CHANGELOG.md).
+>
+> 🛠️ **v1.1.1 (03-12-2026), revisión menor.** Nuevo **mapper 208** (Street Fighter IV de Gouder,
 > aporte de Cappuccin0PT) y arreglo del **mapper 51** (el multijuego 11-in-1 Ball Games / Side Pocket no arrancaba).
 > Descárgala en [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); las novedades de todas las versiones están en
 > [CHANGELOG.md](CHANGELOG.md).
@@ -646,10 +671,12 @@ de los emuladores sirven: cámbiales la extensión a `.srm` y ponlas en `EDFC/SA
 ├── EDFC/                  ← del zip, copiada la primera
 │   ├── OS.BIN             el menú
 │   ├── LANG.BIN           español y portugués
+│   ├── NSFPLAY.BIN        el reproductor de música NSF
 │   ├── MAPROUT.BIN        qué RBF usa cada mapper
 │   ├── DISKSYS.ROM        ← TU BIOS FDS (no viene en el zip)
 │   ├── MAPS/
 │   │   ├── 100.RBF … 106.RBF   mappers
+│   │   ├── 107.RBF        el reproductor de música NSF
 │   │   ├── 254.RBF        Famicom Disk System
 │   │   └── 255.RBF        el FPGA del menú
 │   └── SAVE/              partidas (.srm)
@@ -747,6 +774,13 @@ Todo se maneja con el mando 1.
 - **Con Select pulsado no se lanza nada**, para que el reset del kit Lava no abra un juego por error. Select + B no
   resetea.
 - La pantalla «Controles» de las Opciones muestra este resumen en la propia consola.
+
+## Reproductor de música NSF
+
+Abrir un archivo `.nsf` lo reproduce en la consola con los chips de sonido de expansión que declare (VRC6, MMC5,
+Namco 163, Sunsoft 5B): título, autor, pista, reloj, una barra de volumen por canal, avance automático y pausa, en
+el idioma del menú. Necesita `EDFC/NSFPLAY.BIN` y `EDFC/MAPS/107.RBF` del zip. Los NSF con el chip del FDS o el VRC7
+aún no van. Aporte de [SCano92](https://github.com/SCano92); detalles en [docs/reproductor-nsf.md](docs/reproductor-nsf.md).
 
 ## Trucos Game Genie
 
