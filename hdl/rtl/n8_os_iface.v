@@ -191,7 +191,10 @@ module n8_os_iface (
     initial begin rd_s = 3'b111; nt_fila = 5'd0; nt_vigente = 7'd0; end
     always @(posedge clk) begin
         rd_s <= {rd_s[1:0], ppu_rd_n};
-        if (rd_s == 3'b000 && ppu_a[13] && ppu_a[9:6] != 4'b1111) begin
+        // Solo en el flanco de bajada de /RD (como read_event del MMC5): las líneas A0-A7 que ve la FPGA llevan la
+        // dirección al principio de la lectura y luego el dato (el número de tile); muestrear durante toda la lectura
+        // cogía el dato como fila (probado en la NES el 09-12: letras sueltas en rojo).
+        if (rd_s[2:1] == 2'b10 && ppu_a[13] && ppu_a[9:6] != 4'b1111) begin
             nt_fila    <= ppu_a[9:5];
             nt_vigente <= 7'd127;
         end else if (nt_vigente != 7'd0)
