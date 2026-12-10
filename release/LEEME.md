@@ -13,7 +13,12 @@ cartucho lee de la tarjeta sale de nuestro repositorio, **sin ningún archivo de
   (`EDFC/MAPS/254.RBF`) y su tabla (`EDFC/MAPROUT.BIN`).
 
 Del cartucho solo se usa su **BIOS** (en la memoria flash del propio cartucho), que no se toca. **Es la primera
-versión estable.** Novedades de la v1.1.1 (revisión menor): **mapper 208** (Street Fighter IV de Gouder, aporte de
+versión estable.** Novedades de la v1.2.0: cabeceras **NES 2.0** (mappers 256-767 y submappers; mappers nuevos
+268, 286 y 319; 199 mappers), **reproductor de música NSF** (`EDFC/NSFPLAY.BIN` y `EDFC/MAPS/107.RBF`, aporte de
+SCano92), **fuente de 224 caracteres** (Windows-1252) con la fila elegida en rojo por la FPGA, la línea de
+información del juego en su color, trucos **Game Genie** activables por juego desde el menú (opción global en
+Opciones, **apagada de fábrica**) y ▲▼ que pasan de página. **Cambian todos los RBF**: copia la carpeta `EDFC` entera.
+Novedades de la v1.1.1 (revisión menor): **mapper 208** (Street Fighter IV de Gouder, aporte de
 Cappuccin0PT) y arreglo del **mapper 51** (el multijuego 11-in-1 Ball Games / Side Pocket no arrancaba); 196 mappers.
 Novedades de la v1.1.0:
 
@@ -40,7 +45,12 @@ the factory**:
   (`EDFC/MAPS/254.RBF`) and their table (`EDFC/MAPROUT.BIN`).
 
 Only the cartridge's **BIOS** (in the cartridge's own flash memory) is used, and it is left untouched. **This is the
-first stable version.** New in v1.1.1 (minor revision): **mapper 208** (Gouder's Street Fighter IV, contributed by
+first stable version.** New in v1.2.0: **NES 2.0** headers (mappers 256-767 and submappers; new mappers 268, 286
+and 319; 199 mappers), an **NSF music player** (`EDFC/NSFPLAY.BIN` and `EDFC/MAPS/107.RBF`, contributed by SCano92),
+a **224-character font** (Windows-1252) with the selected row painted red by the FPGA, the game information line in
+its own colour, **Game Genie** cheats switchable per game from the menu (global option in Options, **off by
+default**) and ▲▼ that move between pages. **All RBF files change**: copy the whole `EDFC` folder.
+New in v1.1.1 (minor revision): **mapper 208** (Gouder's Street Fighter IV, contributed by
 Cappuccin0PT) and a fix for **mapper 51** (the 11-in-1 Ball Games / Side Pocket multicart did not start); 196 mappers.
 New in v1.1.0:
 
@@ -79,7 +89,7 @@ New in v1.1.0:
 **ES**
 - Un **EverDrive N8** de NES o de Famicom: un clon chino o el N8 original de Krikzz. Probado y funcionando en: **EverDrive-N8 China
   Version** de NES (placa `V2.0 2025-1`, `WB211982`), **EverGenesis-N8** de Famicom (placa `V3.1 2024.07`),
-  **EverDrive-N8 Plus Low Power Consumption**, **EverDrive-N8 Plus KY**, **EverDrive-N8 Pro** (clon), **EverGenesis N8** azul de Famicom y el **EverDrive N8 original de Krikzz** (placa `V1.1 14.12.12`). Fotos en el
+  **EverDrive-N8 Plus Low Power Consumption**, **EverDrive-N8 Plus KY**, **EverDrive-N8 Pro** (clon), **EverGenesis N8** azul de Famicom, el **SuperGame N8 PRO** (clon), el **EverDive FC-N8** de Famicom y el **EverDrive N8 original de Krikzz** (placa `V1.1 14.12.12`). Fotos en el
   README del repositorio. **No sirve para el EverDrive N8 PRO de Krikzz.**
 - Una **microSD SDHC de 4 a 32 GB** (también vale una SDSC de 2 GB o menos). Las de 64 GB o más vienen en exFAT:
   sirven si se formatean en FAT32 (ver abajo), pero no hacen falta.
@@ -89,7 +99,7 @@ New in v1.1.0:
 **EN**
 - An **EverDrive N8**, NES or Famicom: a Chinese clone or Krikzz's original N8. Tested and working on: the NES **EverDrive-N8
   China Version** (board `V2.0 2025-1`, `WB211982`), the Famicom **EverGenesis-N8** (board `V3.1 2024.07`), the
-  **EverDrive-N8 Plus Low Power Consumption**, the **EverDrive-N8 Plus KY**, the **EverDrive-N8 Pro** (clone), the blue Famicom **EverGenesis N8** and **Krikzz's original EverDrive N8** (board `V1.1 14.12.12`).
+  **EverDrive-N8 Plus Low Power Consumption**, the **EverDrive-N8 Plus KY**, the **EverDrive-N8 Pro** (clone), the blue Famicom **EverGenesis N8**, the **SuperGame N8 PRO** (clone), the Famicom **EverDive FC-N8** and **Krikzz's original EverDrive N8** (board `V1.1 14.12.12`).
   Photos in the repository README. **It does not work on Krikzz's EverDrive N8 PRO.**
 - An **SDHC microSD card from 4 to 32 GB** (an SDSC card of 2 GB or less also works). Cards of 64 GB or more
   come formatted as exFAT: they work if formatted as FAT32 (see below), but they are not needed.
