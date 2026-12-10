@@ -168,6 +168,14 @@ MAX II CPLD.
 <sub>Photos by Angel Maya Marcelo, who tested it and reported it in the Facebook group, in
 <a href="https://www.facebook.com/groups/592467477571536/posts/3829041603914091/?comment_id=3829180850566833&amp;reply_comment_id=3829234110561507">this comment</a>.</sub>
 
+### EverDrive N8 China Version V1.2N (NES)
+
+Older Chinese clone, board revision `V1.2N 04.04.2013`. It works on a NES: loading is faster than with its factory
+firmware and it runs unlicensed games that the factory firmware did not.
+
+<sub>Tested by <a href="https://github.com/protoman">protoman</a> in
+<a href="https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/4">issue #4</a>.</sub>
+
 ## Installation
 
 > **You don't need to build anything.** Everything comes in a zip from
@@ -498,6 +506,7 @@ generate `MAPROUT.BIN` with `hdl/tools/gen_maprout.py` (or edit an existing one 
 - Angel Maya Marcelo: Krikzz's original EverDrive N8 ([Facebook group](https://www.facebook.com/groups/592467477571536/posts/3829041603914091/?comment_id=3829180850566833&reply_comment_id=3829234110561507)).
 - [SantiagoAcevedo](https://github.com/SantiagoAcevedo): SuperGame N8 PRO ([#8](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/8)).
 - [chipset-tech](https://github.com/chipset-tech): EverDive FC-N8 ([#15](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/15)).
+- [protoman](https://github.com/protoman): EverDrive N8 China Version V1.2N ([#4](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/4)).
 
 ## License
 
@@ -637,6 +646,14 @@ Altera MAX II. [Fotos](#krikzzs-original-everdrive-n8-legacy-nes)
 
 Fotos de Angel Maya Marcelo, que lo probó y lo contó en el grupo de Facebook, en
 [este comentario](https://www.facebook.com/groups/592467477571536/posts/3829041603914091/?comment_id=3829180850566833&reply_comment_id=3829234110561507).
+
+### EverDrive N8 China Version V1.2N (NES)
+
+Clon chino más antiguo, placa de revisión `V1.2N 04.04.2013`. Funciona en una NES: carga más rápido que con su
+firmware de fábrica y arranca juegos sin licencia que el de fábrica no arrancaba.
+
+Probado por [protoman](https://github.com/protoman) en el
+[issue #4](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/4).
 
 ## Instalación
 
@@ -966,6 +983,7 @@ Para usar los RBF en el N8: copiar `hdl/out/1xx.RBF` a `EDFC/MAPS/` de la SD y g
 - Angel Maya Marcelo: el EverDrive N8 original de Krikzz ([grupo de Facebook](https://www.facebook.com/groups/592467477571536/posts/3829041603914091/?comment_id=3829180850566833&reply_comment_id=3829234110561507)).
 - [SantiagoAcevedo](https://github.com/SantiagoAcevedo): SuperGame N8 PRO ([#8](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/8)).
 - [chipset-tech](https://github.com/chipset-tech): EverDive FC-N8 ([#15](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/15)).
+- [protoman](https://github.com/protoman): EverDrive N8 China Version V1.2N ([#4](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/issues/4)).
 
 ## Licencia
 
