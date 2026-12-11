@@ -7,10 +7,11 @@
 ;
 ; nsf_prep: con el NSF recién abierto (r_ini, y su tamaño en ns_atam) comprueba la cabecera (pistas, dirección de
 ; carga en $8000-$FFFF, sin el chip del FDS, que pide RAM en $6000-$DFFF, y datos + (carga & $FFF) hasta 0x7F000) y
-; deja el lanzamiento listo: mapper 31, 512 KiB de PRG, CHR-RAM, sin partida, l_cfg = los chips que suenan con el
-; 107.RBF (VRC6, MMC5, N163 y 5B; mapper_nsf.v los lee en el reg 134: bits 2, 4, 5 y 6) y nsf_volv = el volumen
-; del primero (VRC6, 5B, N163, MMC5).
-; nsf_carga: con el 107.RBF ya en el FPGA (modo OS), copia a la SRAM PRG el reproductor (4 KiB, al banco 127 =
+; deja el lanzamiento listo: mapper 31, 512 KiB de PRG, CHR-RAM, sin partida, l_nsf = el RBF, l_cfg = los chips que
+; suenan con él y nsf_volv = el volumen del primero. El RBF es el 108 (el reproductor con el VRC7, siempre encendido:
+; l_cfg = 0) si el NSF declara el VRC7 y ningún otro chip; si no, el 107 (VRC6, MMC5, N163 y 5B; mapper_nsf.v los lee
+; en el reg 134: bits 2, 4, 5 y 6; volumen del primero de VRC6, 5B, N163, MMC5), y un VRC7 junto a otros no suena.
+; nsf_carga: con el 107.RBF o el 108.RBF ya en el FPGA (modo OS), copia a la SRAM PRG el reproductor (4 KiB, al banco 127 =
 ; 0x7F000), la cabecera del NSF (a 0x7FE80, donde el reproductor la lee), en 0x7FF00 los chips que suenan (el
 ; reproductor los prepara y los enseña) y los datos del NSF desde 0x00000 + (dirección de carga & $FFF).
 ;
@@ -35,8 +36,8 @@ ns_n:   .res 2                  ; bytes que faltan del trozo
 ns_ban: .res 1                  ; banco de la ventana
 ns_tam: .res 3                  ; bytes de datos del NSF que faltan por copiar
 ns_k:   .res 1
-nsf_cfg: .res 1                 ; chips para el reg 134 (0 = ninguno que suene con el 107.RBF)
-nsf_vol: .res 1                 ; sitio en vol_reg del chip principal
+nsf_cfg: .res 1                 ; chips para el reg 134 (0 = ninguno que suene con el 107.RBF; con el 108, siempre 0)
+nsf_vol: .res 1                 ; sitio en vol_reg del chip principal ($FF = ninguno)
 ns_chip: .res 1                 ; byte $7B de la cabecera
 
         .segment "NSFOVL"
@@ -99,15 +100,16 @@ prep:   ldx     #3
         sta     l_chr8
         sta     pt_eep_tam
         sta     pt_eep_tam+1
-        lda     nsf_cfg                 ; chips de expansión que suenan con el 107.RBF
+        lda     nsf_cfg                 ; chips de expansión que suenan con el 107.RBF (con el 108: 0)
         sta     l_cfg
-        beq     @v4                     ; volumen: el del chip principal; sin chips, el calibrado (4)
-        ldx     nsf_vol
+        ldx     nsf_vol                 ; volumen: el del chip principal; sin chips ($FF), el calibrado (4)
+        bmi     @v4
         lda     vol_reg,x
         .byte   $2C                     ; (bit abs: se salta el lda #4)
 @v4:    lda     #4
         sta     nsf_volv
-        inc     l_nsf
+        lda     ns_k                    ; el RBF (chips)
+        sta     l_nsf
         clc
         rts
 @grande:
@@ -199,9 +201,13 @@ carga:
         lda     #0
         sta     ns_n+1
         jsr     copiar
-        ; ---- 0x7FF00: los chips que suenan (los de la cabecera que lleva el 107.RBF)
-        lda     ns_chip
-        and     #$39                    ; VRC6, MMC5, N163 y 5B
+        ; ---- 0x7FF00: los chips que suenan (los de la cabecera que lleva el RBF)
+        lda     #$39                    ; 107: VRC6, MMC5, N163 y 5B
+        ldx     l_nsf
+        cpx     #108
+        bne     :+
+        lda     #$02                    ; 108: el VRC7
+:       and     ns_chip
         ldy     #0
         sta     (ns_dst),y              ; (ns_dst = la ventana + $700, justo detrás de la cabecera)
         ; ---- los datos, desde 0x00000 + (carga & $FFF)
@@ -247,8 +253,17 @@ carga:
         rts
 
 ; nsf_cfg y nsf_vol desde ns_chip. Bits de la cabecera: 0 VRC6, 1 VRC7, 2 FDS, 3 MMC5, 4 N163, 5 5B. Volumen: el
-; primero en este orden: VRC6, 5B, N163, MMC5 (sitios 1, 3, 4 y 5 de vol_reg).
-chips:  lda     #0
+; primero en este orden: VRC6, 5B, N163, MMC5 (sitios 1, 3, 4 y 5 de vol_reg). Y l_nsf = el RBF: el 108 si el único
+; chip es el VRC7 (nsf_cfg = 0, volumen el del VRC7: sitio 2); si no, el 107. Lo deja en ns_k: prep lo pasa a l_nsf
+; solo si el NSF vale.
+chips:  ldx     #107
+        lda     ns_chip
+        and     #$3B                    ; VRC6, VRC7, MMC5, N163 y 5B
+        cmp     #$02
+        bne     :+
+        ldx     #108
+:       stx     ns_k
+        lda     #0
         sta     nsf_cfg
         lda     #$FF
         sta     nsf_vol
@@ -263,7 +278,12 @@ chips:  lda     #0
         sta     nsf_vol
 @n:     dex
         bpl     @c
-        rts
+        lda     ns_k
+        cmp     #108
+        bne     :+
+        lda     #2
+        sta     nsf_vol
+:       rts
 
 ; Ventana $4800 = banco A de 2 KiB de la SRAM PRG, destino al principio de la ventana.
 ventana_ini:
