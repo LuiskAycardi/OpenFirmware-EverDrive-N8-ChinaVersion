@@ -11,7 +11,7 @@
 // - Vigilancia de M2: si M2 deja de oscilar se apagan las memorias y, pasado el umbral,
 //   se vuelve al modo OS (reset de la consola => menú). Reg 136 (CART_CFG) bit 0 = 1 (opción «RESET corto reinicia el
 //   juego» del OS propio): un RESET corto solo reinicia el juego (como el cartucho original) y se vuelve al menú con
-//   RESET mantenido LONG_IDLE (3 s) o con tres resets seguidos, separados menos de RAFAGA (2 s): la ráfaga que da el
+//   RESET mantenido unos 3 s (LONG_IDLE) o con tres resets seguidos, separados menos de RAFAGA (2 s): la ráfaga que da el
 //   kit Lava RGB al mantener Select+A, o tres toques rápidos del botón.
 // - En modo OS también genera el mapa de memoria que usa el menú para cargar la ROM.
 // Game Genie (reg 135) no implementado: las escrituras se ignoran.
@@ -71,7 +71,9 @@ module n8_os_iface (
     localparam R_FILA_INFO = 8'd143;   // fila de tiles del fondo que se sirve desde el banco chr_bank + 1 (color 3)   // fila de tiles del fondo que se sirve desde el banco de los sprites
 
     localparam SHORT_IDLE = 28'd128;          // ciclos de clk sin M2: hay reset (memorias apagadas)
-    parameter  [27:0] LONG_IDLE = 28'd150000000;   // 3 s a 50 MHz con el RESET pulsado (reset largo): al menú
+    parameter  [27:0] LONG_IDLE = 28'd75000000;    // reset largo (al menú): 1,5 s de M2 parado a 50 MHz, que en la NES son
+                                                   // unos 3 s de RESET pulsado (medido el 10-12-2026: con 150 000 000 hacían
+                                                   // falta 6 s; con el botón pulsado M2 solo está parado la mitad del tiempo)
     parameter  [26:0] RAFAGA    = 27'd100000000;   // 2 s: un reset que empieza antes de esto cuenta en la ráfaga
     parameter  [21:0] CORRE_MIN = 22'd2500000;     // 50 ms: M2 oscilando tanto seguido = el juego corre (el reset largo vuelve
                                                    // a contar); menos es un roce del botón o del CIC con RESET pulsado

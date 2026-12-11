@@ -208,7 +208,8 @@ flancos de A12 (MMC3, MMC6, Namco 108 con IRQ, etc.) debe filtrarla.
   solo se activan con `m2_ok`. Si pasan 128 ciclos de `clk` sin flanco de M2 → se deshabilitan
   todas las memorias. Con CART_CFG.0 = 0 el mapper vuelve al menú tras 128 ciclos; con 1,
   tras 2^25 ciclos (reset corto = reiniciar juego, largo = volver al menú). **En nuestro RTL** (v1.2.1), con 1 el
-  reset largo es de 150 000 000 ciclos (3 s a 50 MHz) y también vuelve al menú el tercero de tres resets seguidos,
+  reset largo es de 75 000 000 ciclos de M2 parado (1,5 s a 50 MHz: en la NES, unos 3 s de RESET pulsado, porque con el
+  botón pulsado M2 solo está parado la mitad del tiempo; medido con 150 000 000, que daban 6 s) y también vuelve al menú el tercero de tres resets seguidos,
   cada uno a menos de 2 s del anterior (la ráfaga del kit Lava RGB); en el menú no se cuentan, y para la ráfaga solo cuentan
   las paradas de M2 de 20 ms o más (`RESET_MIN`): el botón RESET rebota, y cada rebote para M2 unos microsegundos. El reset
   largo acumula el tiempo con M2 parado aunque M2 vuelva un instante (con RESET mantenido, el contacto o el CIC dejan correr
