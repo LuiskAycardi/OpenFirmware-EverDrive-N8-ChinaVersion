@@ -73,6 +73,10 @@ module n8_os_iface (
     localparam SHORT_IDLE = 28'd128;          // ciclos de clk sin M2: hay reset (memorias apagadas)
     parameter  [27:0] LONG_IDLE = 28'd150000000;   // 3 s a 50 MHz con el RESET pulsado (reset largo): al menú
     parameter  [26:0] RAFAGA    = 27'd100000000;   // 2 s: un reset que empieza antes de esto cuenta en la ráfaga
+    parameter  [21:0] CORRE_MIN = 22'd2500000;     // 50 ms: M2 oscilando tanto seguido = el juego corre (el reset largo vuelve
+                                                   // a contar); menos es un roce del botón o del CIC con RESET pulsado
+    parameter  [27:0] RESET_MIN = 28'd1000000;     // 20 ms: un reset solo cuenta para la ráfaga si M2 se para al menos esto
+                                                   // (el botón RESET rebota: paradas de M2 de microsegundos a pocos ms)
 
     assign os_mode = (mapper_id == 8'hFF) && (mapper_hi == 4'd0);
 
@@ -94,6 +98,8 @@ module n8_os_iface (
     reg [26:0] hueco;       // ciclos de clk desde que acabó el último reset (se queda en RAFAGA)
     reg [1:0]  n_res;       // resets seguidos de la ráfaga
     reg        rafaga;      // el tercero: al menú
+    reg [27:0] parado;      // ciclos con M2 parado desde la última vez que corrió CORRE_MIN seguidos (el reset largo)
+    reg [21:0] corre;       // ciclos con M2 oscilando seguidos (se queda en CORRE_MIN)
 
     // valores tras la configuración de la FPGA
     initial begin
@@ -120,6 +126,8 @@ module n8_os_iface (
         hueco      = RAFAGA;
         n_res      = 2'd0;
         rafaga     = 1'b0;
+        parado     = 28'd0;
+        corre      = 22'd0;
         mem_off    = 1'b0;
         map_reset  = 1'b0;
     end
@@ -179,21 +187,31 @@ module n8_os_iface (
         end else begin
             if (idle != LONG_IDLE) idle <= idle + 28'd1;
             if (idle >= SHORT_IDLE) mem_off <= 1'b1;
-            if (idle == SHORT_IDLE) begin                // empieza un reset: ¿sigue a otro de hace menos de RAFAGA?
+            if (idle == RESET_MIN) begin                 // un reset de verdad (no un rebote): ¿sigue a otro de hace menos de RAFAGA?
                 if (hueco != RAFAGA && n_res == 2'd2) begin
                     rafaga <= 1'b1;
                     n_res  <= 2'd0;
                 end else
                     n_res <= (hueco != RAFAGA) ? n_res + 2'd1 : 2'd1;
             end
-            map_reset <= long_reset ? (idle == LONG_IDLE || rafaga) : (idle >= SHORT_IDLE);
+            map_reset <= long_reset ? ((parado == LONG_IDLE && idle >= SHORT_IDLE) || rafaga) : (idle >= SHORT_IDLE);
         end
-        // el hueco entre resets: a cero al acabar uno (M2 vuelve tras SHORT_IDLE), y cuenta mientras M2 oscila
-        if (tog_sync[2] != tog_sync[1] && idle >= SHORT_IDLE)
+        // el hueco entre resets: a cero al acabar uno (M2 vuelve tras RESET_MIN; un rebote no lo toca), y cuenta mientras M2 oscila
+        if (tog_sync[2] != tog_sync[1] && idle >= RESET_MIN)
             hueco <= 27'd0;
         else if (idle < SHORT_IDLE && hueco != RAFAGA)
             hueco <= hueco + 27'd1;
         if (os_mode) n_res <= 2'd0;                  // en el menú no se cuenta: la ráfaga es solo de resets en el juego
+        // el reset largo: el tiempo con M2 parado se acumula aunque M2 vuelva un momento (con RESET mantenido, el contacto
+        // o el CIC dejan correr a la CPU unos instantes); solo vuelve a cero cuando M2 oscila CORRE_MIN seguidos
+        if (idle >= SHORT_IDLE) begin
+            corre <= 22'd0;
+            if (parado != LONG_IDLE) parado <= parado + 28'd1;
+        end else if (corre != CORRE_MIN)
+            corre <= corre + 22'd1;
+        else
+            parado <= 28'd0;
+        if (os_mode) parado <= 28'd0;               // (en el menú tampoco: lo que se acumuló no pasa al juego siguiente)
     end
 
     // ---------------------------------------------------------------- mapa en modo OS

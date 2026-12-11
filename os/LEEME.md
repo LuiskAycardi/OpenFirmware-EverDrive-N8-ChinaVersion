@@ -698,7 +698,8 @@ ninguna. Las filas 26-27 son la ayuda:
   `N8OP` de antes, sin la suma, deja No) y va en `opc_rst`. El lanzador escribe en el **reg 136** (CART_CFG) ese valor
   (con un NSF, siempre 0: su pantalla dice «RESET: al menú»). Con 1, la FPGA (`n8_os_iface.v`) solo vuelve al menú con
   RESET mantenido **3 s** o con el tercero de **tres resets seguidos** (menos de 2 s entre ellos: la ráfaga del kit Lava
-  al mantener Select+A); un RESET corto reinicia el juego como el cartucho original. Su nota: «Mantén RESET 3 s: al
+  al mantener Select+A; para la ráfaga solo cuentan las paradas de M2 de 20 ms o más, porque el botón rebota y un toque daba
+  varias paradas de microsegundos que se contaban como tres resets); un RESET corto reinicia el juego como el cartucho original. Su nota: «Mantén RESET 3 s: al
   menú». Su etiqueta y su nota no están en `textos.json` (el bloque de idioma llega a 127 textos) sino en el overlay de
   opciones (`prop_lo/hi`, textos `$F0`-`$F1`, `txt_x`). Los textos «Pulsa RESET antes de apagar» (a26) y la línea de
   RESET de Controles (c7) dicen ahora «Mantén RESET…»: valen con la opción y sin ella.

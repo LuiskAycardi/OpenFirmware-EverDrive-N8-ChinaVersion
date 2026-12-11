@@ -22,6 +22,8 @@ module tb_reset_largo;
         .chr_a(chr_a), .chr_en(chr_en), .chr_wr(chr_wr), .ciram_en(ciram_en), .ciram_a10(ciram_a10));
     defparam dut.LONG_IDLE = 28'd4000;
     defparam dut.RAFAGA    = 27'd2000;
+    defparam dut.RESET_MIN = 28'd200;
+    defparam dut.CORRE_MIN = 22'd500;              // 10 us: M2 corriendo menos que esto con RESET pulsado es un roce              // 4 us: las paradas más cortas son rebotes del botón
 
     integer fails = 0;
     task check(input cond, input [8*64-1:0] msg);
@@ -43,6 +45,15 @@ module tb_reset_largo;
     // RESET pulsado: M2 parado t ns, y luego la CPU vuelve
     task reset(input integer t);
         begin m2 = 0; #t; correr(4); end
+    endtask
+    // un toque del botón con rebotes: tres paradas de 3 us (150 ciclos de clk: más que SHORT_IDLE, menos que
+    // RESET_MIN) con 1 us de M2 entre ellas, y luego la pulsación de verdad (10 us)
+    task toque_rebotes;
+        integer i;
+        begin
+            for (i = 0; i < 3; i = i + 1) begin m2 = 0; #3000; correr(2); end
+            reset(10_000);
+        end
     endtask
     // arranca un juego (mapper 0) con el reg 136 = largo
     task jugar(input largo);
@@ -74,6 +85,16 @@ module tb_reset_largo;
         reset(90_000);                                  // 90 us > LONG_IDLE
         check(os_mode, "reg 136 = 1: RESET mantenido LONG_IDLE vuelve al menú");
 
+        // ---- RESET mantenido con roces: M2 vuelve un momento (1 us) a mitad; el tiempo parado se acumula
+        jugar(1);
+        m2 = 0; #40_000; correr(2); m2 = 0; #20_000; correr(2); m2 = 0; #30_000; correr(4);
+        check(os_mode, "RESET mantenido con roces (40 + 20 + 30 us > LONG_IDLE): vuelve al menú");
+        jugar(1);
+        m2 = 0; #40_000; correr(30); m2 = 0; #50_000; correr(4);
+        check(!os_mode, "dos pulsaciones separadas por M2 corriendo más de CORRE_MIN: no se suman (sigue el juego)");
+        correr(30); reset(90_000);                      // (al menú para la prueba siguiente)
+        check(os_mode, "y un RESET largo después sí vuelve al menú");
+
         // ---- ráfaga: tres resets seguidos con menos de RAFAGA entre ellos
         jugar(1);
         reset(10_000); correr(30);                      // hueco ~17 us < 40 us
@@ -93,6 +114,15 @@ module tb_reset_largo;
         check(!os_mode, "y otro seguido tampoco (van dos en la nueva ráfaga)");
         reset(10_000);
         check(os_mode, "el tercero de la nueva ráfaga sí vuelve al menú");
+
+        // ---- los rebotes del botón no cuentan como resets
+        jugar(1);
+        toque_rebotes;
+        check(!os_mode, "un toque con rebotes reinicia el juego (los rebotes no son una ráfaga)");
+        correr(30); toque_rebotes; correr(30);
+        check(!os_mode, "dos toques con rebotes tampoco");
+        toque_rebotes;
+        check(os_mode, "el tercer toque con rebotes seguido sí vuelve al menú");
 
         // ---- el reset que llevó al menú no cuenta: lanzar enseguida y dar dos resets no vuelve al menú
         jugar(1);
