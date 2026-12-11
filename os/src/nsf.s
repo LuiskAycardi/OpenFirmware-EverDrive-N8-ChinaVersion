@@ -8,8 +8,8 @@
 ;
 ;   nsf_es      con el primer sector del archivo en `sector`: acarreo = 0 si empieza por "NESM" $1A.
 ;   nsf_prep    (lanzar.s, con el archivo recién abierto) comprueba el NSF y deja listo el lanzamiento: l_mapper = 31,
-;               l_cfg = los chips, l_nsf = 1 y nsf_volv. Acarreo = 1 si no se puede: A = L_*.
-;   nsf_carga   (lanzar.s, con el 107.RBF ya en el FPGA) el reproductor, la cabecera y los datos a la SRAM PRG.
+;               l_cfg = los chips, l_nsf = el RBF (107, 108 o 109) y nsf_volv. Acarreo = 1 si no se puede: A = L_*.
+;   nsf_carga   (lanzar.s, con el 107.RBF o el 108.RBF ya en el FPGA) el reproductor, la cabecera y los datos a la SRAM PRG.
 ;               Acarreo = 1 si falla: A = L_*.
 
         .setcpu "6502"
@@ -24,7 +24,7 @@
 NSFOVL_SEC = 2                  ; sectores del trozo del lanzador al principio de NSFPLAY.BIN (n8os.cfg: NSFO)
 
         .segment "ZEROPAGE"
-l_nsf:      .res 1              ; 1 = se lanza un NSF
+l_nsf:      .res 1              ; distinto de 0 = se lanza un NSF: el RBF (107, 108 o 109)
 nsf_volv:   .res 1              ; el valor del reg de volumen para el NSF (lo calcula nsf_prep)
 ns_atam:    .res 4              ; tamaño del NSF (arch_tam: abrir NSFPLAY.BIN lo cambia)
 ns_e:       .res 1              ; 0 = nsf_prep, 1 = nsf_carga

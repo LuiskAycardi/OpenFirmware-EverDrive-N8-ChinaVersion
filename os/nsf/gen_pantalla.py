@@ -8,9 +8,11 @@
 # $A0 seguidos ($A0-$FF y luego $10-$1F; el $00 acaba los textos y $02-$0F son repeticiones). Cada uno se arma al arrancar desde un glifo de la fuente o un dibujo propio
 # de 1 plano, con un estilo:
 #   0 color 1            1 color 2            4 color 3 (los dos planos)
-#   2 color 1 sobre 3    3 color 2 sobre 3    (texto en los recuadros negros)
-# Paletas: 0 blanco/rojo/negro (textos y ayuda), 1 blanco/negro/amarillo (barras), 2 verde/gris/negro («Auto»),
-# 3 celeste/blanco/negro (botones). Fondo común: azul.
+#   2 color 1 sobre 3    3 color 2 sobre 3    (texto en los recuadros blancos)
+#   5 color 2 sobre 1    (los iconos de los botones)
+#   6 dos dibujos seguidos: el primero es el plano 0 y el segundo el plano 1 (la banda: tres colores)
+# Paletas: 0 negro/rojo oscuro/blanco (textos y ayuda), 1 negro/rojo/azul oscuro (barras), 2 verde/gris/blanco
+# («Auto»), 3 azul oscuro/blanco/negro (botones). Fondo común: gris claro.
 import importlib.util
 import pathlib
 import sys
@@ -43,7 +45,9 @@ def alta(cod):
 
 # dibujos propios (8 filas, bit 7 = izquierda)
 GRAF = {
-    'banda':   [0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0x00, 0xFF, 0xFF],
+    # la banda (estilo 6): plano 0 = la raya del centro, plano 1 = las tres rayas -> rojo oscuro, blanco, rojo oscuro
+    'banda':   [0x00, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00],
+    'banda2':  [0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0x00, 0xFF, 0xFF],
     'lleno':   [0xFF] * 7 + [0x00],
     'llenod':  [0xFC] * 7 + [0x00],
     'vacioi':  [0xFF, 0x80, 0x80, 0x80, 0x80, 0x80, 0xFF, 0x00],
@@ -52,10 +56,10 @@ GRAF = {
     'bloque':  [0x00, 0x7E, 0x7E, 0x7E, 0x7E, 0x7E, 0x7E, 0x00],
     'arriba':  [0x10, 0x38, 0x38, 0x7C, 0x7C, 0xFE, 0x00, 0x00],
     'abajo':   [0x00, 0xFE, 0x7C, 0x7C, 0x38, 0x38, 0x10, 0x00],
-    # marco de los botones (4x4 tiles)
-    'm_si': [0xFF] + [0x80] * 7, 'm_s': [0xFF] + [0] * 7, 'm_sd': [0xFF] + [0x01] * 7,
-    'm_i': [0x80] * 8, 'm_d': [0x01] * 8,
-    'm_ii': [0x80] * 7 + [0xFF], 'm_in': [0] * 7 + [0xFF], 'm_id': [0x01] * 7 + [0xFF],
+    # botones (4x4 tiles) rellenos: esquinas redondeadas y el resto del marco lleno
+    'm_si': [0x3F, 0x7F] + [0xFF] * 6, 'm_sd': [0xFC, 0xFE] + [0xFF] * 6,
+    'm_ii': [0xFF] * 6 + [0x7F, 0x3F], 'm_id': [0xFF] * 6 + [0xFE, 0xFC],
+    'pleno': [0xFF] * 8,
 }
 # iconos de 16x16 (filas de 16 bits) -> 4 tiles: arriba-izq, arriba-der, abajo-izq, abajo-der
 ICONOS = {
@@ -89,14 +93,18 @@ def cblanco(ch):
     return tile(('BW', ch), False, glifo(ch), 2)
 def crojo(ch):  return tile(('BR', ch), False, glifo(ch), 3)
 
-# orden fijo para lo que el código usa con un número: cifras seguidas, iconos seguidos
+# orden fijo para lo que el código usa con un número: LLENO en un código múltiplo de 8, LLENOD = LLENO + 1 y las dos
+# rojas (la fila de arriba de una barra al máximo) en LLENO + 4 y + 5; cifras seguidas, iconos seguidos
+for g in ('lleno', 'llenod'): tile(('G', g), True, g, 4)
+for g in ('vacioi', 'vaciom'): tile(('G', g), True, g, 0)
+for g in ('lleno', 'llenod'): tile(('GR', g), True, g, 1)
+tile(('G', 'vaciod'), True, 'vaciod', 0)
+tile(('G', 'banda'), True, 'banda', 6)
+assert cod[('G', 'lleno')] % 8 == 0 and cod[('GR', 'lleno')] == cod[('G', 'lleno')] + 4 and cod[('GR', 'llenod')] == cod[('G', 'lleno')] + 5
 for d in '0123456789': cblanco(d)
 for nom in ('play', 'pausa', 'izq', 'der'):
-    for q in range(4): tile(('G', f'{nom}{q}'), True, f'{nom}{q}', 1)
-tile(('G', 'banda'), True, 'banda', 1)
-for g in ('lleno', 'llenod'): tile(('G', g), True, g, 4)
-for g in ('vacioi', 'vaciom', 'vaciod'): tile(('G', g), True, g, 1)
-for g in ('m_si', 'm_s', 'm_sd', 'm_i', 'm_d', 'm_ii', 'm_in', 'm_id'): tile(('G', g), True, g, 0)
+    for q in range(4): tile(('G', f'{nom}{q}'), True, f'{nom}{q}', 5)
+for g in ('m_si', 'm_sd', 'm_ii', 'm_id', 'pleno'): tile(('G', g), True, g, 0)
 tile(('BW', 'bloque'), True, 'bloque', 2)
 tile(('BR', 'bloque'), True, 'bloque', 3)
 NEGRO = cblanco(' ')
@@ -120,7 +128,7 @@ def TB(f, c, bytes_): textos.append((fila(f, c), bytes_))
 
 T(1, 1, ('b', 'OPENFIRMWARE - NSF PLAYER'))
 T(1, 27, ('r', 'NSF5'))
-# (la banda roja de la fila 2 la dibuja el código: 32 tiles iguales)
+# (la banda de la fila 2 la dibuja el código: 32 tiles iguales)
 T(4, 1, ('r', TXT['titulo']))
 T(6, 1, ('r', TXT['autor']))
 T(8, 1, ('r', TXT['derechos']))
@@ -128,7 +136,7 @@ T(11, 1, ('r', TXT['pista']))
 # recuadro de «Auto» (fila 18, columnas 2-29): lo que cambia lo escribe `vivo`
 TB(18, 2, [NEGRO] + cod_texto([('cr', TXT['auto'])]) + [NEGRO] * (27 - len(TXT['auto'])))
 # botones (filas 20-23) y sus letras (fila 24)
-marco = [['m_si', 'm_s', 'm_s', 'm_sd'], ['m_i', None, None, 'm_d'], ['m_i', None, None, 'm_d'], ['m_ii', 'm_in', 'm_in', 'm_id']]
+marco = [['m_si', 'pleno', 'pleno', 'm_sd'], ['pleno', None, None, 'pleno'], ['pleno', None, None, 'pleno'], ['m_ii', 'pleno', 'pleno', 'm_id']]
 for x, ic in ((7, 'izq'), (14, 'play'), (21, 'der')):
     for y in range(4):
         fila_b = []
@@ -191,10 +199,12 @@ for a in altas: L.append(f'        .incbin "fuente.glf", ${(a - 0x20) * 8:03X}, 
 L.append(f'ALTAS_N   = {len(altas)}')
 L.append('.segment "RODATA"')
 L.append('altas:  .byte ' + ', '.join(f'${a:02X}' for a in altas))
-# tabla de tiles: estilo (bit 7 = dibujo propio) y fuente (código de la fuente o índice del dibujo)
+# tabla de tiles: estilo (bit 7 = dibujo propio) y fuente (código de la fuente o posición del dibujo: índice x 8)
 gl = list(GRAF.keys())
+assert gl.index('banda2') == gl.index('banda') + 1
+assert len(gl) * 8 <= 256, f'demasiados dibujos: {len(gl)} (la posición va en un byte)'
 L.append('tiles_est: .byte ' + ', '.join(f'${(0x80 if g else 0) | e:02X}' for _, g, s, e in tiles))
-L.append('tiles_src: .byte ' + ', '.join(f'${(gl.index(s) if g else s):02X}' for _, g, s, e in tiles))
+L.append('tiles_src: .byte ' + ', '.join(f'${(gl.index(s) * 8 if g else s):02X}' for _, g, s, e in tiles))
 L.append('graficos:')
 for g in gl: L.append(f'        .byte ' + ', '.join(f'${b:02X}' for b in GRAF[g]) + f'   ; {g}')
 # junta los textos cercanos (el hueco va en espacios: la pantalla ya está borrada) si sale más corto que otra entrada
