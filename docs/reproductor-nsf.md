@@ -64,8 +64,14 @@ NSFPLAY.BIN (13312 bytes) = NSFOVL.BIN (2 sectores: el lanzador)
 El lanzador copia el banco del idioma que muestra el menú (`idioma_cargado`: 0 inglés, 1 español, 2 portugués; si
 está a medio copiar, el inglés). `gen_pantalla.py SALIDA idioma` genera los textos de cada banco (tabla `TXT`); el
 código es el mismo en los tres. Para que quepan: los tiles de más van en `$A0-$FF` y `$10-$1F` (las repeticiones de
-los textos, `$02-$0F`), la banda roja la dibuja el código y la fuente del banco llega hasta `$7A` (`` ` { | } ~ ``
+los textos, `$02-$0F`), la banda de la fila 2 la dibuja el código y la fuente del banco llega hasta `$7A` (`` ` { | } ~ ``
 salen como espacio en el título, el autor y los derechos).
+
+Aspecto: fondo gris claro, textos negros, letreros en rojo oscuro, recuadros de «Auto» y de la ayuda en blanco, banda
+de la fila 2 con rayas rojo oscuro y la del centro blanca, barras azul oscuro (la fila de arriba en rojo cuando el
+canal está al máximo: los tiles `LLENO + 4` y `LLENOD + 4`) y botones rellenos de azul oscuro con las esquinas
+redondeadas y el icono en blanco. `gen_pantalla.py` arma cada tile con un estilo (color de cada plano: `modo0` y
+`modo1` en `nsfplay.s`); la banda usa dos dibujos seguidos, uno por plano, porque lleva tres colores.
 
 `nsf_prep` y `nsf_carga` leen esos 2 sectores a la zona de trabajo (`$D500`, la del índice del orden alfabético) y
 saltan a ellos. Si el lanzamiento falla, `principal.s` vuelve a recorrer la carpeta (lo hace tras cualquier fallo) y

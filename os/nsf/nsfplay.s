@@ -16,9 +16,9 @@
 ; tenía tras INIT; si no, no toca nada (la música manda: solo se pierde la pantalla en vivo).
 ;
 ; Pantalla: la fuente del OS (fuente.glf: 1 plano; aquí $20-$7A y los glifos altos de `altas` en los tiles $80 + índice) en blanco y, desde $A0, los tiles que
-; arma gen_pantalla.py (pantalla.inc): letras rojas, letras de los recuadros negros, barras, botones y la banda roja.
-; Paletas: 0 blanco/rojo/negro, 1 blanco/negro/amarillo (barras), 2 verde/gris/negro («Auto»), 3 celeste/blanco/negro
-; (botones), sobre el azul. Las barras son el nivel 0-3 de cada canal que da el 107.RBF (o el 108) en $5810-$583D.
+; arma gen_pantalla.py (pantalla.inc): letras rojas, letras de los recuadros blancos, barras, botones y la banda.
+; Paletas: 0 negro/rojo oscuro/blanco, 1 negro/rojo/azul oscuro (barras; la fila de arriba en rojo con el canal al
+; máximo), 2 verde/gris/blanco («Auto»), 3 azul oscuro/blanco/negro (botones), sobre el gris claro. Las barras son el nivel 0-3 de cada canal que da el 107.RBF (o el 108) en $5810-$583D.
 
         .setcpu "6502"
         .import __NUCLEO_LOAD__, __NUCLEO_RUN__, __NUCLEO_SIZE__, __NUCLEOV_RUN__, __NUCLEOV_SIZE__
@@ -427,13 +427,16 @@ vivo:   lda     n_cuadros               ; el reloj: los fotogramas tocados desde
         bcc     @vac
         lda     n_bw                    ; llena: (ancho - 1) x LLENO y LLENOD
         sta     n_t3
-        lda     #T_LLENO
+        lda     n_t1                    ; (C = 1) la fila de arriba (n_t1 = 3): las rojas, LLENO + 4 y LLENOD + 4
+        adc     #0
+        and     #4
+        ora     #T_LLENO
 @ll:    dec     n_t3
         beq     :+
         sta     n_buf,y
         iny
         bne     @ll
-:       lda     #T_LLENOD
+:       ora     #1                      ; LLENOD = LLENO + 1
         sta     n_buf,y
         iny
         bne     @sep
@@ -766,21 +769,11 @@ subir_fuente:
         bmi     @graf
         jsr     glifo
         jmp     @planos
-@graf:  sta     p                       ; p = graficos + src * 8
-        lda     #0
-        asl     p
-        rol
-        asl     p
-        rol
-        asl     p
-        rol
-        sta     p+1
-        clc
-        lda     p
+@graf:  clc                             ; p = graficos + src (src: el índice del dibujo x 8)
         adc     #<graficos
         sta     p
-        lda     p+1
-        adc     #>graficos
+        lda     #>graficos
+        adc     #0
         sta     p+1
 @planos:
         lda     n
@@ -797,9 +790,14 @@ subir_fuente:
         cpx     #TILES_N
         bne     @t
         rts
-; Un plano de 8 bytes desde (p): A = 0 ceros, 1 el glifo, 2 unos, 3 el glifo invertido. No toca X.
-plano:  sta     t
-        ldy     #0
+; Un plano de 8 bytes desde (p): A = 0 ceros, 1 el glifo, 2 unos, 3 el glifo invertido; + 8: el dibujo siguiente
+; (p + 8). No toca X.
+plano:  pha
+        and     #8
+        tay
+        pla
+        and     #3
+        sta     t
 @b:     lda     t
         cmp     #2
         beq     @unos
@@ -816,11 +814,12 @@ plano:  sta     t
 @gl:    lda     (p),y
 @w:     sta     PPUDATA
         iny
-        cpy     #8
+        tya
+        and     #7
         bne     @b
         rts
-modo0:  .byte 1, 0, 2, 3, 1             ; plano 0 según el estilo
-modo1:  .byte 0, 1, 3, 2, 1             ; plano 1
+modo0:  .byte 1, 0, 2, 3, 1, 3, 1       ; plano 0 según el estilo
+modo1:  .byte 0, 1, 3, 2, 1, 1, 9       ; plano 1
 dir_tile:                               ; PPUADDR = A * 16
         sta     t
         lda     #0
@@ -920,7 +919,7 @@ pantalla:
         inx
         bne     @a
 @at:
-        lda     #$20                    ; la banda roja (fila 2): 32 tiles iguales, más corta en código que en los textos
+        lda     #$20                    ; la banda (fila 2): 32 tiles iguales, más corta en código que en los textos
         sta     PPUADDR
         lda     #$40
         sta     PPUADDR
@@ -1194,13 +1193,13 @@ dec3:   ldx     #0
         sta     PPUDATA
         rts
 
-; OAM: todos los sprites fuera de la pantalla y el sprite 0, un bloque detrás de la banda roja (no se ve).
+; OAM: todos los sprites fuera de la pantalla y el sprite 0, el tile de la banda detrás de ella (no se ve).
 sprites:
         lda     #0
         sta     OAMADDR
         lda     #$0F                    ; Y = 15: el sprite se ve una línea más abajo (fila 2, línea 16)
         sta     OAMDATA
-        lda     #T_LLENO
+        lda     #T_BANDA                ; el de la banda: sus píxeles caen sobre las rayas (no se ve)
         sta     OAMDATA
         lda     #$20                    ; detrás del fondo
         sta     OAMDATA
@@ -1217,7 +1216,7 @@ PILA = $FF                              ; la pila: la página 1 entera (el NSF t
 
 .segment "RODATA"
 colores:
-        .byte $02, $30, $16, $0F, $02, $30, $0F, $38, $02, $2A, $00, $0F, $02, $21, $30, $0F
+        .byte $10, $0F, $06, $30, $10, $0F, $16, $02, $10, $1A, $00, $30, $10, $02, $30, $0F
 ; atributos: filas 12-17 paleta 1 (barras), 18-19 paleta 2 («Auto»), 20-23 paleta 3 (botones), el resto la 0
 atributos:
         .byte 24, $00, 8, $55, 8, $A5, 8, $FF, 16, $00, 0
