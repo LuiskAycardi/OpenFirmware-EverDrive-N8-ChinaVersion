@@ -6,14 +6,25 @@
 ; zona de trabajo y salta a su principio con ns_e = 0 (nsf_prep) o 1 (nsf_carga).
 ;
 ; nsf_prep: con el NSF recién abierto (r_ini, y su tamaño en ns_atam) comprueba la cabecera (pistas, dirección de
-; carga en $8000-$FFFF, sin el chip del FDS, que pide RAM en $6000-$DFFF, y datos + (carga & $FFF) hasta 0x7F000) y
+; carga en $8000-$FFFF, o $6000-$FFFF con el FDS, y datos + desplazamiento hasta 0x7F000, o 0x3D000 con el FDS) y
 ; deja el lanzamiento listo: mapper 31, 512 KiB de PRG, CHR-RAM, sin partida, l_nsf = el RBF, l_cfg = los chips que
 ; suenan con él y nsf_volv = el volumen del primero. El RBF es el 108 (el reproductor con el VRC7, siempre encendido:
 ; l_cfg = 0) si el NSF declara el VRC7 y ningún otro chip; si no, el 107 (VRC6, MMC5, N163 y 5B; mapper_nsf.v los lee
 ; en el reg 134: bits 2, 4, 5 y 6; volumen del primero de VRC6, 5B, N163, MMC5), y un VRC7 junto a otros no suena.
+; Con el FDS, el 109 (el reproductor con el FDS, siempre encendido: l_cfg = 0; volumen el del FDS), y los otros chips
+; que declare no suenan.
 ; nsf_carga: con el 107.RBF o el 108.RBF ya en el FPGA (modo OS), copia a la SRAM PRG el reproductor (4 KiB, al banco 127 =
 ; 0x7F000), la cabecera del NSF (a 0x7FE80, donde el reproductor la lee), en 0x7FF00 los chips que suenan (el
 ; reproductor los prepara y los enseña) y los datos del NSF desde 0x00000 + (dirección de carga & $FFF).
+; Con el FDS (109.RBF; mapper_nsf.v: $6000-$DFFF es RAM, en la SRAM PRG, y hay bancos también en $5FF6/$5FF7):
+;   - sin bancos, los datos van desde 0x00000 + (carga - $6000): las 10 ventanas de $6000-$FFFF son los bancos 0-9;
+;   - el NSF se escribe a sí mismo, así que el reproductor lo repone en cada pista: aquí se copia dos veces, en
+;     0x00000 y en 0x40000 (la copia limpia), con lo que no lleva a cero delante y detrás, y la rutina que lo repone
+;     (`ayuda`) va al banco 126 (0x7E000);
+;   - en la cabecera que lee el reproductor: $6E/$6F los bancos de $6000/$7000 (los $76/$77 de la cabecera, como
+;     manda el formato), $7D los bancos de 4 KiB que se reponen y, sin bancos, la carga pasa a $60xx.
+; En la cabecera, para todos: $7C = la ventana más baja donde puede estar PLAY para la pantalla en vivo ($80, o $60
+; con el FDS); sin el FDS, $6E/$6F y $7D a 0. (Los bytes $6E-$6F y $7C-$7D de la cabecera no los usa el reproductor.)
 ;
 ; El NSF se lanza como un juego del mapper 31 (bancos de 4 KiB en $5FF8-$5FFF, como pide el formato); al encender, el
 ; mapper pone el banco 127 (el reproductor) en $F000 y el juego arranca en su vector de reset.
@@ -28,6 +39,7 @@
 NSFOVL_SEC = 2                  ; sectores de este trozo (nsf.s; n8os.cfg: NSFO mide NSFOVL_SEC * 512)
 REG_PRG = 128                   ; banco de 2 KiB de la SRAM PRG en $4800-$4FFF
 VENTANA = $4800
+CABV = VENTANA + $680            ; la cabecera del NSF en la ventana del banco 0x7F800 (0x7FE80)
 
         .segment "ZEROPAGE"
 ns_src: .res 2                  ; origen (en `sector`)
@@ -39,6 +51,10 @@ ns_k:   .res 1
 nsf_cfg: .res 1                 ; chips para el reg 134 (0 = ninguno que suene con el 107.RBF; con el 108, siempre 0)
 nsf_vol: .res 1                 ; sitio en vol_reg del chip principal ($FF = ninguno)
 ns_chip: .res 1                 ; byte $7B de la cabecera
+ns_ofs: .res 1                  ; desplazamiento de los datos en la SRAM PRG / 256 (carga & $FFF, o carga - $6000)
+ns_nb:  .res 1                  ; FDS: bancos de 4 KiB que se reponen en cada pista (0 = sin FDS)
+ns_base: .res 1                 ; banco de 2 KiB donde empieza la copia (0, o 128 la limpia del FDS)
+ns_tam0: .res 3                 ; bytes de datos del NSF (ns_tam se gasta al copiar)
 
         .segment "NSFOVL"
         lda     ns_e
@@ -56,15 +72,38 @@ prep:   ldx     #3
         bcc     :+
         jmp     @sd
 :       lda     sector+6                ; pistas
-        beq     @mal
-        lda     sector+9                ; carga en $8000-$FFFF
-        bpl     @mal
-        lda     sector+$7B              ; chips de expansión: el del FDS no
+        beq     @mal1
+        lda     sector+$7B              ; chips de expansión
         sta     ns_chip
-        and     #$04
-        bne     @fds
         jsr     chips
-        sec                             ; datos = tamaño - 128
+        lda     #0
+        sta     ns_nb
+        lda     sector+9                ; carga en $8000-$FFFF (con el FDS, $6000-$FFFF)
+        and     #$0F
+        sta     ns_ofs
+        lda     sector+9
+        bmi     @c_ok
+        ldx     ns_k
+        cpx     #109
+        bne     @mal1
+        cmp     #$60
+        bcs     @c_ok
+@mal1:  jmp     @mal
+@c_ok:  ldx     ns_k                    ; FDS sin bancos: desde carga - $6000
+        cpx     #109
+        bne     :+
+        ldx     #7
+        lda     #0
+@bs:    ora     sector+$70,x
+        dex
+        bpl     @bs
+        tax
+        bne     :+
+        lda     sector+9
+        sec
+        sbc     #$60
+        sta     ns_ofs
+:       sec                             ; datos = tamaño - 128
         lda     ns_atam
         sbc     #128
         sta     ns_tam
@@ -78,20 +117,47 @@ prep:   ldx     #3
         sbc     #0
         bcc     @mal                    ; menos de 128 bytes
         bne     @grande
-        clc                             ; datos + (carga & $FFF) hasta 0x7F000
+        ldx     #2
+:       lda     ns_tam,x
+        sta     ns_tam0,x
+        dex
+        bpl     :-
+        clc                             ; fin = datos + desplazamiento: hasta 0x7F000 (FDS: 0x3D000)
         lda     ns_tam
         adc     sector+8
-        lda     sector+9
-        and     #$0F
+        lda     ns_ofs
         adc     ns_tam+1
         tax
         lda     ns_tam+2
         adc     #0
+        ldy     ns_k
+        cpy     #109
+        beq     @lfds
         cmp     #$07
         bcc     @vale
         bne     @grande
         cpx     #$F0
         bcs     @grande
+        bcc     @vale
+@lfds:  cmp     #$03
+        bcc     :+
+        bne     @grande
+        cpx     #$D0
+        bcs     @grande
+:       stx     ns_n                    ; bancos que se reponen: fin / 4 KiB + 1, al menos 10 ($6000-$FFFF)
+        asl     ns_n
+        rol
+        asl     ns_n
+        rol
+        asl     ns_n
+        rol
+        asl     ns_n
+        rol
+        adc     #1                      ; (acarreo = 0: A < 64)
+        cmp     #10
+        bcs     :+
+        lda     #10
+:       sta     ns_nb
 @vale:  lda     #31                     ; mapper 31, 512 KiB de PRG, CHR-RAM, sin partida
         sta     l_mapper
         lda     #32
@@ -114,9 +180,6 @@ prep:   ldx     #3
         rts
 @grande:
         lda     #L_TAM
-        sec
-        rts
-@fds:   lda     #L_NSFFDS
         sec
         rts
 @mal:   lda     #L_NOINES
@@ -207,17 +270,109 @@ carga:
         cpx     #108
         bne     :+
         lda     #$02                    ; 108: el VRC7
+:       cpx     #109
+        bne     :+
+        lda     #$04                    ; 109: el FDS
 :       and     ns_chip
         ldy     #0
         sta     (ns_dst),y              ; (ns_dst = la ventana + $700, justo detrás de la cabecera)
-        ; ---- los datos, desde 0x00000 + (carga & $FFF)
-        lda     sector+9
-        and     #$0F
-        lsr
-        lsr
-        lsr
+        ; ---- la cabecera para el reproductor: $7C, $7D, $6E/$6F y, con el FDS sin bancos, la carga
+        lda     ns_nb
+        sta     CABV + $7D
+        ldx     #$80
+        ldy     #0
+        sty     CABV + $6E
+        sty     CABV + $6F
+        cmp     #0
+        beq     @c7c
+        ldx     #$60
+        lda     sector+$76
+        sta     CABV + $6E
+        lda     sector+$77
+        sta     CABV + $6F
+        lda     ns_ofs
+        cmp     #$10
+        bcc     @c7c
+        lda     #$60                    ; (sin bancos: los datos desde carga - $6000, como si cargara en $60xx)
+        sta     CABV + $09
+@c7c:   stx     CABV + $7C
+        ; ---- FDS: la rutina que repone el NSF, al banco 126, y las dos copias de los datos, con ceros alrededor
+        lda     ns_nb
+        beq     @una
+        lda     #$FC
         jsr     ventana_ini
-        lda     sector+9
+        lda     #<ayuda_rom
+        sta     ns_src
+        lda     #>ayuda_rom
+        sta     ns_src+1
+        lda     #<AYUDA_N
+        sta     ns_n
+        lda     #0
+        sta     ns_n+1
+        jsr     copiar
+        lda     #0
+        jsr     ceros
+        lda     #128
+        jsr     ceros
+        lda     #128
+        jsr     datos
+        bcs     @sd
+@una:   lda     #0
+        jsr     datos
+        bcs     @sd
+        clc
+        rts
+@sd:    lda     #L_SD
+        sec
+        rts
+
+; ceros: 2 x ns_nb bancos de 2 KiB a cero desde el banco A.
+ceros:  jsr     ventana_ini
+        lda     ns_nb
+        asl
+        sta     ns_k
+@b:     lda     #0
+        tay
+:       sta     (ns_dst),y
+        iny
+        bne     :-
+        inc     ns_dst+1
+        lda     ns_dst+1
+        cmp     #>(VENTANA + $800)
+        bne     @b
+        dec     ns_k
+        beq     @f
+        lda     ns_ban
+        clc
+        adc     #1
+        jsr     ventana_ini
+        jmp     @b
+@f:     rts
+
+; datos: los datos del NSF desde el banco A de 2 KiB + el desplazamiento (el archivo otra vez desde el principio).
+; Acarreo = 1 si falla la SD.
+datos:  sta     ns_base
+        ldx     #3
+@r:     lda     r_ini,x
+        sta     arch_ini,x
+        dex
+        bpl     @r
+        jsr     arch_reabrir
+        jsr     arch_leer
+        bcs     @f
+        ldx     #2
+:       lda     ns_tam0,x
+        sta     ns_tam,x
+        dex
+        bpl     :-
+        lda     ns_ofs
+        lsr
+        lsr
+        lsr
+        clc
+        adc     ns_base
+        jsr     ventana_ini
+        lda     ns_ofs
         and     #$07
         ora     #>VENTANA
         sta     ns_dst+1
@@ -237,31 +392,28 @@ carga:
         ora     ns_tam+2
         beq     @fin
         jsr     arch_avanzar
-        bcc     :+
-        jmp     @sd
-:
+        bcs     @f
         jsr     arch_leer
-        bcc     :+
-        jmp     @sd
-:
+        bcs     @f
         jsr     sector_entero_tam
         jmp     @sig
 @fin:   clc
-        rts
-@sd:    lda     #L_SD
-        sec
-        rts
+@f:     rts
 
 ; nsf_cfg y nsf_vol desde ns_chip. Bits de la cabecera: 0 VRC6, 1 VRC7, 2 FDS, 3 MMC5, 4 N163, 5 5B. Volumen: el
-; primero en este orden: VRC6, 5B, N163, MMC5 (sitios 1, 3, 4 y 5 de vol_reg). Y l_nsf = el RBF: el 108 si el único
-; chip es el VRC7 (nsf_cfg = 0, volumen el del VRC7: sitio 2); si no, el 107. Lo deja en ns_k: prep lo pasa a l_nsf
+; primero en este orden: VRC6, 5B, N163, MMC5 (sitios 1, 3, 4 y 5 de vol_reg). Y l_nsf = el RBF: el 109 si declara
+; el FDS (nsf_cfg = 0, volumen el del FDS: sitio 0); si no, el 108 si el único chip es el VRC7 (nsf_cfg = 0, volumen
+; el del VRC7: sitio 2); si no, el 107. Lo deja en ns_k: prep lo pasa a l_nsf
 ; solo si el NSF vale.
 chips:  ldx     #107
         lda     ns_chip
-        and     #$3B                    ; VRC6, VRC7, MMC5, N163 y 5B
+        and     #$3F                    ; VRC6, VRC7, FDS, MMC5, N163 y 5B
         cmp     #$02
         bne     :+
         ldx     #108
+:       and     #$04                    ; con el FDS, el 109
+        beq     :+
+        ldx     #109
 :       stx     ns_k
         lda     #0
         sta     nsf_cfg
@@ -279,11 +431,17 @@ chips:  ldx     #107
 @n:     dex
         bpl     @c
         lda     ns_k
+        ldx     #2                      ; 108: el volumen del VRC7 y nada en el reg 134
         cmp     #108
-        bne     :+
-        lda     #2
-        sta     nsf_vol
-:       rts
+        beq     :+
+        dex                             ; 109: el del FDS (sitio 0) y nada en el reg 134
+        dex
+        cmp     #109
+        bne     @r
+:       stx     nsf_vol
+        lda     #0
+        sta     nsf_cfg
+@r:     rts
 
 ; Ventana $4800 = banco A de 2 KiB de la SRAM PRG, destino al principio de la ventana.
 ventana_ini:
@@ -385,3 +543,38 @@ copiar: ldy     #0
 ch_bit:     .byte $08, $10, $20, $01
 ch_cfg:     .byte $10, $20, $40, $04
 ch_vol:     .byte 5, 4, 3, 1
+
+; ---- La rutina que repone el NSF del FDS en cada pista: el OS la copia al banco 126 (0x7E000) y el reproductor la
+; llama en $E000 (con el banco 126 en $5FFE) antes de poner los bancos del NSF. Copia los bancos de 4 KiB 0 a N-1
+; (N = $7D de la cabecera, en $FEFD: el reproductor está en $F000) desde la copia limpia (banco + 64) con $C000 de
+; origen y $D000 de destino. Usa $00-$03 (la RAM del NSF se borra después). Unos 65 000 ciclos por banco.
+ayuda_rom:
+        .org    $E000
+ayuda:  ldx     $FEFD
+@b:     dex
+        bmi     @f
+        stx     $5FFD
+        txa
+        ora     #$40
+        sta     $5FFC
+        ldy     #0
+        sty     $00
+        sty     $02
+        lda     #$C0
+        sta     $01
+        lda     #$D0
+        sta     $03
+@c:     lda     ($00),y
+        sta     ($02),y
+        iny
+        bne     @c
+        inc     $03
+        inc     $01
+        lda     $01
+        cmp     #$D0
+        bne     @c
+        beq     @b
+@f:     rts
+ayuda_fin:
+        .reloc
+AYUDA_N = ayuda_fin - ayuda

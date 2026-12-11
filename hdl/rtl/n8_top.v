@@ -22,6 +22,7 @@
 `ifndef N8_RBF_254
 `ifndef N8_RBF_107
 `ifndef N8_RBF_108
+`ifndef N8_RBF_109
 `define N8_RBF_100
 `define N8_RBF_101
 `define N8_RBF_102
@@ -30,6 +31,7 @@
 `define N8_RBF_105
 `define N8_RBF_106
 `define N8_RBF_254
+`endif
 `endif
 `endif
 `endif
@@ -368,6 +370,11 @@ module n8_top (
     // El OS lo carga para los NSF que declaran el VRC7 y ningún otro chip (docs/reproductor-nsf.md).
     `N8_MAPPER_DS(mapper_nsf_vrc7, m031, bus_031, do_031, doe_031, snd_031)
 `endif
+`ifdef N8_RBF_109
+    // 109.RBF: el reproductor NSF con el chip del FDS (snd_fds.v), RAM en $6000-$DFFF (la SRAM PRG) y bancos en
+    // $5FF6/$5FF7. El OS lo carga para los NSF que declaran el FDS (docs/reproductor-nsf.md).
+    `N8_MAPPER_DS(mapper_nsf_fds, m031, bus_031, do_031, doe_031, snd_031)
+`endif
 `ifdef N8_RBF_254
     // 254.RBF: Famicom Disk System (BIOS del usuario parcheada por el OS; docs/fds-diseno.md)
     `N8_MAPPER_DS(mapper_fds, m254, bus_254, do_254, doe_254, snd_254)   // con el sonido del FDS (snd_fds.v)
@@ -475,6 +482,9 @@ module n8_top (
 `ifdef N8_RBF_108
             8'd31:                             g = bus_031;
 `endif
+`ifdef N8_RBF_109
+            8'd31:                             g = bus_031;
+`endif
 `ifdef N8_RBF_254
             8'd254:                            g = bus_254;
 `endif
@@ -518,6 +528,9 @@ module n8_top (
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_108
+            8'd31: begin g_dout=do_031; g_doe=doe_031; end
+`endif
+`ifdef N8_RBF_109
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_254
@@ -572,8 +585,13 @@ module n8_top (
     wire s_ciram_a10      = os_mode ? os_ciram_a10  : g_ciram_a10;
     wire s_irq            = os_mode ? 1'b0          : g_irq;
 
-    // 254 (FDS): la SRAM PRG entera (BIOS y caras del disco), sin la máscara PRG_SIZE del OS.
+    // 254 (FDS): la SRAM PRG entera (BIOS y caras del disco), sin la máscara PRG_SIZE del OS. 109.RBF (NSF del FDS):
+    // la SRAM PRG es la RAM de $6000-$DFFF del NSF (el 109 solo tiene el mapper 31, el del reproductor).
+`ifdef N8_RBF_109
+    wire prg_raw = (mapper_id == 8'd254) || (mapper_id == 8'd31);
+`else
     wire prg_raw = (mapper_id == 8'd254);
+`endif
     wire [4:0] prg_mask = (os_mode || prg_raw) ? 5'b11111 : prg_size;
     wire [5:0] chr_mask = (os_mode || nt_ram || g_chr_raw) ? 6'b111111 : chr_size;   // RAM de 4 pantallas y CHR-RAM extra: sin máscara
 
@@ -602,7 +620,7 @@ module n8_top (
     assign prg_oe_n = !cpu_rw || cpu_drive;
     assign ram_oe_n = !cpu_rw || cpu_drive;
     // La ROM del juego solo se escribe desde el OS, salvo en el 254 (FDS): el disco vive en la SRAM PRG y el juego
-    // lo escribe por la ventana de $4800 (el mapper pide prg_rom_en y prg_wr a la vez).
+    // lo escribe por la ventana de $4800 (el mapper pide prg_rom_en y prg_wr a la vez); y en el 109 (NSF del FDS).
     assign prg_we_n = !(os_mode ? s_prg_wr : (prg_raw && s_prg_wr && s_prg_rom_en));
     assign ram_we_n = !s_prg_wr;
 
@@ -671,6 +689,9 @@ module n8_top (
 `endif
 `ifdef N8_RBF_108
             8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd5;    end   // NSF con VRC7
+`endif
+`ifdef N8_RBF_109
+            8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd1;    end   // NSF con el FDS
 `endif
 `ifdef N8_RBF_254
             8'd254:       begin snd_on = 1'b1; snd_level = snd_254; snd_chip = 3'd1;    end

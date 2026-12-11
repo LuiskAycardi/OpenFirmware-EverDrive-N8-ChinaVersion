@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
-// mapper_nsf.v — Reproductor NSF con chips de sonido de expansión (107.RBF y, con VRC7 = 1, 108.RBF).
+// mapper_nsf.v — Reproductor NSF con chips de sonido de expansión (107.RBF; con VRC7 = 1, 108.RBF; con FDS = 1,
+// 109.RBF).
 // GPL-3.0-or-later.
 //
 // Es el mapper 31 del reproductor (bancos de 4 KiB elegidos en $5FF8-$5FFF, PRG-RAM de 8 KiB en $6000, CHR-RAM)
@@ -35,7 +36,18 @@
 //                3 dB de atenuación por paso) en la escala de los otros chips. Como el resto, un medidor de los
 //                registros: al soltar la tecla la barra baja aunque la nota siga sonando en su caída
 // Salida: 512 + muestra / 16, recortada a 0-1023, como mapper_vrc7.v; el top le aplica la ganancia del VRC7.
-module mapper_nsf #(parameter VRC7 = 0) (
+//
+// Con el parámetro FDS = 1 (109.RBF, mapper_nsf_fds.v) el único chip es el del FDS (snd_fds.v, el del 254.RBF), siempre
+// encendido (sin $4023): el OS solo carga el 109 con los NSF que declaran el FDS. Como pide el formato, la memoria
+// de $6000-$DFFF es RAM y hay dos bancos más:
+//   $5FF6/$5FF7  bancos de 4 KiB de $6000 y $7000 (como los de $5FF8-$5FFF)
+//   $6000-$FFFF  la SRAM PRG con los bancos de $5FF6-$5FFF; se escribe en $6000-$DFFF (el NSF del FDS escribe en
+//                su propio código y datos: el OS guarda una copia limpia y el reproductor la repone en cada pista).
+//                La PRG-RAM no se usa en $6000-$7FFF.
+//   $4040-$408A  el sonido del FDS ($4040-$407F la onda); sus lecturas no llegan a la CPU en el N8 de NES
+//   $583E        (lectura) nivel 0-3 del canal del FDS: la ganancia de la envolvente de volumen (0 con la onda parada)
+// Salida: el nivel del FDS (0-63) x 16, como mapper_fds.v; el top le aplica la ganancia del FDS.
+module mapper_nsf #(parameter VRC7 = 0, parameter FDS = 0) (
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
@@ -64,12 +76,15 @@ module mapper_nsf #(parameter VRC7 = 0) (
     output wire [7:0]  cpu_doe,
     output wire [9:0]  snd
 );
-    wire e_vrc6 = !VRC7 && cfg[2], e_mmc5 = !VRC7 && cfg[4], e_n163 = !VRC7 && cfg[5], e_5b = !VRC7 && cfg[6];
+    localparam EXP = !VRC7 && !FDS;                                               // el 107: los cuatro chips
+    wire e_vrc6 = EXP && cfg[2], e_mmc5 = EXP && cfg[4], e_n163 = EXP && cfg[5], e_5b = EXP && cfg[6];
 
     // ---------------------------------------------------------------- bancos ($5FF8-$5FFF) y multiplicador
     reg [7:0] bk [0:7];
+    reg [7:0] bk67 [0:1];                                                       // $5FF6/$5FF7 (solo con FDS)
     reg [7:0] mul_a = 8'hFF, mul_b = 8'hFF;
     integer i;
+    initial begin bk67[0] = 8'd0; bk67[1] = 8'd0; end
     initial begin for (i = 0; i < 8; i = i + 1) bk[i] = 8'd0; bk[3] = 8'hFF; bk[7] = 8'hFF; end
     wire rom_wr = !romsel_n && !cpu_rw;
     wire lo_wr  = romsel_n && !cpu_rw;
@@ -78,8 +93,10 @@ module mapper_nsf #(parameter VRC7 = 0) (
             for (i = 0; i < 8; i = i + 1) bk[i] <= 8'd0;
             bk[3] <= 8'hFF; bk[7] <= 8'hFF;              // el reproductor (banco 127) en $B000 y $F000
             mul_a <= 8'hFF; mul_b <= 8'hFF;
+            bk67[0] <= 8'd0; bk67[1] <= 8'd0;
         end else begin
             if (lo_wr && cpu_a[14:3] == 12'hBFF) bk[cpu_a[2:0]] <= cpu_d;            // $5FF8-$5FFF
+            if (FDS && lo_wr && cpu_a[14:1] == 14'h2FFB) bk67[cpu_a[0]] <= cpu_d;     // $5FF6/$5FF7
             if (e_mmc5 && lo_wr && cpu_a == 15'h5205) mul_a <= cpu_d;
             if (e_mmc5 && lo_wr && cpu_a == 15'h5206) mul_b <= cpu_d;
         end
@@ -89,10 +106,15 @@ module mapper_nsf #(parameter VRC7 = 0) (
     wire win6  = romsel_n && cpu_a[14:13] == 2'b11;                               // $6000-$7FFF
     wire exram = e_mmc5 && romsel_n && cpu_a[14:10] == 5'b10111;                 // $5C00-$5FFF
     wire pram  = romsel_n && cpu_a[14:10] == 5'b10101;                           // $5400-$57FF: el reproductor
-    assign prg_rom_en = !romsel_n;
-    assign prg_ram_en = (win6 || exram || pram) && m2;
-    assign prg_wr     = prg_ram_en && !cpu_rw && !(exram && cpu_a[9:3] == 7'h7F); // $5FF8-$5FFF: solo los bancos
+    // FDS: $6000-$7FFF de la SRAM PRG (con M2, como las demás zonas fuera de /ROMSEL) y se escribe en $6000-$DFFF
+    // (el top deja escribir la SRAM PRG en el 109.RBF, como en el 254)
+    wire w6f   = FDS && win6;
+    wire fds_w = FDS && !cpu_rw && m2 && (win6 || (!romsel_n && cpu_a[14:13] != 2'b11));
+    assign prg_rom_en = !romsel_n || (w6f && m2);
+    assign prg_ram_en = ((win6 && !FDS) || exram || pram) && m2;
+    assign prg_wr     = (prg_ram_en && !cpu_rw && !(exram && cpu_a[9:3] == 7'h7F)) || fds_w; // $5FF8-$5FFF: bancos
     assign prg_a      = !romsel_n ? {bk[cpu_a[14:12]][6:0], cpu_a[11:10]} :
+                        w6f       ? {bk67[cpu_a[12]][6:0], cpu_a[11:10]} :
                         exram     ? 9'd8 :                                       // PRG-RAM 0x2000-0x23FF
                         pram      ? 9'd9 :                                       // PRG-RAM 0x2400-0x27FF
                                     {6'd0, cpu_a[12:10]};
@@ -110,7 +132,17 @@ module mapper_nsf #(parameter VRC7 = 0) (
     wire [9:0] s_n163; wire [7:0] do_n163; wire doe_n163;
     wire [7:0] act_n163; wire [15:0] niv_n163;
     wire [9:0] s_fm; wire [5:0] act_fm; wire [11:0] niv_fm;
-    generate if (!VRC7) begin : exp
+    wire [5:0] s_fds, gan_fds;
+    generate if (FDS) begin : fds
+    assign s_vrc6 = 6'd0; assign s_5b = 10'd0; assign s_mmc5 = 10'd0; assign do_mmc5 = 8'd0; assign doe_mmc5 = 8'd0;
+    assign s_n163 = 10'd0; assign do_n163 = 8'd0; assign doe_n163 = 1'b0; assign act_n163 = 8'd0; assign niv_n163 = 16'd0;
+    assign s_fm = 10'd512; assign act_fm = 6'd0; assign niv_fm = 12'd0;
+    // como en mapper_fds.v, pero sin $4023: escrituras en $4040-$40FF
+    wire [5:0] lee_fds;
+    snd_fds sfd (.m2(m2), .rst(rst), .wr(!cpu_rw && romsel_n && cpu_a[14:8] == 7'h40 && cpu_a[7:6] != 2'b00),
+                 .a(cpu_a[7:0]), .d(cpu_d), .out(s_fds), .lee(lee_fds), .gan(gan_fds));
+    end else if (!VRC7) begin : exp
+    assign s_fds = 6'd0; assign gan_fds = 6'd0;
     snd_vrc6 sv6 (.m2(m2), .rst(rst), .wr(e_vrc6 && rom_wr), .page(cpu_a[14:12]), .r(cpu_a[1:0]), .d(cpu_d),
                   .out(s_vrc6));
     snd_5b s5b (.clk(clk), .m2(m2), .rst(rst),
@@ -125,6 +157,7 @@ module mapper_nsf #(parameter VRC7 = 0) (
     end else begin : fm
     assign s_vrc6 = 6'd0; assign s_5b = 10'd0; assign s_mmc5 = 10'd0; assign do_mmc5 = 8'd0; assign doe_mmc5 = 8'd0;
     assign s_n163 = 10'd0; assign do_n163 = 8'd0; assign doe_n163 = 1'b0; assign act_n163 = 8'd0; assign niv_n163 = 16'd0;
+    assign s_fds = 6'd0; assign gan_fds = 6'd0;
     // VRC7 (como mapper_vrc7.v): puerto y divisor de muestra en el dominio M2, pasados a clk con conmutadores
     // sincronizados; vrc7_fm encola las escrituras (8) y las aplica entre muestras.
     wire fm_port = rom_wr && cpu_a[14:12] == 3'd1 && cpu_a[4];                    // $9010 / $9030
@@ -240,6 +273,7 @@ module mapper_nsf #(parameter VRC7 = 0) (
             6'h36: d_niv = niv_n163[13:12]; 6'h37: d_niv = niv_n163[15:14];
             6'h38: d_niv = niv_fm[1:0];     6'h39: d_niv = niv_fm[3:2];     6'h3A: d_niv = niv_fm[5:4];
             6'h3B: d_niv = niv_fm[7:6];     6'h3C: d_niv = niv_fm[9:8];     6'h3D: d_niv = niv_fm[11:10];
+            6'h3E: d_niv = nivel((gan_fds > 6'd30) ? 4'd15 : gan_fds[4:1]);   // ganancia 0-32 en 0-15
             default: d_niv = 2'd0;
         endcase
     end
@@ -264,7 +298,7 @@ module mapper_nsf #(parameter VRC7 = 0) (
     wire signed [21:0] t_sum  = p_vrc6 + p_5b + p_mmc5 + p_n163;
     wire signed [13:0] t_niv  = t_sum >>> 8;
     always @(posedge clk) mix <= (t_niv < 0) ? 10'd0 : (t_niv > 14'sd1023) ? 10'd1023 : t_niv[9:0];
-    assign snd = VRC7 ? s_fm : mix;
+    assign snd = FDS ? {s_fds, 4'b0000} : VRC7 ? s_fm : mix;
 
     // ---------------------------------------------------------------- lecturas
     wire        r_mul  = e_mmc5 && romsel_n && cpu_rw && (cpu_a == 15'h5205 || cpu_a == 15'h5206);

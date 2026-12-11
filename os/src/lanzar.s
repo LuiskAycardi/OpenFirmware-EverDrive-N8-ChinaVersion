@@ -223,7 +223,7 @@ lanzar:
 @sinmap:
         lda     #L_SINMAPPER
         jmp     falla
-@nsf:   lda     l_nsf                   ; NSF: el RBF que eligió nsf_prep (107, o 108 con el VRC7: mapper 31 + chips +
+@nsf:   lda     l_nsf                   ; NSF: el RBF que eligió nsf_prep (107; 108 con el VRC7; 109 con el FDS: mapper 31 + chips +
         beq     @rbf                    ; la RAM del reproductor)
         sta     l_rbf
         ; ---- 3. EDFC/MAPS/NNN.RBF

@@ -96,7 +96,7 @@ M_EEPPERD   = 26                ; al arrancar: la consola se apagó sin RESET y 
 ; idiomas (idioma.s)
 L_SINLANG   = 27                ; no está EDFC/LANG.BIN (o no es de esta versión del OS, o no cuadra su suma)
 ; reproductor NSF (nsf.s)
-L_NSFFDS    = 28                ; NSF con el chip del FDS (necesita RAM que el mapper 31 no tiene)
+L_NSFFDS    = 28                ; (ya no se usa: los NSF del FDS van al 109.RBF desde la 1.3.0)
 L_NSFPLAY   = 29                ; no está EDFC/NSFPLAY.BIN
 
 
