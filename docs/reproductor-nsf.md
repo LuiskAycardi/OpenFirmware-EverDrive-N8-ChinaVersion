@@ -122,6 +122,10 @@ Para que quepa en los 4 KiB del banco en los tres idiomas, la tabla de barras va
 letras del primero, cuántos) y la consola es un grupo más (bit `$80`), en lugar de una entrada por canal y un bucle
 aparte: las mismas barras que antes con todas las combinaciones de chips (comprobado con un 6502 simulado).
 
+Compilado con Quartus II 13.0sp1 (2026-12-10): 3 566 elementos lógicos (77 % del EP2C5), 1 873 registros, 5 632 bits
+de M4K y 6 multiplicadores de 9 bits; holgura de setup de clk de 1,447 ns en el modelo lento (el 106.RBF, con el mismo
+VRC7, 0,50 ns) y positiva en todos los relojes y modelos. El `.rbf` mide 77 654 bytes (76 KiB con el relleno a 512).
+
 ## El 109.RBF (FDS)
 
 Los NSF del FDS necesitan RAM en `$6000-$DFFF` (el formato: el disco se carga en la RAM del FDS) y dos bancos más,
