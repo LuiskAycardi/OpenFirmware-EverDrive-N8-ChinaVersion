@@ -160,8 +160,8 @@ las demás). Para que el banco siga cabiendo en los tres idiomas, el arranque ya
 ## El reproductor
 
 Banco de 4 KiB en `$F000`. Mientras suena, `$8000-$FFFF` es del NSF: el núcleo (en `$5400`) pone los bancos, llama a
-INIT y a PLAY una vez por fotograma (medido con el *sprite 0 hit*, o con el vblank), lleva el reloj, lee el mando y
-hace la pausa. La pantalla en vivo: tras PLAY, en el vblank, el núcleo pone un momento el banco del reproductor en la
+INIT y a PLAY al ritmo de la cabecera (el fotograma se mide con el *sprite 0 hit*, o con el vblank), lleva el reloj,
+lee el mando y hace la pausa. La pantalla en vivo: tras PLAY, en el vblank, el núcleo pone un momento el banco del reproductor en la
 ventana de PLAY (comprueba antes, fuera del vblank, con una suma que sigue el banco de INIT), llama a `vivo` (código
 que no depende de dónde está) y vuelve a poner el del NSF. `vivo` va en ciclos de 4 fotogramas: en uno el reloj, el
 botón y el avance (y prepara las barras fuera del vblank) y en cada uno de los otros tres una fila de barras, así que
@@ -171,6 +171,22 @@ dibujando, deja artefactos en la pantalla y en la CHR-RAM (la fuente), que se ac
 barras a la vez, que casi llenaban el vblank (*Gimmick!* al cambiar de pista), y con un PLAY de unos 26 700 ciclos
 (un NSF del N163 hacia el segundo 38). En EmuDrive, la última escritura queda ahora en la línea 250 (el vblank acaba
 en la 261).
+
+### Velocidad de PLAY
+
+La cabecera dice cuántos µs pasan entre dos llamadas a PLAY (`$6E/$6F`, NTSC). Casi todos los NSF piden 16666 o
+16639 (60 Hz), pero no todos: *Hopeless Romantic* (Fearofdark) pide 4464 µs (224 Hz) y, con una llamada por
+fotograma, sonaba a una cuarta parte de su tempo. El lanzador (`nsf_ovl.s`) deja la velocidad en `$7E/$7F` de la
+copia de la cabecera (`$6E/$6F` los usa para los bancos del FDS), en unidades de 2 µs para que quepa en 16 bits con
+signo, y pone 8320 (un fotograma, 16640 µs) si vale 0 o está a ±1,5 % de 60 Hz (16417-16917 µs), así que esos NSF
+siguen con exactamente una llamada por fotograma. El núcleo lleva en `n_resto` lo que falta para la siguiente
+llamada: cada fotograma resta 8320 y, mientras quede por debajo de 0, llama a PLAY y suma la velocidad. Con 4464 µs
+salen 3 o 4 llamadas por fotograma (3,73 de media) seguidas, desde la línea 16; con velocidades más lentas que 60 Hz
+se salta algún fotograma (30 Hz: uno sí y otro no). El reloj de la pantalla cuenta fotogramas, no llamadas. Si en un
+fotograma las llamadas no acaban antes del vblank, ese fotograma no toca la pantalla, como antes; si no acaban antes
+del fotograma siguiente (un PLAY muy pesado, como el del N163 de 8 canales en algún momento), se pierde ese fotograma
+y la música va un poco más lenta ahí (en EmuDrive, *Hopeless Romantic* da 3,725 llamadas por fotograma de media en
+65 s, un 0,1 % por debajo).
 
 ## Limitaciones
 
@@ -194,6 +210,10 @@ en la 261).
   de la cabecera; con *Gimmick!* y un NSF del N163, la SRAM como antes. Y, en EmuDrive (que emula el 109), un NSF de
   prueba del FDS (`$6000` y `$8000` sin bancos, y con bancos) que cuenta fotogramas en su propio código: cada INIT lo
   ve limpio, PLAY en `$6xxx` con la pantalla en vivo.
+- Velocidad de PLAY: la cuenta del lanzador en un 6502 simulado para las 65 536 velocidades (igual que la de
+  referencia salvo 1 y 16416 µs, que dan 8320); el reproductor en EmuDrive con *Hopeless Romantic* (3 o 4 llamadas
+  por fotograma, reloj 1:04 a los 65 s) y la misma canción con la velocidad cambiada: 0, 16417, 16639, 16666 y 16917 µs
+  dan exactamente una llamada por fotograma; 16400 y 17000, 60,98 y 58,82 Hz; 33333, una de cada dos; 8333, dos.
 - `tb_nsf_niveles`: los 22 niveles de `$5810-$5837` en 400 muestras de una secuencia de escrituras (envolventes,
   duración, triángulo, DMC con y sin bucle, chips) contra un modelo de referencia independiente (el de EmuDrive N8).
 - En la consola y en EmuDrive: *Akumajou Densetsu* (VRC6), *Gimmick!* (5B), *Super Mario Bros. 3*, `db_mmc5`,

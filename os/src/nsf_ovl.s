@@ -24,7 +24,9 @@
 ;   - en la cabecera que lee el reproductor: $6E/$6F los bancos de $6000/$7000 (los $76/$77 de la cabecera, como
 ;     manda el formato), $7D los bancos de 4 KiB que se reponen y, sin bancos, la carga pasa a $60xx.
 ; En la cabecera, para todos: $7C = la ventana más baja donde puede estar PLAY para la pantalla en vivo ($80, o $60
-; con el FDS); sin el FDS, $6E/$6F y $7D a 0. (Los bytes $6E-$6F y $7C-$7D de la cabecera no los usa el reproductor.)
+; con el FDS); sin el FDS, $6E/$6F y $7D a 0; $7E/$7F = la velocidad de PLAY NTSC (los $6E/$6F de la cabecera) en
+; unidades de 2 µs, o 8320 (un fotograma) si es 0 o está a ±1,5 % de 60 Hz.
+; (Los bytes $6E-$6F y $7C-$7F originales de la cabecera no los usa el reproductor.)
 ;
 ; El NSF se lanza como un juego del mapper 31 (bancos de 4 KiB en $5FF8-$5FFF, como pide el formato); al encender, el
 ; mapper pone el banco 127 (el reproductor) en $F000 y el juego arranca en su vector de reset.
@@ -277,6 +279,30 @@ carga:
         ldy     #0
         sta     (ns_dst),y              ; (ns_dst = la ventana + $700, justo detrás de la cabecera)
         ; ---- la cabecera para el reproductor: $7C, $7D, $6E/$6F y, con el FDS sin bancos, la carga
+        ; $7E/$7F = la velocidad de PLAY NTSC ($6E/$6F, µs) en unidades de 2 µs; 8320 (un fotograma) si es 0 o está
+        ; a ±1,5 % de 60 Hz (16417-16917 µs = 8208-8458 = $2010-$210A), como el 16666 de casi todos
+        lda     sector+$6F
+        lsr
+        tay
+        lda     sector+$6E
+        ror
+        tax
+        cpy     #$20
+        bne     @v21
+        cpx     #$10
+        bcs     @v60
+@v21:   cpy     #$21
+        bne     @v0
+        cpx     #$0B
+        bcc     @v60
+@v0:    tya
+        bne     @vok
+        txa
+        bne     @vok
+@v60:   ldx     #<8320
+        ldy     #>8320
+@vok:   stx     CABV + $7E
+        sty     CABV + $7F
         lda     ns_nb
         sta     CABV + $7D
         ldx     #$80

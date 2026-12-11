@@ -6,7 +6,8 @@
 ;     NSF (128 bytes) copiada en CAB ($FE80).
 ;
 ; Mientras suena la música, $8000-$FFFF es del NSF: el reproductor deja en su RAM propia del 107.RBF ($5400-$57FF:
-; en la RAM de la consola, el driver de Konami de Akumajou Densetsu lo pisaba) un núcleo que pone los bancos del NSF, llama a INIT y luego a PLAY una vez por fotograma (medido con el «sprite 0
+; en la RAM de la consola, el driver de Konami de Akumajou Densetsu lo pisaba) un núcleo que pone los bancos del NSF, llama a INIT y luego a PLAY al ritmo de la cabecera (una vez por fotograma
+; a ~60 Hz; varias por fotograma, o saltando alguno, con otras velocidades; el fotograma se mide con el «sprite 0
 ; hit», o con el vblank si una consola no lo diera), lleva el reloj, lee el mando y hace la pausa.
 ;
 ; Pantalla en vivo (reloj, barras de los canales, avance automático, botón de pausa): después de PLAY, en el vblank, el núcleo pone un momento
@@ -51,6 +52,7 @@ CAB_REG   = CAB + $7A
 CAB_CHIP  = CAB + $7B
 CAB_VMIN  = CAB + $7C           ; (el OS) la ventana más baja de PLAY con pantalla en vivo: $80, o $60 con el FDS
 CAB_NFDS  = CAB + $7D           ; (el OS) FDS: bancos de 4 KiB que se reponen en cada pista; 0 = sin FDS
+CAB_VEL   = CAB + $7E           ; (el OS) tiempo entre llamadas a PLAY en unidades de 2 µs (8320 = una por fotograma)
 SUENA     = $FF00               ; chips que suenan (bits como CAB_CHIP; lo escribe el OS: los del 107.RBF o el VRC7 del 108)
 
 ; Posiciones en la pantalla
@@ -100,8 +102,27 @@ n_bucle:
         bpl     @s1
 @ya:    lda     n_pausa
         bne     n_esp
-n_play: jsr     $0000                   ; PLAY
-        inc     n_cuadros               ; para el reloj de `vivo`
+        inc     n_cuadros               ; para el reloj de `vivo` (fotogramas, no llamadas a PLAY)
+; La velocidad de la cabecera (el OS la deja en CAB_VEL en unidades de 2 µs; 8320 = un fotograma si es 0 o está a
+; ±1,5 % de 60 Hz). n_resto = lo que falta para la siguiente llamada: cada fotograma resta 8320 (16640 µs) y, mientras
+; quede por debajo de 0, se llama a PLAY y se suma la velocidad (3 o 4 llamadas por fotograma con 4464 µs; ninguna en
+; algunos fotogramas si es más lenta que 60 Hz; justo una con ~60 Hz). Cabe en 16 bits con signo: de -8320 a 32767.
+        sec
+        lda     n_resto
+        sbc     #<8320
+        sta     n_resto
+        lda     n_resto+1
+        sbc     #>8320
+n_otra: sta     n_resto+1
+        bpl     n_esp
+n_play: jsr     $0000                   ; PLAY (dirección puesta por el reproductor)
+        clc
+        lda     n_resto
+n_vlo:  adc     #0                      ; la velocidad (la pone el reproductor)
+        sta     n_resto
+        lda     n_resto+1
+n_vhi:  adc     #0
+        jmp     n_otra
 n_esp:  bit     PPUSTATUS               ; ¿PLAY acabó ya dentro del vblank? no se sabe cuánto queda: este fotograma
         bmi     n_mando                 ; sin pantalla (el reloj no se atrasa: n_cuadros lleva la cuenta)
         lda     n_vivo
@@ -118,12 +139,12 @@ n_v1:   sta     BANCOS
 n_vpic: jsr     $0000
         lda     n_vbank                 ; y el banco del NSF otra vez
 n_v2:   sta     BANCOS
-        jmp     n_bucle
+n_otro: jmp     n_bucle
 ; Sin pantalla en vivo: solo el mando (A, Start, Izquierda o Derecha van al reproductor; la pausa necesita `vivo`).
 n_mando:
         jsr     n_leer
         and     #$93
-        beq     n_bucle
+        beq     n_otro
 n_salir:                                ; A = botones: el reproductor en $F000
         ldx     #127
         stx     BANCOS + 7
@@ -156,16 +177,19 @@ n_sl:   adc     $0000,y
 .segment "NUCLEOV"                      ; las variables del núcleo (en la RAM, sin copia en la ROM; se ponen a 0)
 n_bancos: .res 10                       ; $5FF6-$5FFF
 n_pista:  .res 1
-n_pausa:  .res 1
 n_antes:  .res 1
 n_tmp:    .res 1
+n_cero:                                 ; de aquí a n_vez, a 0 al empezar cada pista (n_vivo a 1)
+n_pausa:  .res 1
 n_cuadros: .res 1                       ; fotogramas tocados desde la última vez que corrió `vivo`
-n_firma:  .res 1
-n_vivo:   .res 1
-n_vbank:  .res 1
+n_resto:  .res 2                        ; lo que falta para llamar a PLAY (unidades de 2 µs; < 0: ya toca)
 n_fr:     .res 1                        ; reloj: fotogramas, segundos, minutos
 n_s:      .res 1
 n_m:      .res 1
+n_vez:    .res 1                        ; `vivo` en 4 fotogramas (n_vez & 3): 0 reloj, botón y avance (y prepara las barras); 1-3 una fila de barras
+n_vivo:   .res 1
+n_vbank:  .res 1
+n_firma:  .res 1
 n_lim:    .res 1                        ; avance automático en minutos (0 = no)
 n_t1:     .res 1                        ; de `vivo`
 n_t2:     .res 1
@@ -176,7 +200,6 @@ n_bw:     .res 1                        ; ancho de cada barra (2 o 3 tiles)
 n_bsep:   .res 1                        ; 1 = un tile de separación
 n_breg:   .res MAX_BAR                  ; registro de nivel de cada una ($58xx)
 n_bl:     .res MAX_BAR                  ; su nivel en este fotograma
-n_vez:    .res 1                        ; `vivo` en 4 fotogramas (n_vez & 3): 0 reloj, botón y avance (y prepara las barras); 1-3 una fila de barras
 n_blen:   .res 1                        ; bytes de cada fila de barras
 n_buf:    .res 96                       ; las tres filas de las barras, listas para la PPU
 nucleo_fin:
@@ -536,20 +559,21 @@ empezar:
         jsr     esperar_vbl
         lda     #0
         sta     PPUMASK
-        sta     n_fr                    ; reloj a cero y pantalla en vivo, de momento, sí
-        sta     n_s
-        sta     n_m
-        sta     n_pausa
-        sta     n_vez
-        sta     n_cuadros
+        ldx     #n_vivo - n_cero - 1    ; pausa, reloj, n_vez y el tiempo de PLAY a cero (el primer fotograma ya
+:       sta     n_cero,x                ; llama a PLAY si es de ~60 Hz o más rápida) y pantalla en vivo, de momento, sí
+        dex
+        bpl     :-
+        lda     CAB_VEL
+        sta     n_vlo+1
+        lda     CAB_VEL+1
+        sta     n_vhi+1
         lda     #1
         sta     n_vivo
         jsr     pinta_pista
         jsr     vivo                    ; reloj, canales y avance tal como empiezan
         lda     #>P_RELOJ               ; el reloj, «--:--» hasta que llegue el primer fotograma en vivo
-        sta     PPUADDR
-        lda     #<P_RELOJ
-        sta     PPUADDR
+        ldx     #<P_RELOJ
+        jsr     ppu_dir
         ldx     #4
 :       lda     guiones,x
         sta     PPUDATA
@@ -717,6 +741,10 @@ empezar:
         jmp     n_ir
 
 ; ---------------------------------------------------------------------------------------- pantalla
+ppu_dir:                                ; PPUADDR = A (alto), X (bajo)
+        sta     PPUADDR
+        stx     PPUADDR
+        rts
 esperar_vbl:
         bit     PPUSTATUS
 @v:     bit     PPUSTATUS
@@ -726,9 +754,8 @@ esperar_vbl:
 ; Tiles: $20-$7F (y los de `altas`) la fuente en el color 1; desde $A0 los de pantalla.inc (estilo y glifo o dibujo de cada uno).
 subir_fuente:
         lda     #$02                    ; tile $20
-        sta     PPUADDR
-        lda     #$00
-        sta     PPUADDR
+        ldx     #$00
+        jsr     ppu_dir
         lda     #$20
         sta     n
 @f:     lda     n
@@ -879,9 +906,8 @@ ocho:   ldy     #8
         rts
 
 paleta: lda     #$3F
-        sta     PPUADDR
-        lda     #$00
-        sta     PPUADDR
+        ldx     #$00
+        jsr     ppu_dir
         ldx     #0
 @p:     lda     colores,x
         sta     PPUDATA
@@ -893,9 +919,8 @@ paleta: lda     #$3F
 ; Pantalla fija: borra la tabla de nombres 0, atributos, textos fijos, cabecera, chips y las barras.
 pantalla:
         lda     #$20
-        sta     PPUADDR
-        lda     #$00
-        sta     PPUADDR
+        ldx     #$00
+        jsr     ppu_dir
         lda     #' '
         ldx     #4
         ldy     #0
@@ -905,9 +930,8 @@ pantalla:
         dex
         bne     @b
         lda     #$23
-        sta     PPUADDR
-        lda     #$C0
-        sta     PPUADDR
+        ldx     #$C0
+        jsr     ppu_dir
         ldx     #0                      ; (pares: cuántos y cuál; 0 = fin)
 @a:     ldy     atributos,x
         beq     @at
@@ -920,9 +944,8 @@ pantalla:
         bne     @a
 @at:
         lda     #$20                    ; la banda (fila 2): 32 tiles iguales, más corta en código que en los textos
-        sta     PPUADDR
-        lda     #$40
-        sta     PPUADDR
+        ldx     #$40
+        jsr     ppu_dir
         lda     #T_BANDA
         ldx     #32
 :       sta     PPUDATA
@@ -970,9 +993,8 @@ pantalla:
         lda     #$21
         jsr     cadena32
         lda     #>P_CHIPS               ; los chips: blanco = suena, rojo = no suena; y «PAL»
-        sta     PPUADDR
-        lda     #<P_CHIPS
-        sta     PPUADDR
+        ldx     #<P_CHIPS
+        jsr     ppu_dir
         lda     CAB_CHIP
         and     #$3F
         sta     n
@@ -1141,9 +1163,8 @@ cadena32:
 ; «n / total» en la fila 11.
 pinta_pista:
         lda     #>P_PISTA
-        sta     PPUADDR
-        lda     #<P_PISTA
-        sta     PPUADDR
+        ldx     #<P_PISTA
+        jsr     ppu_dir
         ldx     n_pista
         inx
         txa
