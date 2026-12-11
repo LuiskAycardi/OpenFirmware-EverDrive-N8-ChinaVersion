@@ -13,7 +13,13 @@ here: **our own OS** (menu in English, Spanish and Portuguese, battery saves, Fa
 **199 mappers** in Verilog. Clean-room implementation, validated against the Mesen2 emulator with synthetic-ROM
 fuzzing, simulation testbenches and real games on the console.
 
-> 🚀 **Latest version: v1.2.0 (10 Dec 2026).** **NES 2.0** headers (mappers 256-767 and submappers; new mappers 268,
+> 🚀 **Latest version: v1.2.1 (11 Dec 2026), minor revision.** The **NSF player** plays at the speed the file asks
+> for, with the **VRC7** (`108.RBF`) and the **FDS** (`109.RBF`), a new grey screen and no screen garbage (contributed
+> by SCano92); a new **"RESET restarts game"** option; menu polish. We recommend formatting the SD card and copying
+> everything again. Download it from [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); what is new in every version is in
+> [CHANGELOG.md](CHANGELOG.md).
+>
+> 🚀 **v1.2.0 (10 Dec 2026).** **NES 2.0** headers (mappers 256-767 and submappers; new mappers 268,
 > 286 and 319), an **NSF music player** with expansion sound chips (contributed by SCano92), a new **224-character
 > menu font** (Windows-1252: accents for most Western European languages) with the selected row painted red by the
 > FPGA, the game information line in its own colour (issue #16), **Game Genie** cheats you can switch on and off per
@@ -551,7 +557,13 @@ sus dos versiones: **Famicom y NES**. Todo lo que el cartucho lee de la microSD 
 Verilog. Implementación clean room, validada contra el emulador Mesen2 con fuzz de ROMs sintéticas, bancos de
 simulación y juegos reales en la consola.
 
-> 🚀 **Última versión: v1.2.0 (10-12-2026).** Cabeceras **NES 2.0** (mappers 256-767 y submappers; mappers nuevos 268,
+> 🚀 **Última versión: v1.2.1 (11-12-2026), revisión menor.** El **reproductor NSF** suena a la velocidad que pide el
+> archivo, con el **VRC7** (`108.RBF`) y el **FDS** (`109.RBF`), pantalla nueva en gris y sin basura en pantalla
+> (aporte de SCano92); opción nueva **«RESET reinicia el juego»**; retoques del menú. Se recomienda formatear la SD y
+> copiarlo todo de nuevo. Descárgala en [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); las novedades de todas las versiones están en
+> [CHANGELOG.md](CHANGELOG.md).
+>
+> 🚀 **v1.2.0 (10-12-2026).** Cabeceras **NES 2.0** (mappers 256-767 y submappers; mappers nuevos 268,
 > 286 y 319), **reproductor de música NSF** con los chips de sonido de expansión (aporte de SCano92), **fuente nueva
 > del menú de 224 caracteres** (Windows-1252: los acentos de casi todas las lenguas de Europa occidental) con la fila
 > elegida pintada en rojo por la FPGA, la línea de información del juego en su propio color (issue #16), trucos
