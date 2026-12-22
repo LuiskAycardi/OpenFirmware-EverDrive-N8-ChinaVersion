@@ -665,3 +665,5 @@ OS v1.3.0.12 + RBF del commit 8b945e7: en la partida, Down+Start guarda, Up+Star
 abre el menú; el usuario confirma que **ya no tiembla** (issue #34). Límite propio del espía: las combinaciones solo se
 ven cuando el juego lee el mando, dos lecturas seguidas (en la intro de Battletoads no lo lee; en el título lee Start una
 vez y deja de leer al empezar la partida). Falta: Big Nose, Akumajou Special, The Jetsons (#32, #36), NSF y Famicom.
+Después, también en la NES con la v5 (22-12-2026): Big Nose Freaks Out, Akumajou Special y The Jetsons guardan, cargan y
+**ya no tiemblan** (confirmado por el usuario): los cuatro juegos de #32, #34 y #36.
