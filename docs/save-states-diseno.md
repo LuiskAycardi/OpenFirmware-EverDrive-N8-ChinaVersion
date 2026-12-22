@@ -659,3 +659,9 @@ en las lecturas del juego (`ve_dato`) y, hasta entonces (o si no llegaba), el ga
   igual (sin gancho).
 - Bancos: `tb_ss_motor` y `tb_ss_mapas` (vectores de `gen_ss_mapas.py`) entran en el gancho con la combinación del menú;
   `tools/bios/maquina.py` v5; `probar_ss.py` sin el camino del sondeo (8b: sin el dato del mando, nada; 9/9b: la NES).
+
+### Motor v5 en la NES (22-12-2026): Battletoads ya no tiembla
+OS v1.3.0.12 + RBF del commit 8b945e7: en la partida, Down+Start guarda, Up+Start vuelve a la escena guardada y Up+Select
+abre el menú; el usuario confirma que **ya no tiembla** (issue #34). Límite propio del espía: las combinaciones solo se
+ven cuando el juego lee el mando, dos lecturas seguidas (en la intro de Battletoads no lo lee; en el título lee Start una
+vez y deja de leer al empezar la partida). Falta: Big Nose, Akumajou Special, The Jetsons (#32, #36), NSF y Famicom.
