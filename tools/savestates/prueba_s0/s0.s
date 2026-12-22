@@ -29,6 +29,7 @@ S_NAPU    = $5F06
 S_EST     = $5F07
 S_A5      = $5F08
 S_WP      = $5F09               ; posición de escritura del registro de M2
+S_MODOS   = $5F0A               ; modos del CPLD pedidos (bit 2 = 00 en $4016)
 S_LOG     = $5E00               ; registro de M2: 128 entradas de 16 bits
 S_MODO    = $5F10               ; escrituras
 S_VLO     = $5F11
@@ -56,7 +57,7 @@ ult:    .res 1
 ent:    .res 1
 sel_ant: .res 1                 ; Select en el fotograma anterior (prueba del modo 00)
 c00:    .res 1
-m11:    .res 1                  ; 1 = modo 11 siempre ($5F21)
+m11:    .res 1                  ; 1 = modo 00 en las lecturas de $4016 ($5F20 bit 2)
 todo:   .res 1                  ; 1 = el NMI repinta también los valores fijos (filas 14-19)                  ; lo que lee la CPU en la prueba del modo 00                  ; tramos: la entrada del registro de M2
 
 ; Valores en pantalla (índice = fila de la tabla `pos`)
@@ -228,7 +229,9 @@ reset:  sei
         sta     vis+V_ALT3
         lda     nmi_n
         sta     vis+V_NMI
-        lda     cpu_joy                 ; Select recién pulsado: prueba del modo 00
+        lda     S_MODOS
+        sta     vis+V_00F
+        lda     cpu_joy                 ; Select recién pulsado: modo 00 en $4016 sí/no
         and     #$20
         tax                             ; X = Select ahora
         lda     sel_ant                 ; A = Select antes
@@ -253,15 +256,15 @@ esperar3:
 ; mando (strobe y 8 lecturas) y la ROM ($8000), y vuelve al 01. Luego: lo que espió la FPGA ($5F00), lo que leyó la CPU y
 ; la ROM. Se ve en la fila 18.
 prueba00:
-        ; (21-12-2026) Select ya no lanza la prueba del modo 00 (corrompe): alterna «modo 11 siempre» ($5F21) para ver
-        ; si con el CPLD en 11 la FPGA ve el mando en la NES. Se ve en la fila 18 (JOY = 00/01).
+        ; (21-12-2026) Select alterna el modo 00 solo en las lecturas de $4016 ($5F20 bit 2), como el 252.RBF del clon:
+        ; si así la FPGA ve el mando en la NES, «MANDO FPGA» = «CPU». La fila 18 enseña los modos pedidos ($5F0A: bit 2 =
+        ; este, bit 1 = 00 fijo, bit 0 = 11) y se repinta en cada fotograma. «Modo 11 siempre» ($5F21) ya se midió: no.
         lda     m11
         eor     #1
         sta     m11
-        sta     S_SIEMPRE11
-        sta     vis+V_00F
-        lda     #1
-        sta     todo
+        asl
+        asl
+        sta     S_PIDE11
         rts
 prueba00_vieja:
         lda     #0
@@ -343,6 +346,8 @@ nmi:    pha
 @v:     cpx     #V_8000_11
         bcc     @pon
         cpx     #V_NMI
+        beq     @pon
+        cpx     #V_00F
         beq     @pon
         lda     todo
         beq     @sig
@@ -566,7 +571,7 @@ textos:
         .byte   17, 2, "SD ERR", 0
         .byte   17, 11, "R1", 0
         .byte   17, 17, "FIRMA", 0
-        .byte   18, 2, "SIEMPRE 11 ", 0
+        .byte   18, 2, "00 EN 4016 ", 0
         .byte   18, 17, "/", 0
         .byte   18, 21, "8000", 0
         .byte   19, 2, "MODO 01 8000", 0

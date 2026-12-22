@@ -14,12 +14,17 @@
 // PRG: 64 KiB. $8000-$FFFF = primera mitad (32 KiB); la segunda solo se ve en el gancho «página». CHR: 8 KiB.
 // Escritura:  $5F10 modo del gancho (bit 0 conducir, bit 1 página, bit 2 esperar al mando; 0 = desarmar)
 //             $5F11/$5F12 vector de «conducir» (bajo/alto)   $5F13 combinación del mando
-//             $5F20 bit 0 = modo 11, bit 1 = modo 00 («espía de bus»: ¿deja ver el mando en la NES?)
+//             $5F20 bit 0 = modo 11, bit 1 = modo 00 («espía de bus»: ¿deja ver el mando en la NES?),
+//                   bit 2 = modo 00 solo en la fase alta de M2 de las lecturas de $4016 (como el 252.RBF del clon;
+//                   n8_top.v lo aplica sin pasar por clk)
 // Lectura ($5F00-$5F0F, la FPGA conduce: en $4200-$7FFF llega a la CPU):
 //   $5F00 mando espiado   $5F01 último byte crudo de $4016   $5F02 lecturas de $4016   $5F03 ganchos hechos
 //   $5F04 último $2000    $5F05 último $4003                 $5F06 escrituras de la APU
 //   $5F07 bit 0 bios_off, bit 1 modo 11 pedido, bit 2 gancho armado, bit 3 esperando al mando   $5F08 = $A5
 //   $5F09 posición de escritura del registro de M2 (0-127)
+//   (desde el 21-12-2026: $5F02 = duración de M2 alto en ciclos de clk, $5F04-$5F07 = muestras de $4016 a ~80/160/240 ns
+//   y OR de la fase alta; $5F0A = modos pedidos (bit 2 = 00 en $4016, bit 1 = 00, bit 0 = 11); lo de antes de $5F02 y
+//   $5F04-$5F07 pasa a $5F0B lecturas de $4016, $5F0C $2000, $5F0D $4003, $5F0E escrituras APU, $5F0F estado)
 // Registro de M2 (para medir los resets, p. ej. del kit Lava): cada tramo de M2 parado (sin flancos 128 ciclos de clk
 // o más) o corriendo, al acabar, deja una entrada de 16 bits: bit 15 = 1 parado, bits 14-0 = duración en unidades de
 // 8192 ciclos de clk (163,84 us; satura en 32767 = 5,4 s). 128 entradas en anillo, que el reset de la consola no borra.
@@ -53,7 +58,8 @@ module mapper_prueba_ss (
     output wire [7:0]  cpu_dout,
     output wire [7:0]  cpu_doe,
     output wire        os_bus,      // 1 = pedir al CPLD el modo 11
-    output wire        os_bus00     // 1 = pedir al CPLD el modo 00
+    output wire        os_bus00,    // 1 = pedir al CPLD el modo 00
+    output wire        os_bus00_4016 // 1 = modo 00 en las lecturas de $4016 (n8_top.v pone la condición del ciclo)
 );
 
     // ------------------------------------------------------------ decodificación (con /ROMSEL ya estable: M2 bajando)
@@ -66,18 +72,18 @@ module mapper_prueba_ss (
     reg [7:0] joy, crudo, n4016, ganchos, r2000, r4003, napu, combo, vec_lo, vec_hi;
     reg [7:0] sh;
     reg [3:0] nbit;
-    reg       strobe, armado, esperar, modo_cond, modo_pag, pide11, pide00, siempre11;
+    reg       strobe, armado, esperar, modo_cond, modo_pag, pide11, pide00, siempre11, pide00l;
     initial begin
         joy = 0; crudo = 0; n4016 = 0; ganchos = 0; r2000 = 0; r4003 = 0; napu = 0; combo = 8'h14;
         vec_lo = 0; vec_hi = 0; sh = 0; nbit = 0; strobe = 0; armado = 0; esperar = 0;
-        modo_cond = 0; modo_pag = 0; pide11 = 0; pide00 = 0; siempre11 = 0;
+        modo_cond = 0; modo_pag = 0; pide11 = 0; pide00 = 0; siempre11 = 0; pide00l = 0;
     end
 
     always @(negedge m2) begin
         if (rst) begin
             joy <= 0; crudo <= 0; n4016 <= 0; ganchos <= 0; r2000 <= 0; r4003 <= 0; napu <= 0; combo <= 8'h14;
             vec_lo <= 0; vec_hi <= 0; sh <= 0; nbit <= 0; strobe <= 0; armado <= 0; esperar <= 0;
-            modo_cond <= 0; modo_pag <= 0; pide11 <= 0; pide00 <= 0; siempre11 <= 0;
+            modo_cond <= 0; modo_pag <= 0; pide11 <= 0; pide00 <= 0; siempre11 <= 0; pide00l <= 0;
         end else begin
             // 1. mando
             if (a_4016 && !cpu_rw) begin
@@ -115,7 +121,7 @@ module mapper_prueba_ss (
                 8'h11: vec_lo <= cpu_d;
                 8'h12: vec_hi <= cpu_d;
                 8'h13: combo  <= cpu_d;
-                8'h20: begin pide11 <= cpu_d[0]; pide00 <= cpu_d[1] && !cpu_d[0]; end
+                8'h20: begin pide11 <= cpu_d[0]; pide00 <= cpu_d[1] && !cpu_d[0]; pide00l <= cpu_d[2]; end
                 8'h21: siempre11 <= cpu_d[0];      // el CPLD en 11 durante el juego (como los RBF del clon)
                 default: ;
             endcase
@@ -193,6 +199,7 @@ module mapper_prueba_ss (
     assign irq        = 1'b0;
     assign os_bus     = pide11 || siempre11;
     assign os_bus00   = pide00;
+    assign os_bus00_4016 = pide00l;
 
     // ------------------------------------------------------------ lecturas que conduce la FPGA
     reg [7:0] dato;
@@ -207,6 +214,12 @@ module mapper_prueba_ss (
         4'h7: dato = s_or;
         4'h8: dato = 8'hA5;
         4'h9: dato = {1'b0, r_wp};
+        4'hA: dato = {5'd0, pide00l, pide00, pide11 || siempre11};   // modos pedidos
+        4'hB: dato = n4016;             // (estaban en $5F02 y $5F04-$5F07 antes del muestreo con clk)
+        4'hC: dato = r2000;
+        4'hD: dato = r4003;
+        4'hE: dato = napu;
+        4'hF: dato = {4'd0, esperar, armado, pide11, bios_off};
         default: dato = 8'h00;
     endcase
     wire lee_reg  = cpu_rw && romsel_n && cpu_a[14:4] == 11'h5F0;

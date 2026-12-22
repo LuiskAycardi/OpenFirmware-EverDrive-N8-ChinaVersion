@@ -530,7 +530,7 @@ module n8_top (
     // modo 11 del CPLD a petición (mapper_prueba_ss.v, docs/save-states-diseno.md).
     wire [26:0] bus_239;
     wire [7:0]  do_239, doe_239;
-    wire        os_bus_239, os_bus00_239;
+    wire        os_bus_239, os_bus00_239, os_bus00l_239;
     assign bus_239[26] = 1'b0;
     mapper_prueba_ss m239 (
         .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw), .m2(m2),
@@ -539,7 +539,7 @@ module n8_top (
         .prg_a(bus_239[25:17]), .chr_a(bus_239[16:8]), .prg_rom_en(bus_239[7]), .prg_ram_en(bus_239[6]),
         .prg_wr(bus_239[5]), .chr_en(bus_239[4]), .chr_wr(bus_239[3]), .ciram_en(bus_239[2]),
         .ciram_a10(bus_239[1]), .irq(bus_239[0]), .cpu_dout(do_239), .cpu_doe(doe_239), .os_bus(os_bus_239),
-        .os_bus00(os_bus00_239) );
+        .os_bus00(os_bus00_239), .os_bus00_4016(os_bus00l_239) );
 `endif
     reg [26:0] g;
     always @(*) begin
@@ -1035,7 +1035,11 @@ module n8_top (
 
 `ifdef N8_RBF_110
     wire os_bus_juego = !os_mode && mapper_id == 8'd239 && os_bus_239;   // prueba: modo 11 en mitad del juego
-    wire os_bus_00    = !os_mode && mapper_id == 8'd239 && os_bus00_239; // prueba: modo 00 («espía de bus»)
+    // prueba: modo 00 («espía de bus»), fijo o solo en la fase alta de M2 de las lecturas de $4016. Lo segundo es lo que
+    // hace el 252.RBF del clon (decompilado el 21-12-2026, docs/save-states-diseno.md): combinacional con la pata de M2,
+    // sin pasar por clk, para que el CPLD cambie al subir M2 y siga en 00 en la bajada, cuando se toma el bit del mando.
+    wire os_bus_00    = !os_mode && mapper_id == 8'd239 &&
+                        (os_bus00_239 || (os_bus00l_239 && cpu_romsel_n && cpu_a == 15'h4016 && cpu_rw && m2));
 `else
     wire os_bus_juego = 1'b0;
     wire os_bus_00    = 1'b0;
