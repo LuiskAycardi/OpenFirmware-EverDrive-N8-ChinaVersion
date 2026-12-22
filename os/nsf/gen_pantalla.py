@@ -144,7 +144,7 @@ for x, ic in ((7, 'izq'), (14, 'play'), (21, 'der')):
             if m: fila_b.append(cod[('G', m)])
             else: fila_b.append(cod[('G', f'{ic}{(y - 1) * 2 + (k - 1)}')])
         TB(20 + y, x, fila_b)
-T(24, 8, ('b', 'L')); T(24, 15, ('b', 'B')); T(24, 22, ('b', 'R'))   # L = ◀, B = ▶/❚❚ (la pausa), R = ▶
+# (las letras L, B, R de la fila 24 van más abajo, ya centradas bajo el icono de cada botón)
 # ayuda (filas 25-27, columnas 2-29)
 def ayuda(trozos):
     b = cod_texto(trozos)
@@ -165,6 +165,28 @@ pal = cod_texto([('r', 'PAL')])
 min_ = cod_texto([('cr', 'min')])
 no_ = cod_texto([('cb', (TXT['no'] + '   ')[:3])])
 
+# ---- letras L, B, R (fila 24), centradas bajo el icono de 16 px de su botón: cada letra un PAR de tiles de
+# 16 px (el mismo glifo corrido 4 px a la derecha: mitad izquierda | mitad derecha). Antes era un tile suelto en
+# la columna izquierda del icono, con la tinta ~4,5 px a la izquierda del centro del símbolo.
+# Las mitades van como pseudo-glifos tras `altas` en `fuente` (el `glifo` del reproductor las encuentra por su
+# código en la tabla `altas`) y cada una es un tile de más de estilo 0 (color 1, como el texto 'b' normal).
+_glifos = FUENTE.glifos()
+propios = {}                                     # pseudo-código $80-$FF -> 8 bytes propios (no los usa ningún texto)
+def letra_par(ch):
+    c = FUENTE.codigo(ch)
+    assert 0x20 <= c < 0x7B, ch                  # glifo normal del banco, no un «alta»
+    g = _glifos[(c - 0x20) * 8:(c - 0x20) * 8 + 8]
+    ts = []
+    for lado, fila in (('i', [b >> 4 for b in g]), ('d', [(b & 0x0F) << 4 for b in g])):
+        p = next(p for p in range(0x80, 0x100) if p not in ALTAS)
+        ALTAS.append(p)
+        propios[p] = fila
+        ts.append(tile(('LETRA', ch, lado), False, p, 0))
+    return ts
+for col, ch in ((8, 'L'), (15, 'B'), (22, 'R')):   # L = ◀, B = ▶/❚❚ (la pausa), R = ▶
+    TB(24, col, letra_par(ch))
+assert len(ALTAS) <= 32, 'demasiados glifos altos y propios ($80-$9F)'
+
 assert len(tiles) <= 112, f'demasiados tiles: {len(tiles)}'  # $A0-$FF y $10-$1F
 
 def rle(b):
@@ -181,7 +203,8 @@ def rle(b):
         i = j
     return o
 
-# glifos de $80-$FF que hacen falta (la fuente sube entera solo hasta $7A): los de ALTAS (textos blancos y tiles de más)
+# glifos de $80-$FF que hacen falta (la fuente sube entera solo hasta $7A): los de ALTAS (textos blancos, tiles de
+# más y las mitades propias de L/B/R, que llevan sus bytes en vez de venir de fuente.glf)
 altas = ALTAS
 
 L = ['; Generado por gen_pantalla.py: no editar. GPL-3.0-or-later.', f'TILES_N   = {len(tiles)}']
@@ -198,7 +221,11 @@ assert len(TXT['reloj_pausa']) == 5
 L += [f'PAUSA_{i + 1}   = ${ord(ch):02X}' for i, ch in enumerate(TXT['reloj_pausa'])]
 L.append('.segment "FUENTE"')
 L.append('fuente: .incbin "fuente.glf", 0, 728          ; $20-$7A (` { | } ~ no: sitio)')
-for a in altas: L.append(f'        .incbin "fuente.glf", ${(a - 0x20) * 8:03X}, 8  ; ${a:02X}')
+for a in altas:
+    if a in propios:                       # las mitades de L/B/R: bytes propios, no un glifo de fuente.glf
+        L.append('        .byte ' + ', '.join(f'${b:02X}' for b in propios[a]) + f'   ; ${a:02X}')
+    else:
+        L.append(f'        .incbin "fuente.glf", ${(a - 0x20) * 8:03X}, 8  ; ${a:02X}')
 L.append(f'ALTAS_N   = {len(altas)}')
 L.append('.segment "RODATA"')
 L.append('altas:  .byte ' + ', '.join(f'${a:02X}' for a in altas))
