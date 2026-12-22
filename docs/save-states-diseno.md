@@ -625,4 +625,6 @@ Si se ve, lo mismo en `ss_motor.v`/`n8_top.v` con el juego corriendo, y el espí
 «MANDO FPGA» = «CPU» (`81` con A+Derecha, `58` con B+Arriba+Start), y Abajo+Start dispara el gancho armado por el
 mando. Repetido tras recolocar el cartucho. **Hacen falta las dos cosas**: con reg 9 = `$01` y el modo 00 en `$4016`,
 la FPGA sigue viendo `$40`; con el bit 3 y sin el modo 00, también. Sin daños en la pantalla con el cartucho bien
-puesto. Falta: Famicom (que no rompa nada), juegos que leen el mando durante el render y llevarlo a `ss_motor.v`/OS.
+puesto. Famicom (mismo OS y RBF): con el modo 00 en `$4016` sigue viendo el mando y el gancho por mando dispara: no rompe nada.
+Con el bit 3 aparecen a veces caracteres sueltos mal pintados en la parte fija de S0 (en las dos consolas, ya antes de
+activar el modo 00): por aclarar. Falta: juegos que leen el mando durante el render y llevarlo a `ss_motor.v`/OS.
