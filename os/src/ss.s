@@ -169,9 +169,14 @@ motor:
 @p:     sta     SS_PAL,x
         dex
         bpl     @p
+.ifdef ESPIA_FORZADO
+        lda     #3                      ; diagnóstico (make -C os N8_ESPIA=1): gancho y espía en las dos consolas; el motor solo
+                                        ; pasa al espía si ve botones en las lecturas del juego y luego el mando suelto
+.else
         lda     #1                      ; el gancho (bit 0). El modo espía (bit 1) no se pide: en la NES la prueba de la APU
                                         ; dice «Famicom» y el motor no distingue bien las consolas en mitad del juego (medido
                                         ; en la consola, 15-12-2026); el sondeo vale en las dos
+.endif
         ldx     #144
         stx     REG_SEL
         sta     REG_DAT

@@ -35,6 +35,7 @@ S_VLO     = $5F11
 S_VHI     = $5F12
 S_COMBO   = $5F13
 S_PIDE11  = $5F20
+S_SIEMPRE11 = $5F21
 CPLD_EST  = $4403
 
         .import sd_iniciar, sd_leer_sector, sd_error, sd_r1
@@ -55,6 +56,7 @@ ult:    .res 1
 ent:    .res 1
 sel_ant: .res 1                 ; Select en el fotograma anterior (prueba del modo 00)
 c00:    .res 1
+m11:    .res 1                  ; 1 = modo 11 siempre ($5F21)
 todo:   .res 1                  ; 1 = el NMI repinta también los valores fijos (filas 14-19)                  ; lo que lee la CPU en la prueba del modo 00                  ; tramos: la entrada del registro de M2
 
 ; Valores en pantalla (índice = fila de la tabla `pos`)
@@ -251,6 +253,17 @@ esperar3:
 ; mando (strobe y 8 lecturas) y la ROM ($8000), y vuelve al 01. Luego: lo que espió la FPGA ($5F00), lo que leyó la CPU y
 ; la ROM. Se ve en la fila 18.
 prueba00:
+        ; (21-12-2026) Select ya no lanza la prueba del modo 00 (corrompe): alterna «modo 11 siempre» ($5F21) para ver
+        ; si con el CPLD en 11 la FPGA ve el mando en la NES. Se ve en la fila 18 (JOY = 00/01).
+        lda     m11
+        eor     #1
+        sta     m11
+        sta     S_SIEMPRE11
+        sta     vis+V_00F
+        lda     #1
+        sta     todo
+        rts
+prueba00_vieja:
         lda     #0
         sta     PPUCTRL
         ldx     #r00_fin - r00_ini - 1
@@ -533,11 +546,11 @@ textos:
         .byte   4, 2, "MANDO FPGA", 0
         .byte   4, 18, "CPU", 0
         .byte   5, 2, "CRUDO 4016", 0
-        .byte   5, 18, "LECT", 0
-        .byte   6, 2, "ESPIA 2000", 0
-        .byte   6, 18, "4003", 0
-        .byte   7, 2, "APU ESCR", 0
-        .byte   7, 18, "EST", 0
+        .byte   5, 18, "M2 ALT", 0
+        .byte   6, 2, "4016 80NS", 0
+        .byte   6, 18, "160", 0
+        .byte   7, 2, "4016 240", 0
+        .byte   7, 18, "OR", 0
         .byte   9, 2, "GANCHO CONDUCIR", 0
         .byte   10, 2, "GANCHO PAGINA", 0
         .byte   11, 2, "GANCHO MANDO", 0
@@ -553,7 +566,7 @@ textos:
         .byte   17, 2, "SD ERR", 0
         .byte   17, 11, "R1", 0
         .byte   17, 17, "FIRMA", 0
-        .byte   18, 2, "MODO 00: JOY", 0
+        .byte   18, 2, "SIEMPRE 11 ", 0
         .byte   18, 17, "/", 0
         .byte   18, 21, "8000", 0
         .byte   19, 2, "MODO 01 8000", 0

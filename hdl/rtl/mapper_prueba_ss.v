@@ -66,18 +66,18 @@ module mapper_prueba_ss (
     reg [7:0] joy, crudo, n4016, ganchos, r2000, r4003, napu, combo, vec_lo, vec_hi;
     reg [7:0] sh;
     reg [3:0] nbit;
-    reg       strobe, armado, esperar, modo_cond, modo_pag, pide11, pide00;
+    reg       strobe, armado, esperar, modo_cond, modo_pag, pide11, pide00, siempre11;
     initial begin
         joy = 0; crudo = 0; n4016 = 0; ganchos = 0; r2000 = 0; r4003 = 0; napu = 0; combo = 8'h14;
         vec_lo = 0; vec_hi = 0; sh = 0; nbit = 0; strobe = 0; armado = 0; esperar = 0;
-        modo_cond = 0; modo_pag = 0; pide11 = 0; pide00 = 0;
+        modo_cond = 0; modo_pag = 0; pide11 = 0; pide00 = 0; siempre11 = 0;
     end
 
     always @(negedge m2) begin
         if (rst) begin
             joy <= 0; crudo <= 0; n4016 <= 0; ganchos <= 0; r2000 <= 0; r4003 <= 0; napu <= 0; combo <= 8'h14;
             vec_lo <= 0; vec_hi <= 0; sh <= 0; nbit <= 0; strobe <= 0; armado <= 0; esperar <= 0;
-            modo_cond <= 0; modo_pag <= 0; pide11 <= 0; pide00 <= 0;
+            modo_cond <= 0; modo_pag <= 0; pide11 <= 0; pide00 <= 0; siempre11 <= 0;
         end else begin
             // 1. mando
             if (a_4016 && !cpu_rw) begin
@@ -116,6 +116,7 @@ module mapper_prueba_ss (
                 8'h12: vec_hi <= cpu_d;
                 8'h13: combo  <= cpu_d;
                 8'h20: begin pide11 <= cpu_d[0]; pide00 <= cpu_d[1] && !cpu_d[0]; end
+                8'h21: siempre11 <= cpu_d[0];      // el CPLD en 11 durante el juego (como los RBF del clon)
                 default: ;
             endcase
             // 2. gancho: se desarma tras leer $FFFB
@@ -151,6 +152,32 @@ module mapper_prueba_ss (
     end
     wire lee_log = cpu_rw && romsel_n && cpu_a[14:8] == 7'h5E;
 
+    // ------------------------------------------------------------ muestreo de $4016 con clk (21-12-2026)
+    // En la NES la muestra en la bajada de M2 da el bus abierto ($40) sin el bit del mando. Aquí se toma el bus durante la
+    // fase alta de M2 de cada lectura de $4016: a ~80, ~160 y ~240 ns de la subida (4, 8 y 12 ciclos de clk tras la
+    // sincronización) y el OR de toda la fase alta; cada valor es el OR de las lecturas desde el último strobe. Más la
+    // duración de la última fase alta de M2 (ciclos de clk).
+    reg [7:0] t_cnt = 8'd0, t_alto = 8'd0;
+    reg [7:0] s80 = 8'd0, s160 = 8'd0, s240 = 8'd0, s_or = 8'd0;
+    reg       w_st = 1'b0;
+    wire      t_lee  = romsel_n && cpu_a == 15'h4016 && cpu_rw;
+    wire      t_esc  = romsel_n && cpu_a == 15'h4016 && !cpu_rw;
+    always @(posedge clk) begin
+        if (m2s[1] && !m2s[2]) t_cnt <= 8'd0;                      // subida de M2
+        else if (m2s[1] && t_cnt != 8'hFF) t_cnt <= t_cnt + 8'd1;
+        if (!m2s[1] && m2s[2]) t_alto <= t_cnt;                    // bajada: duración
+        if (m2s[1] && t_esc) w_st <= 1'b1;                          // un strobe: se empieza de cero
+        else if (m2s[1] && t_lee) begin
+            if (w_st) begin s80 <= 8'd0; s160 <= 8'd0; s240 <= 8'd0; s_or <= 8'd0; w_st <= 1'b0; end
+            else begin
+                if (t_cnt == 8'd4)  s80  <= s80  | cpu_d;
+                if (t_cnt == 8'd8)  s160 <= s160 | cpu_d;
+                if (t_cnt == 8'd12) s240 <= s240 | cpu_d;
+                s_or <= s_or | cpu_d;
+            end
+        end
+    end
+
     // ------------------------------------------------------------ memoria (NROM de 32 KiB + gancho «página»)
     wire pagina = armado && modo_pag && a_vec;
     assign prg_a      = romsel_n ? {6'd0, cpu_a[12:10]} : {3'd0, pagina, cpu_a[14:10]};
@@ -164,7 +191,7 @@ module mapper_prueba_ss (
     assign ciram_en   = ppu_a[13];
     assign ciram_a10  = cfg[0] ? ppu_a[10] : ppu_a[11];
     assign irq        = 1'b0;
-    assign os_bus     = pide11;
+    assign os_bus     = pide11 || siempre11;
     assign os_bus00   = pide00;
 
     // ------------------------------------------------------------ lecturas que conduce la FPGA
@@ -172,12 +199,12 @@ module mapper_prueba_ss (
     always @(*) case (cpu_a[3:0])
         4'h0: dato = joy;
         4'h1: dato = crudo;
-        4'h2: dato = n4016;
+        4'h2: dato = t_alto;
         4'h3: dato = ganchos;
-        4'h4: dato = r2000;
-        4'h5: dato = r4003;
-        4'h6: dato = napu;
-        4'h7: dato = {4'd0, esperar, armado, pide11, bios_off};
+        4'h4: dato = s80;
+        4'h5: dato = s160;
+        4'h6: dato = s240;
+        4'h7: dato = s_or;
         4'h8: dato = 8'hA5;
         4'h9: dato = {1'b0, r_wp};
         default: dato = 8'h00;
