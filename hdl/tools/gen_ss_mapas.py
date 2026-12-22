@@ -3,7 +3,7 @@
 
 Para cada mapper admitido (y cada variante de configuración que cambia su comportamiento):
   1. lanza el juego, hace escrituras al azar en las direcciones de sus registros y comprueba que la exportación del HDL
-     ($43E8-$43EF y $43D8-$43DF, leída en el sondeo) es la del modelo;
+     ($43E8-$43EF y $43D8-$43DF, leída dentro del gancho) es la del modelo;
   2. escribe más cosas al azar (el estado que tendría el juego al cargar) y repite las escrituras de reposición
      (ss_mapas.reponer: la tabla del OS y el código especial del MMC1/MMC3): la exportación vuelve a ser la guardada.
 Uso: gen_ss_mapas.py salida.vh      GPL-3.0-or-later.
@@ -90,14 +90,14 @@ def main():
                     out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
 
             def comprobar(esperado, que):
-                out.append('        nmi_vector; sondeo(8\'h00);')
+                out.append('        gancho;')
                 fuera = ss_mapas.ADMITIDOS[m].sin_comparar
                 for i, b in enumerate(esperado):
                     if i in fuera:
                         continue
                     a = 0x43E8 + i if i < 8 else 0x43D8 + i - 8
                     out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s byte %d");' % (a, b, nombre, que, i))
-                out.append('        salida;')
+                out.append('        fuera;')
 
             escribir(60)
             guardado = mod.exportar()

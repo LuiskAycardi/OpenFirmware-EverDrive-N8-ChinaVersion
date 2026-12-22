@@ -5,10 +5,10 @@
 ;   1. copia el código residente (SSRES) a la zona de trabajo de la imagen del OS ($D580; la rehace el menú al volver): así
 ;      puede cambiar el banco de la ventana $6000 mientras corre; y detrás los textos del idioma del menú (ss_textos.py);
 ;   2. invalida la copia sin archivo de la zona B (es de otro lanzamiento).
-; (El sondeo, la salida y el gancho los pone ss.s antes: fase 3.)
+; (El programa del gancho, la salida y el reg 144 los pone ss.s antes.)
 ;
-; En el juego, en la NES el sondeo (en la M4K) lee el mando en cada NMI; en la Famicom el motor lo ve en las lecturas del
-; propio juego y solo engancha el NMI con acción (fase 3). Con una de las tres combinaciones (segundo fotograma seguido)
+; En el juego el motor (v5) lee el mando en las lecturas del propio juego y solo engancha el NMI con acción. Con una de las
+; tres combinaciones (segunda lectura seguida)
 ; entra en el modo SS (mapa del OS, CPLD en 11, el mapper del juego no ve las escrituras, CHR y nametables lineales) y salta a
 ; ss_entrada. Con la pantalla apagada:
 ;   - captura el estado de ahora en la zona A (bancos 9-11; sin usar la RAM de la consola hasta tenerla copiada): RAM, OAM,
@@ -141,7 +141,7 @@ instalar:
         bne     @tm
         ; la copia de la zona B no vale (es de otro lanzamiento): desde el residente (el overlay corre en el banco 8)
         jsr     r_invalidar
-        rts                             ; (el sondeo, la salida y el gancho los pone ss.s, overlay 4)
+        rts                             ; (el programa del gancho, la salida y el reg 144 los pone ss.s, overlay 4)
 
 txt_lo: .byte   <ss_txt_en, <ss_txt_es, <ss_txt_pt
 txt_hi: .byte   >ss_txt_en, >ss_txt_es, >ss_txt_pt
@@ -156,7 +156,7 @@ r_invalidar:
         banco   8
         rts
 
-; ---- entrada desde el sondeo: modo SS, la pila del juego con el NMI dentro, X e Y en la M4K, A en $43F0
+; ---- entrada desde el programa del gancho: modo SS, la pila del juego con el NMI dentro, X e Y en la M4K, A en $43F0
 ss_entrada:
         .export ss_entrada
         tsx

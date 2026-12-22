@@ -4,13 +4,13 @@
 ;
 ; Overlay 4 (segmento SSOVL; overlay.s lo lee al banco 8, $7000). Se llama una vez al lanzar cada .nes: gg.s lo encadena al
 ; final de los parches y trucos (lanzar.s: gg_aplicar) si la opción «Save states» está en Sí (N8OP +17, con +18 = suma +
-; $A5). Entonces ss_preparar, si el mapper lo admite y la FPGA tiene el motor (versión 4):
+; $A5). Entonces ss_preparar, si el mapper lo admite y la FPGA tiene el motor (versión 5):
 ;   1. busca o crea EDFC/STATES/<juego>.sst (el nombre de la partida, partida.s, con la extensión .sst; la carpeta se crea si
 ;      falta), contiguo, de 96 KiB = 4 ranuras de 24 KiB (con clústeres de 64 KiB, de 64 KiB: 2 ranuras). Lo apunta en el
 ;      banco 8 (SS_REG, ss.inc) con su número de ranuras. Si no se puede, el estado se queda solo en la PRG-RAM (zona B).
 ;   2. escribe en el motor las tres combinaciones de Opciones (N8OP +19..+22: opciones.s; si no cuadran, las de fábrica),
-;      copia la tabla de reposición del mapper a ss_tabla, y escribe el sondeo (el de la NES o el de la Famicom) y la salida
-;      en la M4K, llena de $FF la copia de la paleta y activa el gancho y el espía (reg 144 = 3) con el bit 3 del reg 9;
+;      copia la tabla de reposición del mapper a ss_tabla, y escribe el programa del gancho y la salida
+;      en la M4K, llena de $FF la copia de la paleta y activa los save states (reg 144 = 1) con el bit 3 del reg 9;
 ;   3. encadena el overlay 5 (ss_res.s), que copia el código residente y los textos a la zona de trabajo de la imagen del OS.
 ;      Vuelve a lanzar.s.
 
@@ -130,16 +130,14 @@ ss_preparar:
         jsr     mover_pt
         jsr     tabla                   ; (después de mover_pt: GUARDA pisa ss_tabla)
         jsr     teclas                  ; las combinaciones al motor
-        jsr     motor                   ; el sondeo, la salida, la copia de la paleta y el gancho
-        lda     #OVL_SS2                ; el overlay 5: el residente, los textos, el sondeo y el gancho (vuelve a lanzar.s)
+        jsr     motor                   ; el programa del gancho, la salida, la copia de la paleta y el reg 144
+        lda     #OVL_SS2                ; el overlay 5: el residente y los textos (vuelve a lanzar.s)
         jmp     ovl_entrada0
 
-; ---- El motor (ss_motor.v, versión 4): se pide el modo espía (reg 144 bit 1; el motor lee el mando en las lecturas del
-; propio juego y solo engancha el NMI cuando hay acción: sin retraso en los demás fotogramas, issues #32, #34, #36) en las
-; dos consolas, y el motor solo lo usa si ve botones en esas lecturas. (SS_REG+15: si llegó el dato de la APU en el modo
-; OS; en la NES puede engañar, ya no decide nada.) El sondeo es uno para las dos: pregunta en $43FE si
-; tiene que leer el mando (63-70 ciclos sin Select ni Start). Escribe el sondeo y el principio de la salida en la M4K, llena
-; de $FF la copia de la paleta y activa el gancho.
+; ---- El motor (ss_motor.v, versión 5): lee el mando en las lecturas del propio juego y solo engancha el NMI cuando hay
+; acción: sin retraso en los demás fotogramas (issues #32, #34, #36). (SS_REG+15: si llegó el dato de la APU en el modo OS;
+; en la NES no llega, y el OS no restaura la APU espiada.) Escribe el programa del gancho y el principio de la salida en la
+; M4K, llena de $FF la copia de la paleta y activa los save states.
 motor:
         lda     #0                      ; ($4009 no se usa: no suena)
         sta     SS_REG+15
@@ -169,16 +167,16 @@ motor:
 @p:     sta     SS_PAL,x
         dex
         bpl     @p
-        ; Motor v4: el espía vale también en la NES. El CPLD deja pasar el dato de $4016 a la FPGA con el bit 3 del reg 9
-        ; (como el v13 de fábrica con save states) y el modo 00 que el motor pide en esas lecturas (medido en la NES y la
-        ; Famicom el 21-12-2026). El reg 9 vuelve a $01 al volver al OS (arranque.s). Gancho y espía (reg 144 = 3): el
-        ; motor solo pasa al espía si ve botones en las lecturas del juego y luego el mando suelto; si no, el sondeo.
+        ; Motor v5: lee el mando en las lecturas del propio juego en las dos consolas. En la NES el CPLD deja pasar el dato
+        ; de $4016 a la FPGA con el bit 3 del reg 9 (como el v13 de fábrica con save states) y el modo 00 que el motor
+        ; pide en esas lecturas (medido en la NES y la Famicom el 21-12-2026). El reg 9 vuelve a $01 al volver al OS
+        ; (arranque.s). Reg 144 = 1: save states activos.
         lda     #9
         sta     REG_SEL
         lda     REG_DAT
         ora     #%00001000
         sta     REG_DAT
-        lda     #3
+        lda     #1
         ldx     #144
         stx     REG_SEL
         sta     REG_DAT
@@ -186,31 +184,14 @@ motor:
         sta     REG_SEL
 @mal:   rts
 
-; El sondeo ($4200 en la M4K). Sin espía ($43FE bit 6: la NES) lee A, B, Select y Start; sin Select ni Start (la FPGA
-; devuelve 0 en vez de $80) se va al NMI del juego; si no, lee los otros cuatro y la acción. Con espía (la Famicom) el motor
-; ya vio la combinación en las lecturas del juego y solo engancha con acción.
+; El programa del gancho ($4200 en la M4K). El motor solo engancha el NMI cuando ya vio una combinación en las lecturas
+; del mando del juego, así que lo normal es entrar; sin acción (por si acaso) sigue al NMI del juego.
 sondeo_ini:
         .org    SS_SONDEO
         sta     SS_A                    ; (A del juego; X e Y no se tocan si no hay acción)
-        bit     SS_MODO
-        bvc     @esp
-        lda     #1
-        sta     MANDO1                  ; strobe
-        lsr
-        sta     MANDO1
-        .repeat 4
-        lda     MANDO1                  ; cada lectura del mando a la FPGA, que arma el byte (bits 0 y 1)
-        sta     SS_PAD
-        .endrepeat
-        lda     SS_ACCION               ; $80: hay Select o Start
-        bpl     @sale
-        .repeat 4
-        lda     MANDO1
-        sta     SS_PAD
-        .endrepeat
-@esp:   lda     SS_ACCION               ; 0 nada, 1 guardar, 2 cargar, 3 menú
+        lda     SS_ACCION               ; 0 nada, 1 guardar, 2 cargar, 3 menú
         bne     @entra
-@sale:  lda     SS_A
+        lda     SS_A
         jmp     ($FFFA)                 ; el NMI del juego (esta vez sin gancho)
 @entra: stx     SS_X
         sty     SS_Y

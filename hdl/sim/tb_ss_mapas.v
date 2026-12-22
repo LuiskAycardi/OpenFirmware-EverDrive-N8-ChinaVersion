@@ -1,7 +1,7 @@
 // tb_ss_mapas.v — Save states, fase 3: la exportación de cada mapper admitido es la del modelo (tools/bios/ss_mapas.py)
 // y, tras más escrituras, repetir las de reposición (la tabla del OS y el código del MMC1/MMC3) la deja igual que al
 // guardar. Los vectores los genera hdl/tools/gen_ss_mapas.py (out/ss_mapas_vec.vh). Además: los contadores en pausa en el
-// modo SS y que, con el gancho activo, los mappers no ven las escrituras del sondeo en $4200-$43FF.
+// modo SS y que, con el gancho activo, los mappers no ven las escrituras del programa del gancho en $4200-$43FF.
 // Ejecutar: make -C hdl sim
 `timescale 1ns/1ps
 
@@ -30,24 +30,39 @@ module tb_ss_mapas;
             check(vec_lo === 8'h00 && v === 8'h42, "gancho: vector $4200");
         end
     endtask
-    task sondeo(input [7:0] pad);
-        integer k;
-        begin
-            cpu_write(16'h43F0, 8'h77);
-            cpu_write(16'h4016, 8'h01);
-            cpu_write(16'h4016, 8'h00);
-            for (k = 7; k >= 0; k = k - 1) begin
-                cpu_read(16'h4016);
-                cpu_write(16'h43F4, 8'h40 | pad[k]);
-            end
-            leer(16'h43F8);
-        end
-    endtask
     task salida;
         begin
             cpu_read(16'hFFFA);
             cpu_read(16'hFFFB);
             check(last_cpu_d === 8'hzz, "salida: $FFFB sin gancho");
+        end
+    endtask
+    // Motor v5: el juego lee el mando (el motor arma el byte con sus lecturas); con la combinación del menú leída dos
+    // veces, el NMI tiene gancho y el programa guarda A y lee la acción. Dentro del gancho se lee la exportación.
+    reg [7:0] mando_d = 8'h40;
+    assign cpu_d = (ext_on && m2 && cpu_rw) ? mando_d : 8'hzz;
+    task juego_lee(input [7:0] pad);            // strobe y 8 lecturas con los botones de pad (A primero)
+        integer k;
+        begin
+            cpu_write(16'h4016, 8'h01); cpu_write(16'h4016, 8'h00);
+            ext_on = 1'b1;
+            for (k = 7; k >= 0; k = k - 1) begin mando_d = 8'h40 | pad[k]; cpu_read(16'h4016); end
+            ext_on = 1'b0;
+        end
+    endtask
+    task gancho;
+        begin
+            juego_lee(8'h00); juego_lee(dut.ss.c_menu); juego_lee(dut.ss.c_menu);
+            nmi_vector;
+            cpu_write(16'h43F0, 8'h77);
+            leer(16'h43F8);
+            check(v == 8'h03, "gancho: la acción del menú");
+        end
+    endtask
+    task fuera;                                 // sin el modo SS: $43F6 borra la acción; el jmp ($FFFA) sin gancho
+        begin
+            cpu_write(16'h43F6, 8'h00);
+            salida;
         end
     endtask
     // Una lectura de la PPU (los latches del MMC2/MMC4 la ven en el dominio de clk: /RD bajo y luego alto un ciclo de CPU)
@@ -76,20 +91,20 @@ module tb_ss_mapas;
         repeat (4) cpu_read(16'h0000);
 `include "ss_mapas_vec.vh"
 
-        // ================================================= el sondeo no toca los registros de $4100/$4120
+        // ================================================= el gancho no toca los registros de $4100/$4120
         arrancar(8'd79, 8'h01, 8'h00, 4'd0);
         cpu_write(16'h4100, 8'h0D);
-        nmi_vector; sondeo(8'h00); salida;
-        nmi_vector; sondeo(8'h00);
-        leer_esperar(16'h43E8, 8'h0D, "79: el sondeo no cambia $4100");
-        salida;
+        gancho; fuera;
+        gancho;
+        leer_esperar(16'h43E8, 8'h0D, "79: el gancho no cambia $4100");
+        fuera;
         back_to_menu;
         arrancar(8'd189, 8'h01, 8'h00, 4'd0);
         cpu_write(16'h4120, 8'h33);
-        nmi_vector; sondeo(8'h00); salida;
-        nmi_vector; sondeo(8'h00);
-        leer_esperar(16'h43DE, 8'h33, "189: el sondeo no cambia $4120");
-        salida;
+        gancho; fuera;
+        gancho;
+        leer_esperar(16'h43DE, 8'h33, "189: el gancho no cambia $4120");
+        fuera;
         back_to_menu;
         // sin el gancho, la M4K no se mira: el mapper ve $43F0 como antes
         os_reg(8'd132, 8'd1); os_reg(8'd133, 8'h00); os_reg(8'd134, 8'h01); os_reg(8'd141, 8'h00);
@@ -100,7 +115,7 @@ module tb_ss_mapas;
 
         // ================================================= 48: el contador de IRQ en pausa en el modo SS
         arrancar(8'd48, 8'h01, 8'h00, 4'd0);
-        nmi_vector; sondeo(8'h00);
+        gancho;
         cpu_write(16'h43F5, 8'h01);
         check(dut.ss_os == 1 && dut.m033.pausa == 1, "48: modo SS, en pausa");
         cpu_write(16'h43F6, 8'h00);

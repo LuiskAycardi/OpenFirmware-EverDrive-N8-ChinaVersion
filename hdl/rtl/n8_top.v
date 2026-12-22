@@ -1044,7 +1044,7 @@ module n8_top (
     wire os_bus_juego = 1'b0;
     wire os_bus_00    = 1'b0;
 `endif
-    // Save states (motor v4): modo 00 en la fase alta de M2 de las lecturas de $4016 del juego, sin pasar por clk (como el
+    // Save states (motor v5): modo 00 en la fase alta de M2 de las lecturas de $4016 del juego, sin pasar por clk (como el
     // 252.RBF del clon): con el bit 3 del reg 9 del CPLD, la FPGA ve el dato del mando también en la NES.
     wire ss_00 = ss_espia00 && cpu_romsel_n && cpu_a == 15'h4016 && cpu_rw && m2;
     assign {cpld_mode1, cpld_mode0} = (os_mode || os_bus_juego || ss_os) ? 2'b11 : (os_bus_00 || ss_00) ? 2'b00 : 2'b01;

@@ -643,3 +643,19 @@ activar el modo 00): por aclarar. Falta: juegos que leen el mando durante el ren
 - Falta en la consola: Battletoads, Big Nose, Akumajou Special, Circus Charlie, Captain Planet, The Jetsons (#32, #34,
   #36) en la NES, que no tiemblen y que guardar/cargar/menú funcionen; lo mismo en la Famicom; y los caracteres sueltos
   que se vieron con el bit 3 en S0.
+
+## Motor v5: sin sondeo (22-12-2026)
+Con la v4, Battletoads seguía temblando en la NES: el espía solo se activaba después de que el motor «confirmara» botones
+en las lecturas del juego (`ve_dato`) y, hasta entonces (o si no llegaba), el gancho seguía en cada NMI con el sondeo
+(63-95 ciclos por fotograma). Como ya sabemos que la FPGA lee el mando en las dos consolas, la v5 quita ese camino:
+- `ss_motor.v` (versión 5): el byte del mando sale siempre de las 8 lecturas de `$4016` del juego (modo 00 en esas
+  lecturas, `espia00` = juego corriendo con el reg 144 bit 0); el gancho del NMI solo con una acción pendiente. Fuera: el
+  sondeo del mando (`$43F4`, la salida corta tras 4 lecturas, `$43FE`), la confirmación (`ve_dato`, `n_visto`) y el reg
+  144 bit 1. Se quedan: el aplazamiento si el juego está a mitad de leer el mando, el DMA del DMC en el vector, la
+  segunda lectura igual para disparar y no repetir mantenida.
+- OS (`MOTOR_VER = 5`): reg 144 = 1 y el bit 3 del reg 9 al lanzar; el programa del gancho (`$4200`) solo lee la acción y
+  entra en el modo SS (sin acción, por si acaso, salta al NMI del juego).
+- Si una consola no dejara pasar el dato (sin el bit 3, otro CPLD), las combinaciones no harían nada y el juego correría
+  igual (sin gancho).
+- Bancos: `tb_ss_motor` y `tb_ss_mapas` (vectores de `gen_ss_mapas.py`) entran en el gancho con la combinación del menú;
+  `tools/bios/maquina.py` v5; `probar_ss.py` sin el camino del sondeo (8b: sin el dato del mando, nada; 9/9b: la NES).
