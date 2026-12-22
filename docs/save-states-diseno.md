@@ -602,3 +602,20 @@ pausas ~20 LE: **~390 LE → 88 %**, no cabe. Propuesta, según la decisión de 
 - Probar en la NES y en la Famicom: Metroid, Cobra Command, Zelda II, SMB3 (DPCM) y un juego por familia nueva (`SS3/`).
 - Zelda II: sin reproducir; comprobar en la consola si lo arreglan la copia de la paleta y la OAM.
 - Repetir `probar_os.py` y `make -C hdl sim` con la versión final; CHANGELOG y README antes de publicar.
+
+## Cómo ve el mando en la NES el 252.RBF del clon (21-12-2026, decompilado y simulado; falta medirlo)
+Con el OS v13 de fábrica y su `252.RBF` (mappers 0/2/7) la tecla de save states funciona en la NES del usuario sin
+gancho por fotograma. Analizado con el decompilador (`~/n8-firmware/tools/ep2c5-re`, solo para entender):
+- **No muestrea distinto**: toma `cpu_d[0] | cpu_d[1]` en la bajada de M2, como nuestro motor.
+- **Cambia el modo del CPLD solo durante la lectura**: `cpld_mode0` es combinacional con la pata de M2; en juego el
+  modo es 01 y pasa a **00 en la fase alta de M2 de cada lectura de `$4016`** (A0 = 0: `$4017` no; R/W = 1), y vuelve
+  a 01 al bajar M2. En las escrituras del strobe no cambia. En el OS (mapper `$FF`), 11.
+- Teclas en los regs 139/140 (bit 7 = A … bit 0 = Derecha), reg 138 = 'S'; al coincidir el byte de 8 lecturas se arma
+  una petición y solo entonces la FPGA sirve el vector NMI.
+- Nuestras pruebas con modo 00 fijo rompían la pantalla porque lo mantenían durante escrituras y accesos de la PPU.
+
+Siguiente paso: en el 110.RBF de prueba, `$5F20` bit 2 = modo 00 solo con `romsel_n && A == $4016 && R/W && M2`
+(combinacional, M2 sin sincronizar), medir «MANDO FPGA» con reg 9 = `$01` y con el bit 3 (como el v13), NES y Famicom.
+Si se ve, lo mismo en `ss_motor.v`/`n8_top.v` con el juego corriendo, y el espía sin sondeo vale en las dos consolas
+(#32, #34, #36). Detalle de la netlist, banco de simulación y propuesta: nota `252rbf-mando-nes.md` en
+`~/.config/Claude/side-session-notes/local_a7e1e717-bc3b-4e82-9416-1685a96722e0/`.
