@@ -533,11 +533,11 @@ textos:
         .byte   4, 2, "MANDO FPGA", 0
         .byte   4, 18, "CPU", 0
         .byte   5, 2, "CRUDO 4016", 0
-        .byte   5, 18, "LECT", 0
-        .byte   6, 2, "ESPIA 2000", 0
-        .byte   6, 18, "4003", 0
-        .byte   7, 2, "APU ESCR", 0
-        .byte   7, 18, "EST", 0
+        .byte   5, 18, "M2 ALT", 0
+        .byte   6, 2, "4016 80NS", 0
+        .byte   6, 18, "160", 0
+        .byte   7, 2, "4016 240", 0
+        .byte   7, 18, "OR", 0
         .byte   9, 2, "GANCHO CONDUCIR", 0
         .byte   10, 2, "GANCHO PAGINA", 0
         .byte   11, 2, "GANCHO MANDO", 0
