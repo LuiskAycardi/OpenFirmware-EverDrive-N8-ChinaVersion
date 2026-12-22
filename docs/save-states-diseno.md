@@ -619,3 +619,10 @@ Siguiente paso: en el 110.RBF de prueba, `$5F20` bit 2 = modo 00 solo con `romse
 Si se ve, lo mismo en `ss_motor.v`/`n8_top.v` con el juego corriendo, y el espía sin sondeo vale en las dos consolas
 (#32, #34, #36). Detalle de la netlist, banco de simulación y propuesta: nota `252rbf-mando-nes.md` en
 `~/.config/Claude/side-session-notes/local_a7e1e717-bc3b-4e82-9416-1685a96722e0/`.
+
+### Medido en la NES del usuario (21-12-2026): funciona
+110.RBF de prueba (`$5F20` bit 2) + PRUEBA_S0, OS con el bit 3 del reg 9 al lanzar (`make -C os N8_REG9_JUEGO=8`):
+«MANDO FPGA» = «CPU» (`81` con A+Derecha, `58` con B+Arriba+Start), y Abajo+Start dispara el gancho armado por el
+mando. Repetido tras recolocar el cartucho. **Hacen falta las dos cosas**: con reg 9 = `$01` y el modo 00 en `$4016`,
+la FPGA sigue viendo `$40`; con el bit 3 y sin el modo 00, también. Sin daños en la pantalla con el cartucho bien
+puesto. Falta: Famicom (que no rompa nada), juegos que leen el mando durante el render y llevarlo a `ss_motor.v`/OS.
