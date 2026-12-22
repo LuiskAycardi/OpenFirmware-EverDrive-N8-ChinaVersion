@@ -834,17 +834,17 @@ module n8_top (
         default:      ss_map = 128'd0;
     endcase
     wire [7:0] ss_dout;
-    wire       ss_drive, ss_vec;
+    wire       ss_drive, ss_vec, ss_espia00;
     ss_motor ss (
         .clk(clk), .m2(m2), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw),
         .os_mode(os_mode), .mem_off(mem_off), .ss_cfg(ss_cfg), .map_exp(ss_map),
         .ss_os(ss_os), .dout(ss_dout), .drive(ss_drive), .vec_now(ss_vec),
-        .ss_vista(ss_vista), .ss_al_os(ss_al_os) );
+        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .espia00(ss_espia00) );
 `else
     assign ss_os = 1'b0;
     assign ss_vista = 1'b0, ss_al_os = 1'b0;
     wire [7:0] ss_dout = 8'd0;
-    wire       ss_drive = 1'b0, ss_vec = 1'b0;
+    wire       ss_drive = 1'b0, ss_vec = 1'b0, ss_espia00 = 1'b0;
 `endif
     // lo que conduce la FPGA: el motor de los save states manda; en el modo SS, nada del mapper del juego
     wire [7:0] f_dout = ss_drive ? ss_dout : g_dout;
@@ -1044,6 +1044,9 @@ module n8_top (
     wire os_bus_juego = 1'b0;
     wire os_bus_00    = 1'b0;
 `endif
-    assign {cpld_mode1, cpld_mode0} = (os_mode || os_bus_juego || ss_os) ? 2'b11 : os_bus_00 ? 2'b00 : 2'b01;
+    // Save states (motor v4): modo 00 en la fase alta de M2 de las lecturas de $4016 del juego, sin pasar por clk (como el
+    // 252.RBF del clon): con el bit 3 del reg 9 del CPLD, la FPGA ve el dato del mando también en la NES.
+    wire ss_00 = ss_espia00 && cpu_romsel_n && cpu_a == 15'h4016 && cpu_rw && m2;
+    assign {cpld_mode1, cpld_mode0} = (os_mode || os_bus_juego || ss_os) ? 2'b11 : (os_bus_00 || ss_00) ? 2'b00 : 2'b01;
 
 endmodule

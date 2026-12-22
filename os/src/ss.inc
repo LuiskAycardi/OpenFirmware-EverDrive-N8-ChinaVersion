@@ -28,7 +28,8 @@ SS_SALE   = $43F6
 SS_CTL    = $43F7               ; bit 0 = vista de la fuente, bit 7 = al menú del OS
 SS_ACCION = $43F8               ; 1 guardar, 2 cargar, 3 menú
 SS_COMBO  = $43F9               ; guardar, cargar, menú
-MOTOR_VER = 3                   ; fase 3: espía del mando (Famicom), sondeo corto (NES), copia de la paleta, página de la OAM
+MOTOR_VER = 4                   ; fase 3: espía del mando, sondeo corto (NES), copia de la paleta, página de la OAM;
+                                ; v4: el espía también en la NES (modo 00 del CPLD en $4016 + bit 3 del reg 9)
 SS_PAL    = $42E0               ; la copia de la paleta del juego (32; $FF = sin escribir)
 SS_OAM    = $43FC               ; la página de la última DMA de la OAM; +1 bit 7 = se vio
 SS_MODO   = $43FE               ; bit 6 = sin espía: el sondeo lee el mando

@@ -48,6 +48,12 @@
 //      $2006 y $2007), por si la PPU no devuelve bien la paleta (revisión E de la Famicom, clónicas).
 //    - La página de la última DMA de la OAM ($4014) en $43FC y bit 7 de $43FD = vista: el OS saca la OAM de la RAM en vez
 //      de leer $2004, que antes de la PPU G no vale.
+// 9. Versión 4 (21-12-2026): el espía también en la NES. Con el reg 144 = 3 y el juego corriendo, espia00 = 1 y n8_top.v
+//    pone el CPLD en el modo 00 durante la fase alta de M2 de cada lectura de $4016 del juego (solo esas: ni $4017, ni
+//    escrituras, ni el sondeo). Con eso y el bit 3 del reg 9 del CPLD (lo pone el OS al lanzar) la FPGA ve el dato del
+//    mando en la NES (medido el 21-12-2026 con el 110.RBF; es lo que hace el 252.RBF del clon, decompilado). El motor
+//    sigue confirmándolo él mismo (ve_dato: botones en las lecturas del juego y luego el mando suelto); hasta entonces, o
+//    si no llega, el sondeo de cada NMI, como en la versión 3.
 //
 // Mapa de $4200-$43FF (la M4K, 512 bytes; la CPU la lee en el sondeo, en el modo SS y en el modo OS):
 //   $4200-$43BF  RAM: programas del sondeo y de salida y lo que el OS quiera (escritura en el modo OS, en el sondeo y
@@ -55,7 +61,7 @@
 //   $43C0-$43DF  la APU espiada ($4000-$401F; solo valen $4000-$4017)
 //   $43E0 t[7:0]  $43E1 t[14:8]  $43E2 bit 7 = w, bits 2-0 = x  $43E3 $2000  $43E4 $2001
 //   $43E5 estado: bit 0 = modo SS, bits 2-1 = est, bit 3 = gancho armado, bit 4 = reg 144 bit 0
-//   $43E6 versión del motor (3)  $43E7 $A5   $43E8-$43EF y $43D8-$43DF registros del mapper
+//   $43E6 versión del motor (4)  $43E7 $A5   $43E8-$43EF y $43D8-$43DF registros del mapper
 //   $42E0-$42FF la paleta del juego (copia: el OS la llena de $FF al lanzar)   $43FC página de la DMA de la OAM, $43FD bit 7
 //   = la DMA se vio   $43FE bit 6 = sin espía (el sondeo lee el mando)   $43E5 bit 5 = vio un strobe a 0, bit 6 = espía
 //   $43F8 acción (0, 1 guardar, 2 cargar, 3 menú)
@@ -80,7 +86,8 @@ module ss_motor (
     output wire        drive,       // la FPGA conduce los 8 bits (n8_top lo filtra con M2 y R/W)
     output wire        vec_now,     // conduce el vector $FFFA/$FFFB (para los bancos de pruebas)
     output wire        ss_vista,    // modo SS con la vista de la fuente ($43F7 bit 0)
-    output wire        ss_al_os     // al menú del OS ($43F7 bit 7)
+    output wire        ss_al_os,    // al menú del OS ($43F7 bit 7)
+    output wire        espia00      // versión 4: pedir el modo 00 del CPLD en las lecturas de $4016 (n8_top pone el ciclo)
 );
 
     // Combinaciones (A B Select Start Arriba Abajo Izquierda Derecha, bit 7-0): de fábrica Abajo+Start, Arriba+Start y
@@ -134,6 +141,7 @@ module ss_motor (
     end
 
     wire juego  = !os_mode && !ss_os && est == REPOSO;    // el juego corre: espías y vigilancia del mando
+    assign espia00 = juego && !mem_off && ss_cfg[0] && ss_cfg[1];
     wire mando_ok = !pend && (n16 == 4'd0 || n16 == 4'd8) && (n17 == 4'd0 || n17 == 4'd8);
     // en el modo espía solo se engancha con una acción pendiente (la armó la lectura del mando del juego)
     wire armado = ss_cfg[0] && !os_mode && !ss_os && mando_ok && (!espia || accion != 8'd0);
@@ -314,7 +322,7 @@ module ss_motor (
             4'h3: reg_q = r2000;
             4'h4: reg_q = r2001;
             4'h5: reg_q = {1'b0, espia, ve_dato, ss_cfg[0], armado, est, ss_os};
-            4'h6: reg_q = 8'h03;
+            4'h6: reg_q = 8'h04;
             4'h7: reg_q = 8'hA5;
             default: reg_q = map_exp[{cpu_a[2:0], 3'b000} +: 8];
         endcase

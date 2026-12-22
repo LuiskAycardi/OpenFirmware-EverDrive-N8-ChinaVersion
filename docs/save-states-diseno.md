@@ -628,3 +628,18 @@ la FPGA sigue viendo `$40`; con el bit 3 y sin el modo 00, también. Sin daños 
 puesto. Famicom (mismo OS y RBF): con el modo 00 en `$4016` sigue viendo el mando y el gancho por mando dispara: no rompe nada.
 Con el bit 3 aparecen a veces caracteres sueltos mal pintados en la parte fija de S0 (en las dos consolas, ya antes de
 activar el modo 00): por aclarar. Falta: juegos que leen el mando durante el render y llevarlo a `ss_motor.v`/OS.
+
+## Motor v4: el espía también en la NES (21-12-2026, sin probar aún en la consola)
+- `ss_motor.v` (versión 4, `$43E6` = 4): salida `espia00` = juego corriendo (ni sondeo ni modo SS, sin `mem_off`) con el
+  reg 144 = 3. `n8_top.v` pide al CPLD el modo 00 con `espia00 && /ROMSEL=1 && A=$4016 && R/W && M2`, sin pasar por clk
+  (prioridad: 11 > 00 > 01). El motor sigue confirmando el espía él mismo (`ve_dato`); hasta entonces, el sondeo.
+- OS (`ss.s`, `MOTOR_VER = 4`): con el motor, reg 144 = 3 en las dos consolas y el bit 3 del reg 9 del CPLD (el reg 9
+  vuelve a `$01` al volver al OS, `arranque.s`). Fuera `N8_ESPIA` (ya es lo normal); `N8_REG9_JUEGO` queda como
+  diagnóstico.
+- Bancos: `tb_ss_motor` (modo 00 solo en las lecturas de `$4016` del juego con reg 144 = 3; 01 en el sondeo y con
+  reg 144 = 1; nunca fuera de esas lecturas); `probar_ss.py` con `tools/bios/maquina.py` v4 (en la NES ve el mando con
+  el bit 3 y reg 144 = 3): secciones 1-8 por el sondeo, 9b la NES con el espía (sin gancho sin acción, menú, guardar y
+  cargar).
+- Falta en la consola: Battletoads, Big Nose, Akumajou Special, Circus Charlie, Captain Planet, The Jetsons (#32, #34,
+  #36) en la NES, que no tiemblen y que guardar/cargar/menú funcionen; lo mismo en la Famicom; y los caracteres sueltos
+  que se vieron con el bit 3 en S0.

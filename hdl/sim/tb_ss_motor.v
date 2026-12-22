@@ -83,6 +83,22 @@ module tb_ss_motor;
         end
     endtask
 
+    // Motor v4: el modo 00 del CPLD solo en la fase alta de M2 de una lectura de $4016; modo_4016 = el de la última
+    // lectura de $4016 (a mitad de la fase alta).
+    reg [1:0] modo_4016 = 2'b11;
+    // (se mira entre flancos del banco, que cambian en múltiplos de 5 ns: sin carreras con la bajada de M2)
+    initial begin
+        #2.5;
+        forever begin
+            if ({mode1, mode0} == 2'b00 && !(m2 && cpu_rw && romsel_n && cpu_a == 15'h4016 && !cur_a15))
+                check(1'b0, "v4: modo 00 fuera de una lectura de $4016 con M2 alto");
+            #5;
+        end
+    end
+    always @(posedge m2) begin
+        #150;
+        if (cpu_rw && cpu_a == 15'h4016 && !cur_a15) modo_4016 = {mode1, mode0};
+    end
     // El mando de la Famicom: el dato de una lectura de $4016 (la FPGA lo ve; en la NES no)
     // (tb_bus.vh: ext_on = un dispositivo de la consola conduce el bus, no la FPGA)
     reg [7:0] mando_d = 8'h40;
@@ -139,7 +155,7 @@ module tb_ss_motor;
         leer_esperar(16'h4202, 8'h43, "OS: M4K $4202");
         leer_esperar(16'h43BF, 8'h5C, "OS: M4K $43BF");
         leer_esperar(16'h43E7, 8'hA5, "OS: firma del motor $43E7");
-        leer_esperar(16'h43E6, 8'h03, "OS: versión del motor (3)");
+        leer_esperar(16'h43E6, 8'h04, "OS: versión del motor (4)");
         // en el modo OS no hay gancho
         cpu_read(16'hFFFA);
         check(last_cpu_d === 8'hzz, "OS: $FFFA sin gancho");
@@ -160,6 +176,8 @@ module tb_ss_motor;
 
         // ================================================= NROM con la opción
         arrancar(8'd0, 8'h01, 8'h01);
+        modo_4016 = 2'b11; juego_mando(8);
+        check(modo_4016 == 2'b01, "v4: reg 144 = 1 (sin espía): $4016 en 01");
         fotograma(8'h00);
         check(accion == 0, "sin pulsar: sin acción");
         check(dut.ss.est == 0, "tras la salida, reposo");
@@ -511,10 +529,13 @@ module tb_ss_motor;
         arrancar(8'd0, 8'h01, 8'h03);
         for (i = 0; i < 6; i = i + 1) begin cpu_write(16'h4016, 8'h40); cpu_write(16'h4016, 8'h40); end
         for (i = 0; i < 8; i = i + 1) cpu_read(16'h4016);
+        check(modo_4016 == 2'b00, "v4: reg 144 = 3, lectura de $4016 del juego en modo 00");
+        cpu_read(16'h0300); check(modo_4016 == 2'b00 && {mode1, mode0} == 2'b01, "v4: tras la lectura, 01");
         nmi_vector;
         check(vec_lo === 8'h00 && dut.ss.espia == 1'b0, "reg 144 = 3 sin strobe a 0: gancho en cada NMI, sin espía");
         leer_esperar(16'h43FE, 8'h40, "sin espía: $43FE bit 6 (el sondeo lee el mando)");
         sondeo(8'h00);
+        check(modo_4016 == 2'b01, "v4: las lecturas del sondeo, en 01");
         salida;
         // modo espía (Famicom): tras ver botones en las lecturas del juego (cuatro); sin acción no hay gancho; con la
         // combinación leída dos veces, sí

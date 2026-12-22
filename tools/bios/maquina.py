@@ -138,8 +138,9 @@ class Maquina:
     RBF_EEPROM = None
     # N8 de NES: el dato de las escrituras de $4000-$41FF no llega a la FPGA (el espía de la APU no ve nada)
     NES_APU_CIEGA = False
-    # La FPGA ve el dato de las escrituras en $4016 (el strobe del juego). None = como la APU (not NES_APU_CIEGA); False
-    # simula una NES que la prueba de la APU del OS tomó por Famicom.
+    # La FPGA ve el dato del mando en las lecturas de $4016 del juego. None = como el hardware con el motor v4: en la
+    # Famicom siempre; en la NES solo con el bit 3 del reg 9 del CPLD y el reg 144 = 3 (el motor pide el modo 00 en esas
+    # lecturas: medido el 21-12-2026). False simula una consola en la que no llega nunca.
     FPGA_VE_MANDO = None
     def __init__(self, bios, sd, prgram=None):
         if len(bios) != 0x4000:
@@ -246,7 +247,9 @@ class Maquina:
         return bool(self.fpga.get(144, 0) & 2) and self.ve_dato
 
     def ve_mando(self):
-        return (not self.NES_APU_CIEGA) if self.FPGA_VE_MANDO is None else self.FPGA_VE_MANDO
+        if self.FPGA_VE_MANDO is not None:
+            return self.FPGA_VE_MANDO
+        return not self.NES_APU_CIEGA or (bool(self.cpld[9] & 8) and self.fpga.get(144, 0) & 3 == 3)
 
     def _accion_de(self, p):
         ac = 0
@@ -281,7 +284,7 @@ class Maquina:
                 return self.mapper_exportar()[r & 7]
             return [self.ss_t & 0xFF, self.ss_t >> 8, (0x80 if self.ss_w else 0) | self.ss_x, self.ss_r2000, self.ss_r2001,
                     (self.fpga.get(144, 0) & 1) << 4 | int(self.ss_armado()) << 3 | self.ss_est << 1 | int(self.ss_os),
-                    0x03, 0xA5][r]
+                    0x04, 0xA5][r]
         return self.m4k[i]
 
     def ss_escribir(self, a, v):

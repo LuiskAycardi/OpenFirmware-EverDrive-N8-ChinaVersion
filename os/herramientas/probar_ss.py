@@ -221,6 +221,10 @@ def tecla_menu(m, mascara):
     m.correr(3000)
 
 
+# Secciones 1-8: el camino del sondeo (el gancho en cada NMI), el que queda si el motor no ve el dato del mando; los
+# fotogramas se cuentan con él. El del espía (motor v4: también en la NES) va en la 9b.
+Maquina.FPGA_VE_MANDO = False
+
 # ================================================================== 1. lanzar con la opción: carpeta y archivo nuevos
 img = imagen('ss1.img', {'JUEGO.NES': rom_juego(0), 'UX.NES': rom_juego(2), 'AX.NES': rom_juego(7),
                          'MMC1.NES': rom_juego(1)})
@@ -231,7 +235,7 @@ comprobar(ok and m.mapper == 0, f'JUEGO.NES se lanza (mapper {m.mapper})')
 r = ss_reg(m)
 comprobar(r[:4] == b'N8SS' and r[4] == 1 and r[9] == 0 and r[12] == 0 and r[13] == 1,
           f'SS_REG en el banco 8: firma, archivo usable, mapper 0, CHR-RAM, PRG 16 KiB ({r.hex()})')
-comprobar(m.fpga.get(144) == 1, 'reg 144 = 1: el gancho activo (sin el modo espía)')
+comprobar(m.fpga.get(144) == 3 and m.cpld[9] & 8, 'reg 144 = 3 (gancho y espía) y el bit 3 del reg 9 del CPLD (motor v4)')
 comprobar(r[15] == 1, 'SS_REG +15 = 1: la FPGA ve el dato de la APU (como en la Famicom)')
 comprobar(m.m4k[:3] == bytes([0x8D, 0xF0, 0x43]) and m.m4k[0x100:0x103] == bytes([0x8D, 0xF6, 0x43]),
           'la M4K tiene el sondeo ($4200) y la salida ($4300)')
@@ -630,9 +634,9 @@ n0 = len(m.latches)
 m.correr(4_000_000, lambda m: not m.ss_os, nmi_cada=NMI_CADA)
 comprobar(not m.ss_os and len(m.latches) - n0 < 10, f'soltando, vuelve enseguida ({len(m.latches) - n0} lecturas)')
 
-# ================================================================== 8b. una NES que la prueba de la APU toma por Famicom
-# (la prueba se hace en el modo OS; en el juego el dato de $4016 no llega): el motor no ve un strobe a 0, no usa el espía y
-# el sondeo lee el mando en cada NMI. Es lo que pasó en la NES del usuario con la primera versión del motor 3.
+# ================================================================== 8b. una consola en la que el dato de $4016 no llega nunca
+# a la FPGA (como la NES con el motor 3): el motor no ve botones en las lecturas del juego, no usa el espía y el sondeo
+# lee el mando en cada NMI.
 Maquina.FPGA_VE_MANDO = False
 m, _ = arrancar(img7)
 lanzar(m, 'JUEGO')
@@ -640,17 +644,18 @@ m.correr(3000)
 fotogramas(m, 5)
 g0, k0 = m.ganchos, m.sondeos_cortos
 fotogramas(m, 10)
-comprobar(m.fpga.get(144) == 1 and m.ganchos - g0 == 10 and m.sondeos_cortos - k0 == 10,
-          f'NES tomada por Famicom: sin espía, gancho y sondeo corto en cada NMI ({m.ganchos - g0})')
+comprobar(m.fpga.get(144) == 3 and m.ganchos - g0 == 10 and m.sondeos_cortos - k0 == 10,
+          f'sin el dato del mando: sin espía, gancho y sondeo corto en cada NMI ({m.ganchos - g0})')
 fotogramas(m, 3, 0x28)
-comprobar('SAVE STATES' in pantalla_ss(m), 'NES tomada por Famicom: Arriba+Select abre el menú')
-Maquina.FPGA_VE_MANDO = None
+comprobar('SAVE STATES' in pantalla_ss(m), 'sin el dato del mando: Arriba+Select abre el menú')
+Maquina.FPGA_VE_MANDO = None                   # de aquí en adelante, como el hardware (motor v4)
 
 # ================================================================== 9. N8 de NES: el dato de la APU no llega a la FPGA
 Maquina.NES_APU_CIEGA = True
 m, _ = arrancar(img7)
 lanzar(m, 'JUEGO')
-comprobar(ss_reg(m)[15] == 0 and m.fpga.get(144) == 1, 'NES (sin el dato de la APU): SS_REG +15 = 0 y reg 144 = 1 (sin espía)')
+comprobar(ss_reg(m)[15] == 0 and m.fpga.get(144) == 3 and m.cpld[9] & 8,
+          'NES (sin el dato de la APU): SS_REG +15 = 0, reg 144 = 3 y el bit 3 del reg 9 (motor v4)')
 m.correr(3000)
 fotogramas(m, 5)
 g0, k0, c0 = m.ganchos, m.sondeos_cortos, m.ram[0x12]
@@ -681,9 +686,38 @@ c = m.ram[0x12]
 fotogramas(m, 10)
 pulsar(m, 0x18)
 comprobar(apu_4015 == [0, 0x0F, 0, 0x0F], f'NES: $4015 = 0 al entrar (sin la nota colgada) y $0F al salir ({apu_4015})')
-comprobar(m.ram[0x12] == c and not apu_escrito and bloque_sd(m)[11] == 0,
+comprobar(m.ram[0x12] in (c, (c + 1) & 0xFF) and not apu_escrito and bloque_sd(m)[11] == 0,   # (espía: un NMI más tarde)
           f'NES: guardar y cargar sin escribir la APU (lo espiado no vale) ({m.ram[0x12]:02X} {c:02X} {apu_escrito[:4]} '
           f'{bloque_sd(m)[11]})')
+
+# ================================================================== 9b. NES con el motor v4: el espía también aquí
+# (bit 3 del reg 9 + modo 00 en las lecturas de $4016): tras ver botones en las lecturas del juego y el mando suelto, sin
+# gancho en los fotogramas sin acción (issues #32, #34, #36); la combinación sigue funcionando.
+m, _ = arrancar(img7)
+lanzar(m, 'JUEGO')
+m.correr(3000)
+fotogramas(m, 5)
+comprobar(not m.ss_espia(), 'NES v4: sin botones vistos, aún sin espía (sondeo)')
+fotogramas(m, 4, 0x80)
+fotogramas(m, 3)
+comprobar(m.ss_espia(), 'NES v4: tras ver botones en las lecturas del juego y soltarlos, el espía')
+g0, c0 = m.ganchos, m.ram[0x12]
+fotogramas(m, 20)
+comprobar(m.ganchos == g0 and (m.ram[0x12] - c0) & 0xFF == 20,
+          f'NES v4: 20 fotogramas sin acción, ningún gancho y el NMI del juego 20 veces ({m.ganchos - g0})')
+fotogramas(m, 3, 0x28)
+comprobar('SAVE STATES' in pantalla_ss(m), 'NES v4: Arriba+Select (vista por el espía) abre el menú')
+acabar(m)
+tecla_menu(m, 0x40)                                # B: volver al juego
+acabar(m)
+fotogramas(m, 3)
+v0, e0 = m.prgram[0], m.entradas
+pulsar(m, 0x14)
+m.prgram[0] = v0 ^ 0xFF
+fotogramas(m, 5)
+pulsar(m, 0x18)
+comprobar(m.prgram[0] == v0 and m.entradas - e0 == 2 and not m.ss_os,
+          f'NES v4: guardar y cargar con el espía (PRG-RAM {m.prgram[0]:02X} = {v0:02X}, {m.entradas - e0} entradas)')
 Maquina.NES_APU_CIEGA = False
 
 # ================================================================== 9. la opción en No: nada

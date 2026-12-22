@@ -23,8 +23,7 @@ $(B)/fuente_alta.glf: $(B)/fuente.glf
 
 # Diagnóstico del espía del mando en la NES: N8_REG9_JUEGO=8 (bit 3) o 24 (bits 3 y 4), en decimal, pone esos
 # bits del reg 9 del CPLD antes del salto al juego (gg.s, gg_lanzar). Vacío = sin cambio. Al cambiarlo, desde limpio.
-# N8_ESPIA=1: el OS pide el modo espía del motor (reg 144 = 3) también en la NES (ss.s).
-DEF_REG9 := $(if $(N8_REG9_JUEGO),-D REG9_JUEGO=$(N8_REG9_JUEGO)) $(if $(N8_ESPIA),-D ESPIA_FORZADO=1)
+DEF_REG9 := $(if $(N8_REG9_JUEGO),-D REG9_JUEGO=$(N8_REG9_JUEGO))
 
 # Los textos (una sola fuente: textos.json) en los tres idiomas: las constantes T_*, el bloque inglés que va dentro de
 # OS.BIN (la ranura de idioma.s) y EDFC/LANG.BIN con los tres bloques.
