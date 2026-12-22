@@ -154,6 +154,16 @@ g_ce:       .res 1              ; compat: la entrada de ctab
 ; de la EEPROM, y ss.s no admite esos mappers.
 OPC_SS = $6131
 gg_lanzar:
+.ifdef REG9_JUEGO
+        ; Diagnóstico (make -C os N8_REG9_JUEGO=8, o 24 = $18): los bits del reg 9 del CPLD que el 1.26 pone al lanzar con
+        ; save states (bit 3 con la opción, bit 4 siempre). ¿Deja que la FPGA vea el mando en la NES? Sin medir. Aquí y no
+        ; en ram_lanzar porque la ROM residente está llena; después solo se escriben registros de la FPGA.
+        lda     #9
+        sta     REG_SEL
+        lda     REG_DAT
+        ora     #REG9_JUEGO
+        sta     REG_DAT
+.endif
         jsr     gg_aplicar
         lda     OPC_SS
         cmp     #2
