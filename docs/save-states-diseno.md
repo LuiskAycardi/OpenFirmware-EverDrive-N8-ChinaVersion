@@ -993,6 +993,8 @@ Límites conocidos:
 - Durante la lectura del disco el FDS tiene el NMI apagado y el menú no se abre hasta que acaba.
 
 Pruebas en el PC con ese OS: `probar_ss.py` 328 bien y `probar_os.py` 802 bien, sin fallos.
+Mesen2 repetido con el motor definitivo (con `calma`): los 13 casos siguen idénticos con y sin el motor armado, 1500 fotogramas
+cada uno, y también iguales al HDL anterior a la 4b.
 
 **Falta la NES.**
 
