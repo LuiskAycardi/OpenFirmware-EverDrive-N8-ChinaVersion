@@ -71,6 +71,14 @@ def muta(n):
 sent = []                                  # (sección, sentencia, lee, escribe, muta)
 for n in arbol.body:
     sent.append((sum(1 for m in marcas if m <= n.lineno), n) + nombres(n) + (muta(n),))
+# una orden externa (mmd, mcopy...) cambia los archivos que nombra, también por otro nombre (dest = f'{img}@@...')
+asig = {}
+for i, (s, n, lee, escribe, _) in enumerate(sent):
+    if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and ast.unparse(n.value.func).startswith('subprocess.'):
+        nom = {x for x in lee if x in asig}
+        sent[i][4].update(nom | {y for x in nom for y in asig[x] if y in asig})
+    if isinstance(n, ast.Assign):
+        asig.update({x: lee for x in escribe})
 con_pruebas = [s for s, n, *_ in sent if s and not isinstance(n, (ast.FunctionDef, ast.ClassDef))
                and any(isinstance(x, ast.Name) and x.id == 'comprobar' for x in ast.walk(n))]
 primera = min(con_pruebas)                 # todo lo de antes va en cada proceso
