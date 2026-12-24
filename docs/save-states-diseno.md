@@ -511,7 +511,8 @@ pausas ~20 LE: **~390 LE → 88 %**, no cabe. Propuesta, según la decisión de 
 - **El preescalador del VRC4** (341 ciclos) y el del RAMBO-1 arrancan de cero.
 - **Sonido del 5B (FME-7)**: sus registros no se guardan; la música sigue cuando el juego los vuelva a escribir (suele
   ser enseguida); puede quedar una nota colgada un momento.
-- **EEPROM** (157/159; también algún 16 con 24C02): fuera; su contenido no volvería atrás con el estado.
+- **EEPROM** (157/159; también algún 16 con 24C02): fuera; su contenido no volvería atrás con el estado. (Resuelto en la fase
+  5b: la EEPROM va en el estado.)
 - Lo de siempre: 4 pantallas, CHR de 512 KiB, PRG-RAM de más de 8 KiB.
 
 ### 6. Pruebas
@@ -999,7 +1000,8 @@ cada uno, y también iguales al HDL anterior a la 4b.
 **Falta la NES.**
 
 ## Plan de la fase 5: los mappers con licencia que faltan (24-12-2026, aprobado por el usuario)
-Mismo motor, mismo bloque (versión 2) y mismas teclas. El lote 5a está hecho (ver «Fase 5a»); 5b, 5c y 5d, no.
+Mismo motor, mismo bloque (versión 2) y mismas teclas. Los lotes 5a y 5b están hechos (ver «Fase 5a» y
+«Fase 5b»); 5c y 5d, no.
 
 ### Cobertura
 Juegos de la colección con cabecera de `~/Documents`, por nombre único y sin contar *Unl*, *Pirate*, *Aftermarket*, betas ni
@@ -1079,3 +1081,34 @@ En cada juego: guardar, seguir jugando y cargar dos veces; se comparan la imagen
 Pruebas del PC con este OS: `make sim` bien, `probar_os` 802 bien y 0 fallos, y en Mesen2 los save states no cambian ningún
 fotograma en 20 juegos del lote 5a y 3 discos (1500 fotogramas cada uno).
 
+## Fase 5b: lo implementado (24-12-2026)
+Los Bandai con EEPROM serie, en el 103.RBF: **157** (Datach) y **159**. Además, la EEPROM entra en el estado, también en los
+juegos del 16 con pila (Dragon Ball Z II y III, Rokudenashi Blues...), que hasta ahora se guardaban sin ella. Sin cambios en el
+motor, la versión del bloque ni las teclas. El OS y el 103 van juntos.
+
+- **Registros**: el chip es el del 16 y ya exportaba lo mismo. En el 157 no se reponen los 8 registros de CHR: con CHR-RAM no
+  hacen nada y escribir `$8000-$8003` movería el reloj de la 24C01 del cartucho (Battle Rush).
+- **Ventana en el modo SS**: la del modo OS (`$5400-$54FF` la principal, `$5500-$557F` la del cartucho, `$5580-$55BF` se lee
+  `$A5`) y, solo aquí, el protocolo de cada chip en 5 bytes: `$55C0-$55C4` y `$55C8-$55CC` (modo, bit, líneas, salida, direcciones y
+  dato a medias). Así vale guardar a mitad de una transferencia. En el modo SS el protocolo está quieto.
+- **Bloque**: esos 512 bytes, en los sectores 9-10, que solo usaba el MMC5 (`ss_prog.s`: `eep_sacar` y `eep_poner`). Los 64 `$A5`
+  dicen que la EEPROM está. Un estado anterior del 16 no los lleva: se carga igual y la EEPROM se queda como está.
+- **La partida (`.srm`)** sigue el camino de siempre: al volver al menú con RESET se guarda lo que haya en la EEPROM, así que
+  después de cargar un estado se guarda la del estado.
+- **Lector de códigos del 157**: no hay nada que guardar; el N8 no lo tiene y D3 se lee siempre 0.
+
+**Arreglo de la 4b, sin publicar.** En el 16 con pila, `lanzar.s` leía el overlay de la EEPROM en el banco 8 después de preparar los
+save states, y pisaba el overlay 4, que se queda ahí con el código que repone el juego: cargar un estado lo habría colgado. Ahora
+la partida pasa a la EEPROM antes. No se había visto porque ninguna prueba lanzaba un 16 con pila; ya la hay.
+
+### Pruebas en el PC
+- `tb_eeprom_direct`: una transferencia en cada chip (24C02, 24C01 y los dos del Datach) cortada en cada muestra: guardar,
+  estropearlo todo, cargar y seguir; lo que se lee y la memoria final son los mismos.
+- `tb_ss_mapas`: el 157 y el 159, y la ventana en el modo SS con el top entero (16, 157 y 159). Mutaciones: 16 de 16 en la FPGA y
+  4 de 4 en el OS.
+- `probar_ss.py`: 414 bien (54 nuevas, apartado 10f); `probar_os.py`: 802 bien; sin fallos.
+- Quartus: 103, 54 → 58 % (2665 LE), clk +5,79 ns, ninguna holgura negativa.
+- Mesen2, 1500 fotogramas: los 5 primeros Datach, idénticos con y sin save states. Faltan 12 juegos (157, 159 y 16 con pila) y
+  repetir `make sim` entero.
+
+**Falta la consola**: un juego del 157, uno del 159 y uno del 16 con pila, en la NES y en la Famicom.

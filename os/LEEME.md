@@ -414,6 +414,8 @@ y en Battle Rush, el único con pila, otra 24C01 en el cartucho). El 16 sin pila
   cargado se copia a la ventana y se relee (si no coincide: «La EEPROM no responde» y no se lanza). La marca de
   partida pendiente lleva el bit 4 del byte del índice. Al volver con **RESET** el RBF sigue en el FPGA y su memoria
   intacta: el OS la recoge de la ventana al banco 8 (bit 5 de la marca: recogida) y la escribe en el `.srm`.
+- **Save states:** el estado lleva la EEPROM entera (`docs/save-states-diseno.md`, «Fase 5b»). La partida se copia a la ventana
+  antes de preparar los save states, que dejan su overlay en el banco 8.
 - **Apagar:** la EEPROM está dentro del FPGA, que se recarga al encender. **Hay que salir del juego con RESET antes de
   apagar**; al lanzar estos juegos el OS lo recuerda 1,5 s en la fila de mensajes («Pulsa RESET antes de apagar»).
   Si se apaga dentro del juego, al encender sale «EEPROM perdida al apagar» (la partida de esa sesión se pierde; el
