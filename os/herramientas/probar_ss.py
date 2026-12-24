@@ -458,6 +458,7 @@ for n in FASE3 + ['79n']:
             m.mapper_escribir(a_, v_)
     azar(60)
     guardado = m.mapa.exportar()
+    snd_g = list(m.m4k[0x40:0x80])              # fase 4a: la copia del sonido que ve el espía
     fotogramas(m, 5)
     pulsar(m, 0x14)
     igual = lambda: ss_mapas.comparables(n, m.mapa.exportar()) == ss_mapas.comparables(n, guardado)
@@ -466,13 +467,98 @@ for n in FASE3 + ['79n']:
     fotogramas(m, 5)
     n0 = len(m.map_escrituras)
     pulsar(m, 0x18)
-    esperadas = ss_mapas.reponer(n, guardado)
+    esperadas = ss_mapas.reponer(n, guardado, snd_g)
     hechas = [e for e in m.map_escrituras[n0:] if e[0] >= 0x8000 or e[0] < 0x6000 or e in esperadas]
     comprobar(ok1 and igual() and hechas[:len(esperadas)] == esperadas,
               f'{nom}: guardar no toca el mapper y cargar lo repone con su tabla ({len(esperadas)} escrituras)'
               + ('' if ok1 and igual() and hechas[:len(esperadas)] == esperadas else
                  f' {ok1} {igual()} {guardado} {m.mapa.exportar()} {hechas[:6]} {esperadas[:6]}'))
 Maquina.NES_APU_CIEGA = False
+
+# ================================================================== 10c. fase 4a: VRC6 (24, 26) y VRC7 (85) con su sonido
+# Guardar: la copia del sonido (la M4K $4240-$427F, la llena el espía de la FPGA) va a la cabecera del bloque (+128..+191) y a la
+# SD. Cargar: vuelve a la M4K; los registros del mapper y el contador de IRQ exacto se reponen con la tabla; el sonido, en el
+# VRC6 los 10 registros por la tabla (origen 's') y en el VRC7 la tabla FM entera con el bucle del residente (especial 4) y el índice.
+def fm_resultante(escrituras):
+    """La tabla FM y el índice que dejan estas escrituras en el VRC7 ($E000 con D6 silencia el puerto de sonido)."""
+    tab, idx, sil = {}, 0, False
+    for a_, v_ in escrituras:
+        if (a_ & 0xF000) == 0xE000 and not a_ & 0x38:
+            sil = bool(v_ & 0x40)
+        elif (a_ & 0xF010) == 0x9010 and not sil:
+            if a_ & 0x20:
+                if idx < 0x40:
+                    tab[idx] = v_
+            else:
+                idx = v_
+    return tab, idx
+for n in (24, 26, 85):
+    m, _ = arrancar(imgs10b[n])
+    lanzar(m, f'M{n}')
+    nom = f'M{n}.NES'
+    m.correr(3000)
+    sst_n = f'EDFC/STATES/M{n}.sst'
+    d6 = (lambda k: (0, 2, 1, 3)[k] if n == 26 else k)
+    if n != 85:
+        irq = [(0xF000 | d6(0), 0x30), (0xF000 | d6(1), 0x03), (0xF000 | d6(0), 0x77)]
+        son = [(0x9000 | d6(0), 0x9F), (0x9000 | d6(1), 0x21), (0x9000 | d6(2), 0x85), (0x9000 | d6(3), 0x01),
+               (0xA000 | d6(0), 0x4A), (0xA000 | d6(1), 0x12), (0xA000 | d6(2), 0x83),
+               (0xB000 | d6(0), 0x2D), (0xB000 | d6(1), 0x55), (0xB000 | d6(2), 0x8C), (0xB003, 0x20)]
+        cambio = [(0xF000 | d6(1), 0x06), (0x9000 | d6(0), 0x11), (0xA000 | d6(1), 0x22), (0xB000 | d6(2), 0x33)]
+    else:
+        irq = [(0xE008, 0x30), (0xF000, 0x03), (0xE008, 0x77)]
+        son = ([(0xE000, 0x80)] + [x for i in range(0x0D) for x in ((0x9010, i), (0x9030, 0x30 + 7 * i))] +
+               [(0x9010, 0x37), (0x9030, 0xA5), (0x9010, 0x5A), (0x9030, 0x66), (0x9010, 0x23), (0xE000, 0xC1)])
+        cambio = [(0xE008, 0x05), (0xF000, 0x02), (0xE000, 0x00), (0x9010, 0x04), (0x9030, 0xEE)]
+    for a_, v_ in irq + son:
+        m.mapper_escribir(a_, v_)
+    guardado = m.mapa.exportar()
+    snd_g = list(m.m4k[0x40:0x80])
+    if n != 85:
+        bien = [snd_g[i] for i in (0, 1, 2, 3, 4, 5, 6, 8, 9, 10)] == [0x9F, 0x21, 0x85, 0x01, 0x4A, 0x12, 0x83, 0x2D, 0x55, 0x8C]
+        bien = bien and snd_g[7] == 0 and snd_g[11] == 0 and not any(snd_g[12:])
+    else:
+        bien = (all(snd_g[i] == 0x30 + 7 * i for i in range(0x0D)) and snd_g[0x37] == 0xA5 and snd_g[0x23] == 0 and
+                snd_g[0x1A] == 0 and not any(snd_g[0x0D:0x37]) and m.mapa.fm == 0x23)
+    comprobar(bien, f'{nom}: el espía llenó la copia del sonido como el modelo ({sum(1 for x in snd_g if x)} bytes)')
+    comprobar(m.mapa.cnt == 0x30 and m.mapa.reload == 0x77 and m.mapa.ctl == 3,
+              f'{nom}: contador de IRQ {m.mapa.cnt:02X}, recarga {m.mapa.reload:02X}, control {m.mapa.ctl}')
+    fotogramas(m, 5)
+    pulsar(m, 0x14)
+    sst = bloque_sd(m, sst_n)
+    comprobar(sst is not None and list(sst[128:192]) == snd_g and sst[4] == 2,
+              f'{nom}: guardar: la copia del sonido va a la cabecera del bloque, +128..+191 (versión 2)')
+    comprobar(list(bloque_ram(m)[128:192]) == snd_g, f'{nom}: guardar: y a la zona A (la restauración sin cargar)')
+    comprobar(m.mapa.exportar() == guardado, f'{nom}: guardar no toca el mapper')
+    for a_, v_ in cambio:                         # cambiarlo todo: el mapper y (con el espía) la copia del sonido
+        m.mapper_escribir(a_, v_)
+    comprobar(list(m.m4k[0x40:0x80]) != snd_g, f'{nom}: antes de cargar, el espía ha cambiado la copia')
+    fotogramas(m, 5)
+    n0 = len(m.map_escrituras)
+    pulsar(m, 0x18)
+    hechas = m.map_escrituras[n0:]
+    comprobar(ss_mapas.comparables(n, m.mapa.exportar()) == ss_mapas.comparables(n, guardado),
+              f'{nom}: cargar repone los registros del mapper ({m.mapa.exportar()})')
+    comprobar(m.mapa.cnt == 0x30 and m.mapa.reload == 0x77 and m.mapa.ctl == 3,
+              f'{nom}: cargar: el contador de IRQ exacto ({m.mapa.cnt:02X}, recarga {m.mapa.reload:02X}, control {m.mapa.ctl})')
+    comprobar(list(m.m4k[0x40:0x80]) == snd_g, f'{nom}: cargar: la copia del sonido vuelve a la M4K (para el siguiente guardado)')
+    esp = ss_mapas.reponer(n, guardado, snd_g)
+    comprobar(hechas[:len(esp)] == esp, f'{nom}: el programa de salida hace las {len(esp)} escrituras del modelo')
+    if n != 85:
+        ult = {}
+        for a_, v_ in hechas:
+            ult[a_] = v_
+        quiere = {e[1]: snd_g[e[2][1]] for e in ss_mapas.tabla(n) if e[0] == 'w' and e[2][0] == 's'}
+        comprobar(len(quiere) == 10 and all(ult.get(a_) == v_ for a_, v_ in quiere.items()),
+                  f'{nom}: los 10 registros de sonido repuestos en sus direcciones ({len(quiere)})')
+    else:
+        tab, idx = fm_resultante(hechas)
+        comprobar(len(tab) == 0x40 and all(tab[i] == snd_g[i] for i in range(0x40)) and idx == 0x23 and m.mapa.fm == 0x23,
+                  f'{nom}: la tabla FM entera repuesta ($40 registros) y el índice $23 al final, aunque $E000 silencie')
+        comprobar(m.mapa.e000 == 0xC1, f'{nom}: y $E000 (con el silencio) queda como estaba ({m.mapa.e000:02X})')
+    fotogramas(m, 3)
+    pulsar(m, 0x14)
+    comprobar(list(bloque_sd(m, sst_n)[128:192]) == snd_g, f'{nom}: guardar otra vez tras cargar: la copia sigue siendo la misma')
 
 # ================================================================== 11. mensajes, ranuras y el menú dentro del juego
 img11 = imagen('ss11.img', {'JUEGO.NES': rom_juego(0)}, states=True)

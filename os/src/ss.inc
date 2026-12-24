@@ -14,6 +14,7 @@ SS_LISTA  = SS_SALIDA + 3
 SS_LISTA_FIN = $43C0 - 12       ; hasta aquí las escrituras del mapper (5 bytes cada una); luego ldy/ldx/lda/jmp
 SS_APU    = $43C0
 SS_MAP2   = $43D8               ; bytes 8-15 de los registros del mapper (versión 2 del motor)
+SS_SND    = $4240               ; fase 4a: la copia del sonido de expansión del juego (64 bytes; VRC6, VRC7)
 SS_PPU    = $43E0               ; t bajo, t alto, w|x, $2000, $2001
 SS_VER    = $43E6
 SS_FIRMA  = $43E7

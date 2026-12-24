@@ -54,6 +54,12 @@ DIRS.update({
     153: [(0x8000 + i, None) for i in range(14)],
     64: [(0x8000, None), (0x8001, None), (0xA000, None), (0xC000, None), (0xC001, None), (0xE000, None), (0xE001, None)],
 })
+# fase 4a: VRC6 ($8000-$FFFF con las dos líneas bajas: PRG, sonido, modo, CHR, IRQ) y VRC7 (los puertos del sonido $9010/$9030,
+# $E000 casi siempre sin silencio, las líneas A3/A4/A5 de los registros)
+_VRC6 = [((p << 12) | lo, None) for p in range(8, 16) for lo in (0, 1, 2, 3)]
+_VRC7 = [((p << 12) | lo, None) for p in range(8, 16) for lo in (0, 8, 0x10, 0x18, 0x20, 0x28)]
+_VRC7 += [(0x9010, 0x7F)] * 8 + [(0x9030, None)] * 8 + [(0xE000, 0x83)] * 3 + [(0xE000, 0xC3), (0x9010, 0x3F), (0x9038, None)]
+DIRS.update({24: _VRC6, 26: _VRC6, 85: _VRC7})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -62,13 +68,14 @@ for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
 # configuraciones (cfg, reg 133, submapper) por mapper: cfg[0] = espejo de la cabecera, reg 133 bit 7 = CHR-RAM
 CONFIG = {34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 0)], 33: [(0x01, 0, 0)],
           48: [(0x00, 0, 0), (0x01, 0, 0)], 1: [(0x01, 0x80, 0)], 155: [(0x01, 0x80, 0)],
-          9: [(0x00, 0, 0), (0x01, 0, 0)], 21: [(0x01, 0, s) for s in (0, 1, 2)], 23: [(0x01, 0, s) for s in (0, 1, 2, 3)],
+          9: [(0x00, 0, 0), (0x01, 0, 0)], 24: [(0x00, 0, 0), (0x01, 0, 0)], 26: [(0x00, 0, 0), (0x01, 0, 0)], 21: [(0x01, 0, s) for s in (0, 1, 2)], 23: [(0x01, 0, s) for s in (0, 1, 2, 3)],
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 
 def main():
     rnd = random.Random(0x5353)
     out = ['// Generado por hdl/tools/gen_ss_mapas.py desde tools/bios/ss_mapas.py: no editar.']
+    snd = [0] * 64                      # la copia del sonido en la M4K del motor (empieza a ceros y sigue entre mappers)
     for m in sorted(ss_mapas.ADMITIDOS):
         if m == 0:
             continue
@@ -78,6 +85,13 @@ def main():
             mod = ss_mapas.modelo(m, cfg | (r133 & 0x80), sub)
             out.append('        arrancar(8\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
 
+            def esc(a, v):                                # una escritura del juego: el espía de sonido y el mapper
+                r = mod.espia(a, v)
+                if r is not None:
+                    snd[r[0]] = r[1]
+                mod.escribir(a, v)
+                out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
+
             def escribir(n):
                 for _ in range(n):
                     a, k = rnd.choice(DIRS[m])
@@ -86,8 +100,7 @@ def main():
                         out.append('        ppu_leer(14\'h%04X);' % k)
                         continue
                     v = rnd.randrange(256) if k is None else rnd.randrange(256) & k
-                    mod.escribir(a, v)
-                    out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
+                    esc(a, v)
 
             def comprobar(esperado, que):
                 out.append('        gancho;')
@@ -97,20 +110,24 @@ def main():
                         continue
                     a = 0x43E8 + i if i < 8 else 0x43D8 + i - 8
                     out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s byte %d");' % (a, b, nombre, que, i))
+                if type(mod).espia is not ss_mapas.Mapa.espia:     # con sonido: la copia del espía, $4240-$427F
+                    for i, b in enumerate(snd):
+                        out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s copia %d");' % (0x4240 + i, b, nombre, que, i))
                 out.append('        fuera;')
 
             escribir(60)
             guardado = mod.exportar()
+            snd_guardado = list(snd)
             comprobar(guardado, 'exporta')
             escribir(40)                                  # lo que hay al cargar
-            for a, v in ss_mapas.reponer(m, guardado):
-                mod.escribir(a, v)
-                out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
+            for a, v in ss_mapas.reponer(m, guardado, snd_guardado):
+                esc(a, v)
             for a in ss_mapas.lecturas_ppu(m, guardado):
                 mod.ppu_leer(a)
                 out.append('        ppu_leer(14\'h%04X);' % a)
             assert ss_mapas.comparables(m, mod.exportar()) == ss_mapas.comparables(m, guardado), \
                 'el modelo del mapper %d no se repone con su tabla' % m
+            assert snd == snd_guardado, 'la copia del sonido del mapper %d no se repone' % m
             comprobar(guardado, 'repuesto')
             out.append('        back_to_menu;')
     open(sys.argv[1], 'w').write('\n'.join(out) + '\n')

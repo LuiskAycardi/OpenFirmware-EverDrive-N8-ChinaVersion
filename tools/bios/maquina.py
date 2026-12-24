@@ -221,6 +221,9 @@ class Maquina:
         self.map_ultimo = v
         self.map_escrituras.append((a, v))
         if self.mapa is not None:
+            r = self.mapa.espia(a, v)                        # fase 4a: el espía de sonido copia en la M4K ($4240 + índice)
+            if r is not None and self.ss_on() and self.ss_juego():
+                self.m4k[0x40 + r[0]] = r[1]
             self.mapa.escribir(a, v)
 
     def mapper_exportar(self):

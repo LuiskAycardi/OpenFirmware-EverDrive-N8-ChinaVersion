@@ -27,7 +27,8 @@
 ;   base   $6000 cabecera (sector 0): +0 "N8ST", +4 versión (2), +5 mapper, +6 byte 8 NES 2.0, +7 cfg (reg 134), +8 CHR de
 ;                8 KiB (0 = CHR-RAM), +9 PRG de 16 KiB, +10 sesión, +11 1 = la APU espiada vale, +16 A, +17 X, +18 Y, +19 S,
 ;                +20/+21 t de la PPU, +22 w (bit 7) y x, +23 $2000, +24 $2001, +32 paleta (32), +64 APU $4000-$401F (32,
-;                espiada), +96 registros del mapper (16)
+;                espiada), +96 registros del mapper (16), +128 la copia del sonido de expansión (64: VRC6 y VRC7;
+;                $4240-$427F de la M4K)
 ;          $6100 OAM (256)   $6200 RAM de la consola (2 KiB)   $6A00 nametables (2 KiB, las dos páginas de la CIRAM)
 ;   base+1 CHR-RAM (8 KiB)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
 
@@ -263,6 +264,11 @@ capturar:
         sta     H_REGS+48,x
         dex
         bpl     @apu
+        ldx     #63                     ; fase 4a: la copia del sonido (la FPGA la llena con las escrituras del juego)
+@snd:   lda     SS_SND,x
+        sta     HDR+128,x
+        dex
+        bpl     @snd
         ldx     #7
 @map:   lda     SS_MAP,x
         sta     H_REGS+80,x
@@ -1068,6 +1074,11 @@ restaurar:
         jsr     copiar
         lda     area_rest
         banco_a
+        ldx     #63                     ; fase 4a: la copia del sonido a la M4K (para el VRC7 y para el siguiente guardado)
+@snd:   lda     HDR+128,x
+        sta     SS_SND,x
+        dex
+        bpl     @snd
         ; la paleta
         lda     #$3F
         sta     PPUADDR
@@ -1235,9 +1246,13 @@ programa_salida:
         cmp     #B_B
         beq     :+
         jmp     @fin
+:       lda     ss_tabla                ; especial 4 (VRC7): antes de la tabla, la tabla FM
+        cmp     #4
+        bne     :+
+        jsr     esp_vrc7
 :       ; la tabla del mapper (ss.s la copió a ss_tabla al lanzar; ver tools/bios/ss_mapas.py): por entrada dirección alta,
         ; baja y origen ($00-$0F byte i, $10-$1F su nibble alto, $40-$7F constante, $80-$8F byte i | dirección baja, en
-        ; dirección alta:00); dirección alta $00 = condición: si (byte del origen & la baja) = 0, salta la entrada siguiente
+        ; dirección alta:00, $C0-$FF byte i de la copia del sonido: +128 del bloque); dirección alta $00 = condición: si (byte del origen & la baja) = 0, salta la entrada siguiente
         ldx     #0
         lda     ss_tabla+1
         sta     m_nuevo
@@ -1258,7 +1273,7 @@ programa_salida:
         lda     ss_tabla+3,x
         sta     e_lo
         lda     ss_tabla+4,x
-        bmi     @or
+        bmi     @hi
         cmp     #$40
         bcs     @k
         and     #$1F
@@ -1274,6 +1289,12 @@ programa_salida:
         bpl     @wr                     ; (siempre)
 @k:     and     #$3F
         bpl     @wr                     ; (siempre)
+@hi:    cmp     #$C0
+        bcc     @or
+        and     #$3F                    ; fase 4a: el byte i de la copia del sonido (la ventana está en area_rest)
+        tay
+        lda     HDR+128,y
+        bcs     @wr                     ; (siempre)
 @or:    and     #$0F
         tay
         lda     obj+80,y
@@ -1390,6 +1411,34 @@ programa_salida:
         dex
         bpl     @axy
         rts
+
+; Especial 4 (VRC7), antes de la tabla: $E000 = 0 (quita el silencio: con D6 el chip ignora el puerto FM), la tabla FM entera
+; ($9010 = i, $9030 = M4K[$4240 + i], i = 0-$3F) y el índice FM de lo guardado. Después, la tabla repone $E000 y lo demás.
+esp_vrc7:
+        lda     #$E0
+        sta     e_hi
+        lda     #0
+        sta     e_lo
+        jsr     escritura
+        ldy     #vrc7_fm_n - 1
+@c:     lda     vrc7_fm,y
+        sta     (pp),y
+        dey
+        bpl     @c
+        lda     pp
+        clc
+        adc     #vrc7_fm_n
+        sta     pp
+        lda     #$90
+        sta     e_hi
+        lda     #$10
+        sta     e_lo
+        lda     obj+80+15
+        jmp     escritura
+
+vrc7_fm:                                ; ldx #0 / @l: stx $9010 / lda $4240,x / sta $9030 / inx / cpx #$40 / bne @l
+        .byte   $A2, $00, $8E, $10, $90, $BD, $40, $42, $8D, $30, $90, $E8, $E0, $40, $D0, $F2
+vrc7_fm_n = * - vrc7_fm
 
 mmc1_dir: .byte $80, $A0, $C0, $E0
 mmc3_hi:  .byte $80, $A0, $A0, $C0, $C0

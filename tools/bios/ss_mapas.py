@@ -14,15 +14,21 @@ Una tabla es una lista de entradas:
   ('w', dir, origen)   escribir en dir. origen: ('b', i) el byte i exportado; ('n', i) su nibble alto (byte >> 4);
                        ('k', c) la constante c (0-63); ('o', i) el byte i | (dir & $FF), escrito en dir & $FF00.
   ('si', i, mascara)   si (byte i & mascara) == 0, se salta la entrada siguiente.
+                       ('s', i) el byte i (0-63) de la copia del sonido (fase 4a: lo que el espía de sonido de la FPGA guardó en
+                       $4240-$427F de la M4K; el bloque la lleva en la cabecera, +128..+191).
 Codificación para el OS (3 bytes por entrada): escribir = dir alta, dir baja, origen ($00-$0F byte, $10-$1F nibble alto,
-$40-$7F constante, $80-$8F byte | dir baja); condición = $00, máscara, byte.
+$40-$7F constante, $80-$8F byte | dir baja, $C0-$FF byte i de la copia del sonido); condición = $00, máscara, byte.
 `especial`: lo que el residente hace además, después de la tabla: 0 nada, 1 MMC1 (el serie), 2 MMC3 (R0-R7 y lo demás);
 3 MMC2/MMC4: al restaurar (también tras guardar) lee por $2007 $0FD8/$0FE8 y $1FD8/$1FE8 para dejar los latches como
-estaban (los mueven las lecturas de la PPU del modo SS).
+estaban (los mueven las lecturas de la PPU del modo SS); 4 VRC7: antes de la tabla, el residente quita el silencio ($E000 = 0), repone
+la tabla FM entera desde la copia del sonido ($9010 = i, $9030 = copia[i], i = 0-$3F) y el índice FM (byte 15); la tabla
+repone el resto (con el $E000 de verdad, que puede silenciar, al final de lo que toca al sonido).
+Modelos con sonido (fase 4a): `espia(a, v)` dice, antes de aplicar la escritura, si el espía de la FPGA la copia en la M4K:
+(índice 0-63, dato) o None; el motor la guarda en `$4240 + índice` solo con el juego corriendo.
 `sin_comparar`: bytes exportados que cambian solos (contadores de IRQ): ni el banco ni las pruebas los comparan.
 """
 
-ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2 = 0, 1, 2, 3
+ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2, ESP_VRC7 = 0, 1, 2, 3, 4
 
 
 def _rom(a):
@@ -58,6 +64,10 @@ class Mapa:
 
     def ppu_leer(self, a):
         """Una lectura de la PPU (solo la ven los latches del MMC2/MMC4)."""
+
+    def espia(self, a, v):
+        """Fase 4a: si el espía de sonido de la FPGA copia esta escritura (se llama ANTES de `escribir`): (índice, dato)."""
+        return None
 
     @staticmethod
     def tabla(mapper):
@@ -831,10 +841,139 @@ class RAMBO1(Mapa):
                     ('w', 0xE000, ('k', 0)), ('si', 15, 2), ('w', 0xE001, ('k', 0))]
 
 
+# ----------------------------------------------------------------------------------------------- fase 4a
+def _swap26(mapper, k):
+    """El 26 (VRC6b) intercambia A0 y A1: el registro k está en la dirección con los dos bits cambiados."""
+    return ((k >> 1) | ((k & 1) << 1)) if mapper == 26 else k
+
+
+class VRC6(Mapa):
+    """24 y 26 (101.RBF). 0 PRG 16 KiB, 1 PRG 8 KiB, 2 modo ($B003), 3-10 R0-R7, 11 recarga, 12 control {ciclo, activa, activa
+    tras reconocer}, 13 contador. El sonido (10 registros de solo escritura) va en la copia de la M4K."""
+    numeros = (24, 26)
+    sin_comparar = (13,)
+
+    def reiniciar(self):
+        self.p16 = self.p8 = 0
+        self.mode = 0xA0 | (0x00 if self.cfg & 1 else 0x04)
+        self.r = [0] * 8
+        self.reload = self.ctl = self.cnt = 0
+
+    def _reg(self, a):
+        return _swap26(self.m, a & 3)
+
+    def escribir(self, a, v):
+        if not _rom(a):
+            return
+        page, k = (a >> 12) & 7, self._reg(a)
+        if page == 0:
+            self.p16 = v & 15
+        elif page == 3:
+            if k == 3:
+                self.mode = v
+        elif page == 4:
+            self.p8 = v & 31
+        elif page == 5:
+            self.r[k] = v
+        elif page == 6:
+            self.r[4 + k] = v
+        elif page == 7:
+            if k == 0:
+                self.reload = v
+            elif k == 1:
+                self.ctl = v & 7
+                if v & 2:
+                    self.cnt = self.reload
+            elif k == 2:
+                if self.ctl & 1:
+                    self.ctl |= 2
+                else:
+                    self.ctl &= ~2
+
+    def espia(self, a, v):
+        if not _rom(a):
+            return None
+        page, k = (a >> 12) & 7, self._reg(a)
+        if page == 1 or (page in (2, 3) and k != 3):
+            return ((page - 1) * 4 + k, v)
+        return None
+
+    def bytes(self):
+        return [self.p16, self.p8, self.mode] + self.r + [self.reload, self.ctl, self.cnt]
+
+    @staticmethod
+    def tabla(mapper):
+        d = lambda k: _swap26(mapper, k)
+        t = [('w', 0x8000, ('b', 0)), ('w', 0xC000, ('b', 1)), ('w', 0xB003, ('b', 2))]
+        t += [('w', (0xD000 if i < 4 else 0xE000) | d(i & 3), ('b', 3 + i)) for i in range(8)]
+        for i in (0, 1, 2, 3, 4, 5, 6, 8, 9, 10):
+            t.append(('w', (0x9000 + 0x1000 * (i >> 2)) | d(i & 3), ('s', i)))
+        return t + [('w', 0xF000 | d(0), ('b', 13)), ('w', 0xF000 | d(1), ('b', 12)), ('w', 0xF000 | d(0), ('b', 11))]
+
+
+class VRC7(Mapa):
+    """85 (106.RBF). 0-2 PRG, 3-10 CHR, 11 $E000, 12 recarga, 13 control, 14 contador, 15 el índice FM. La tabla FM va en la
+    copia de la M4K y la repone el especial 4. El chip junta A3 y A4 como línea de registro (salvo en el puerto de sonido)."""
+    numeros = (85,)
+    especial = ESP_VRC7
+    sin_comparar = (14,)
+
+    def reiniciar(self):
+        self.p = [0] * 3
+        self.c = [0] * 8
+        self.e000 = self.reload = self.ctl = self.cnt = self.fm = 0
+
+    def escribir(self, a, v):
+        if not _rom(a):
+            return
+        page, sub, a4, a5 = (a >> 12) & 7, ((a >> 3) | (a >> 4)) & 1, (a >> 4) & 1, (a >> 5) & 1
+        if page == 1 and a4:                                # el puerto del sonido ($9010 índice, $9030 dato)
+            if not a5 and not self.e000 & 0x40:
+                self.fm = v
+            return
+        if a5:
+            return
+        if page == 0:
+            self.p[sub] = v & 63
+        elif page == 1:
+            if not sub:
+                self.p[2] = v & 63
+        elif page <= 5:
+            self.c[(page - 2) * 2 + sub] = v
+        elif page == 6:
+            if sub:
+                self.reload = v
+            else:
+                self.e000 = v
+        elif sub:                                           # reconocimiento
+            if self.ctl & 1:
+                self.ctl |= 2
+            else:
+                self.ctl &= ~2
+        else:
+            self.ctl = v & 7
+            if v & 2:
+                self.cnt = self.reload
+
+    def espia(self, a, v):
+        if _rom(a) and (a >> 12) & 7 == 1 and (a >> 4) & 1 and (a >> 5) & 1 and not self.e000 & 0x40 and self.fm < 0x40:
+            return (self.fm, v)
+        return None
+
+    def bytes(self):
+        return self.p + self.c + [self.e000, self.reload, self.ctl, self.cnt, self.fm]
+
+    @staticmethod
+    def tabla(mapper):
+        t = [('w', 0x8000, ('b', 0)), ('w', 0x8008, ('b', 1)), ('w', 0x9000, ('b', 2))]
+        t += [('w', 0xA000 + 0x1000 * (i >> 1) + 8 * (i & 1), ('b', 3 + i)) for i in range(8)]
+        return t + [('w', 0xE000, ('b', 11)), ('w', 0xE008, ('b', 14)), ('w', 0xF000, ('b', 13)), ('w', 0xE008, ('b', 12))]
+
+
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
-            MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, RAMBO1]
+            MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, RAMBO1, VRC6, VRC7]
 
 ADMITIDOS = {0: None}
 for _f in FAMILIAS:
@@ -859,8 +998,10 @@ def especial(mapper):
     return f.especial if f else ESP_NADA
 
 
-def escrituras(mapper, b):
-    """Las escrituras (dirección, dato) que hace la tabla con los bytes exportados `b` (lo que hará el residente)."""
+def escrituras(mapper, b, snd=None):
+    """Las escrituras (dirección, dato) que hace la tabla con los bytes exportados `b` y la copia del sonido `snd` (64 bytes;
+    lo que hará el residente)."""
+    snd = snd or [0] * 64
     out, saltar = [], False
     for e in tabla(mapper):
         if saltar:
@@ -876,6 +1017,8 @@ def escrituras(mapper, b):
             out.append((d, b[x] >> 4))
         elif t == 'k':
             out.append((d, x))
+        elif t == 's':
+            out.append((d, snd[x]))
         else:
             out.append((d & 0xFF00, b[x] | (d & 0xFF)))
     return out
@@ -898,9 +1041,12 @@ def codificar(mapper):
         elif k == 'k':
             assert 0 <= x < 0x40
             o = 0x40 | x
+        elif k == 's':
+            assert 0 <= x < 0x40
+            o = 0xC0 | x
         else:
             o = 0x80 | x
-        assert (k in 'bno' and x < 16) or k == 'k'
+        assert (k in 'bno' and x < 16) or k in 'ks'
         out += [d >> 8, d & 0xFF, o]
     return out
 
@@ -925,6 +1071,19 @@ def escrituras_especial(mapper, b):
     return out
 
 
+def escrituras_previas(mapper, b, snd=None):
+    """Lo que el residente escribe con su código propio ANTES de la tabla (VRC7: quita el silencio, repone la tabla FM desde la
+    copia del sonido y el índice FM; así el $E000 de la tabla, que puede silenciar, queda al final)."""
+    snd = snd or [0] * 64
+    out = []
+    if especial(mapper) == ESP_VRC7:
+        out.append((0xE000, 0))
+        for i in range(0x40):
+            out += [(0x9010, i), (0x9030, snd[i])]
+        out.append((0x9010, b[15]))
+    return out
+
+
 def lecturas_ppu(mapper, b):
     """Las lecturas de la PPU ($2006/$2007) con que el residente deja los latches del MMC2/MMC4 como estaban."""
     if especial(mapper) != ESP_MMC2:
@@ -939,6 +1098,6 @@ def comparables(mapper, b):
     return [x for i, x in enumerate(b) if i not in fuera]
 
 
-def reponer(mapper, b):
-    """Todas las escrituras del programa de salida al cargar: la tabla y luego lo especial."""
-    return escrituras(mapper, b) + escrituras_especial(mapper, b)
+def reponer(mapper, b, snd=None):
+    """Todas las escrituras del programa de salida al cargar: lo previo (VRC7), la tabla y luego lo especial."""
+    return escrituras_previas(mapper, b, snd) + escrituras(mapper, b, snd) + escrituras_especial(mapper, b)

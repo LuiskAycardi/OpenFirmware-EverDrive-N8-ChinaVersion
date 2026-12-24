@@ -168,6 +168,11 @@ motor:
 @p:     sta     SS_PAL,x
         dex
         bpl     @p
+        ldx     #63                     ; fase 4a: la copia del sonido (VRC6, VRC7) a ceros
+        lda     #0
+@z:     sta     SS_SND,x
+        dex
+        bpl     @z
         ; Motor v5: lee el mando en las lecturas del propio juego en las dos consolas. En la NES el CPLD deja pasar el dato
         ; de $4016 a la FPGA con el bit 3 del reg 9 (como el v13 de fábrica con save states) y el modo 00 que el motor
         ; pide en esas lecturas (medido en la NES y la Famicom el 21-12-2026). El reg 9 vuelve a $01 al volver al OS

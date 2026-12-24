@@ -758,3 +758,30 @@ atacar. El preescalador del IRQ. Lo de siempre (4 pantallas, CHR de 512 KiB, PRG
 - Consola (NES y Famicom; en la Famicom se oye el sonido de expansión): Akumajou Densetsu (24), Esper Dream 2 o Madara
   (26), Lagrange Point (85, FM) y Tiny Toon Adventures 2 (85 sin FM). Guardar con música, cambiar de zona, cargar: que la
   música vuelva bien (en Lagrange Point, con el mismo timbre).
+
+## Fase 4a: lo implementado (OS) (23-12-2026)
+Todo según el plan de arriba, con tres detalles que se decidieron al implementar:
+- **Tablas** (`tools/bios/ss_mapas.py`): clases `VRC6` (24, 26) y `VRC7` (85) con modelo y tabla. Origen nuevo `('s', i)` (código
+  `$C0 + i` en el OS) = byte *i* de la copia del sonido; especial nuevo `ESP_VRC7 = 4`. Cada modelo tiene `espia(a, v)`, que
+  dice (antes de aplicar la escritura) qué índice y dato copia el espía de la FPGA; lo usan `maquina.py` (la M4K del modelo del
+  motor, solo con el juego corriendo) y `gen_ss_mapas.py` (la copia esperada en `$4240`). El contador de IRQ (byte 13 en VRC6,
+  14 en VRC7) va en `sin_comparar` y se repone exacto: recarga = contador, control (con D1 = 1 lo carga) y la recarga de verdad
+  (VRC6 `$F000`/`$F001`/`$F000` con las líneas del 26 cambiadas; VRC7 `$E008`/`$F000`/`$E008`).
+- **VRC6**: tabla de 24 entradas (PRG, modo, CHR, 10 de sonido con el origen `'s'`, IRQ). **VRC7**: 15 entradas (PRG, CHR,
+  `$E000`, IRQ) y el especial 4.
+- **Especial 4: va ANTES de la tabla, no después.** Con `$E000` D6 = 1 el chip ignora el puerto FM (índice y dato), así que si
+  la tabla repusiera `$E000` primero y el bucle FM después, un estado guardado con el silencio puesto (o cargado con el juego
+  silenciado) dejaría la tabla FM sin reponer y el índice FM mal. El residente (`esp_vrc7`, en `ss_res.s`) escribe `$E000 = 0`,
+  repone los 64 registros (`ldx #0 / stx $9010 / lda $4240,x / sta $9030 / inx / cpx #$40 / bne`, 16 bytes copiados de una
+  plantilla), escribe el índice guardado en `$9010` y la tabla termina con el `$E000` de verdad. `ss_mapas.reponer` lo modela
+  (`escrituras_previas`).
+- **Bloque**: la copia del sonido (64 bytes de `$4240-$427F`) va a la cabecera, `+128..+191`, en todos los mappers; al cargar
+  (y al restaurar la zona A) vuelve a la M4K, para que valga en el siguiente guardado (las escrituras del programa de salida no
+  las ve el espía). `ss.s` (`motor`) la llena de ceros al lanzar. Versión del bloque: sigue en 2.
+- Sitio (bytes libres antes → después): overlay 4 1763 → 1549, overlay 5 135 → 29, residente 210 → 104, ROM 1 → 1.
+
+### Pruebas
+`tb_ss_mapas` (vectores de 24, 26 y 85, en dos configuraciones los VRC6: exportación, la copia del sonido byte a byte en `$4240`
+y la reposición con la tabla y el especial 4), `probar_ss.py` (sección 10b genérica para los tres y 10c: guardar y cargar con
+sonido, el contador de IRQ exacto, los 10 registros del VRC6 y la tabla FM del VRC7 con el índice, la copia en la cabecera y en
+la M4K, guardar otra vez tras cargar).
