@@ -29,6 +29,14 @@ Modelos con sonido (fase 4a): `espia(a, v)` dice, antes de aplicar la escritura,
 """
 
 ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2, ESP_VRC7 = 0, 1, 2, 3, 4
+# VRC7: los registros FM que existen. $x9-$xF (x = 1-3) son espejos de $x0-$x6 en el chip (emu2413/Mesen2 y vrc7_fm.v): el
+# espía guarda la escritura en el registro de verdad y al cargar solo se reponen estos 26 (escribir los demás pisaba $30-$35).
+FM_REGS = [i for i in range(0x40) if (i & 0x0F) < 6 or i < 8]
+
+
+def fm_real(i):
+    """El registro FM que escribe de verdad el índice i (< $40) en el VRC7."""
+    return i - 9 if i >= 0x10 and (i & 0x0F) >= 9 else i
 
 
 def _rom(a):
@@ -957,7 +965,7 @@ class VRC7(Mapa):
 
     def espia(self, a, v):
         if _rom(a) and (a >> 12) & 7 == 1 and (a >> 4) & 1 and (a >> 5) & 1 and not self.e000 & 0x40 and self.fm < 0x40:
-            return (self.fm, v)
+            return (fm_real(self.fm), v)
         return None
 
     def bytes(self):
@@ -1078,7 +1086,7 @@ def escrituras_previas(mapper, b, snd=None):
     out = []
     if especial(mapper) == ESP_VRC7:
         out.append((0xE000, 0))
-        for i in range(0x40):
+        for i in FM_REGS:
             out += [(0x9010, i), (0x9030, snd[i])]
         out.append((0x9010, b[15]))
     return out

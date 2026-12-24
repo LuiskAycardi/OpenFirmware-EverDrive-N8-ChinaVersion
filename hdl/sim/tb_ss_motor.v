@@ -149,6 +149,8 @@ module tb_ss_motor;
     endtask
 
     integer i;
+    integer cambios;
+    reg [9:0] prev_lv;
     initial begin
         $dumpfile("tb_ss_motor.vcd");
         $dumpvars(0, tb_ss_motor);
@@ -603,6 +605,23 @@ module tb_ss_motor;
         leer_esperar(16'h4246, 8'h83, "4a VRC6: $A002 en $4246");
         leer_esperar(16'h4249, 8'h44, "4a VRC6: $B001 en $4249");
         leer_esperar(16'h424B, 8'h00, "4a VRC6: $B003 (el modo) no se copia");
+        // el sonido de expansión no suena en el modo SS (23-12-2026: pitido en Akumajou Densetsu): el nivel del DAC se queda fijo
+        arrancar(8'd24, 8'h00, 8'd1);
+        cpu_write(16'h9000, 8'h0F); cpu_write(16'h9001, 8'h01); cpu_write(16'h9002, 8'h80);   // pulso 1: volumen 15, periodo 1
+        cambios = 0; prev_lv = dut.snd_level_d;
+        for (i = 0; i < 300; i = i + 1) begin cpu_read(16'h0000); if (dut.snd_level_d !== prev_lv) cambios = cambios + 1; prev_lv = dut.snd_level_d; end
+        check(cambios > 4, "4a: el VRC6 suena fuera del modo SS");
+        gancho;
+        cpu_write(16'h43F5, 8'h01);                                         // modo SS
+        cambios = 0; prev_lv = dut.snd_level_d;
+        for (i = 0; i < 300; i = i + 1) begin cpu_read(16'h0000); if (dut.snd_level_d !== prev_lv) cambios = cambios + 1; prev_lv = dut.snd_level_d; end
+        check(cambios == 0, "4a: en el modo SS el nivel del sonido de expansión no cambia (no suena)");
+        cpu_write(16'h43F6, 8'h00);
+        salida;
+        cambios = 0; prev_lv = dut.snd_level_d;
+        for (i = 0; i < 300; i = i + 1) begin cpu_read(16'h0000); if (dut.snd_level_d !== prev_lv) cambios = cambios + 1; prev_lv = dut.snd_level_d; end
+        check(cambios > 4, "4a: al salir del modo SS vuelve a sonar");
+        back_to_menu;
         // VRC6b (26): A0 y A1 cambiados: $9001 del bus es el registro 2
         arrancar(8'd26, 8'h00, 8'd1);
         cpu_write(16'h9001, 8'h5A); cpu_write(16'h9002, 8'hA5);
@@ -611,7 +630,7 @@ module tb_ss_motor;
         leer_esperar(16'h4241, 8'hA5, "4a VRC6b: $9002 del bus = registro 1");
         // sin save states (reg 144 = 0) el espía sigue copiando (no molesta: solo escucha), pero en el modo OS no
         cpu_write(16'h9000, 8'hEE);                                         // modo OS: no es el juego
-        leer_esperar(16'h4240, 8'h3F, "4a: en el modo OS no copia");
+        leer_esperar(16'h4240, 8'h0F, "4a: en el modo OS no copia");
         // VRC7: índice en $9010, dato en $9030; solo índices < $40 y con el sonido sin silenciar
         arrancar(8'd85, 8'h00, 8'd1);
         cpu_write(16'h9010, 8'h10); cpu_write(16'h9030, 8'h55);
@@ -621,18 +640,21 @@ module tb_ss_motor;
         cpu_write(16'h9010, 8'h20); cpu_write(16'h9030, 8'h33);           // silenciado: el chip no lo acepta
         cpu_write(16'hE000, 8'h81);
         cpu_write(16'h9010, 8'h30); cpu_write(16'h9030, 8'hF3);
+        cpu_write(16'h9010, 8'h3A); cpu_write(16'h9030, 8'h77);           // espejo: $3A es $31 en el chip
         cpu_write(16'h8000, 8'h07); cpu_write(16'hD008, 8'h3C);
         gancho;
         leer_esperar(16'h43E8, 8'h07, "4a VRC7: exporta PRG 0");
         leer_esperar(16'h43DA, 8'h3C, "4a VRC7: exporta CHR 7 (byte 10)");
         leer_esperar(16'h43DB, 8'h81, "4a VRC7: exporta $E000 (byte 11)");
-        leer_esperar(16'h43DF, 8'h30, "4a VRC7: exporta el índice FM (byte 15)");
+        leer_esperar(16'h43DF, 8'h3A, "4a VRC7: exporta el índice FM (byte 15)");
         fuera;
         back_to_menu;
         leer_esperar(16'h4250, 8'h55, "4a VRC7: FM $10 en $4250");
         leer_esperar(16'h4243, 8'h9C, "4a VRC7: FM $03 en $4243");
         leer_esperar(16'h4260, 8'h00, "4a VRC7: silenciado, no se copia");
         leer_esperar(16'h4270, 8'hF3, "4a VRC7: FM $30 en $4270");
+        leer_esperar(16'h4271, 8'h77, "4a VRC7: el espejo $3A va a $31 ($4271)");
+        leer_esperar(16'h427A, 8'h00, "4a VRC7: y no a $427A");
         leer_esperar(16'h4245, 8'h00, "4a VRC7: índice $45 no se copia (ni en $4205)");
         leer(16'h4205); check(v !== 8'h11, "4a VRC7: nada fuera de $4240-$427F");
 

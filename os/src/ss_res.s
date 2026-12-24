@@ -1436,8 +1436,13 @@ esp_vrc7:
         lda     obj+80+15
         jmp     escritura
 
-vrc7_fm:                                ; ldx #0 / @l: stx $9010 / lda $4240,x / sta $9030 / inx / cpx #$40 / bne @l
-        .byte   $A2, $00, $8E, $10, $90, $BD, $40, $42, $8D, $30, $90, $E8, $E0, $40, $D0, $F2
+; Solo los 26 registros que existen ($00-$07, $10-$15, $20-$25, $30-$35): $x9-$xF son espejos de $x0-$x6 en el chip (como
+; emu2413/Mesen2 y nuestro vrc7_fm.v) y escribir ahí los ceros de la copia pisaba $30-$35 con instrumento 0 y volumen 0 (el
+; máximo): el audio saturaba al cargar (Lagrange Point en la Famicom, 23-12-2026). $08-$0F tampoco ($0F es el registro de prueba).
+vrc7_fm:        ; ldx #0 / @l: txa / and #$0F / cmp #6 / bcc @s / cpx #8 / bcs @n / @s: stx $9010 / lda $4240,x / sta $9030
+                ; @n: inx / cpx #$40 / bne @l
+        .byte   $A2, $00, $8A, $29, $0F, $C9, $06, $90, $04, $E0, $08, $B0, $09
+        .byte   $8E, $10, $90, $BD, $40, $42, $8D, $30, $90, $E8, $E0, $40, $D0, $E7
 vrc7_fm_n = * - vrc7_fm
 
 mmc1_dir: .byte $80, $A0, $C0, $E0

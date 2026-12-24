@@ -1053,8 +1053,15 @@ module n8_top (
     // N163 (reposo 240) y VRC7 (reposo 512) son bipolares: la ganancia se aplica alrededor del reposo.
     wire [9:0]  snd_cin  = (snd_chip == 3'd4) ? 10'd240 : (snd_chip == 3'd5) ? 10'd512 : 10'd0;
     wire [9:0]  snd_cout = (snd_chip == 3'd4 || snd_chip == 3'd5) ? 10'd512 : 10'd0;
+    // Save states (23-12-2026): mientras dura el modo SS (guardar, cargar, el menú o un mensaje dentro del juego) el nivel se
+    // queda en el último valor del juego: el OS calla la APU de la consola, pero el chip del cartucho seguía sonando con la
+    // última nota (un pitido en Akumajou Densetsu, VRC6). Un nivel fijo no suena; al salir el chip sigue como estaba o con lo
+    // que se cargó.
+    reg  [9:0] snd_level_q = 10'd0;
+    always @(posedge clk) if (!ss_os) snd_level_q <= snd_level;
+    wire [9:0] snd_level_d = ss_os ? snd_level_q : snd_level;
     wire snd_pwm;
-    audio_dac dac (.clk(clk), .level(snd_level), .gain(snd_gain), .c_in(snd_cin), .c_out(snd_cout), .pwm(snd_pwm));
+    audio_dac dac (.clk(clk), .level(snd_level_d), .gain(snd_gain), .c_in(snd_cin), .c_out(snd_cout), .pwm(snd_pwm));
     assign cpu_exp   = snd_on ? snd_pwm : 1'bz;
     genvar gi;
     generate

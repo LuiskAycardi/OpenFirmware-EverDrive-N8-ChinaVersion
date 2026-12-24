@@ -143,7 +143,8 @@ module mapper_vrc7 (
     // save states
     assign sst = {fm_reg, ex_cnt, 5'd0, ex_ctl, ex_reload, ctl, c7, c6, c5, c4, c3, c2, c1, c0, 2'd0, p2, 2'd0, p1, 2'd0, p0};
     assign snd_we = snd_port && cpu_a[5] && fm_reg[7:6] == 2'b00;
-    assign snd_i  = fm_reg[5:0];
+    // $x9-$xF (x = 1-3) son espejos de $x0-$x6 en el chip (vrc7_fm.v): la copia va al registro de verdad
+    assign snd_i  = (fm_reg[5:4] != 2'b00 && fm_reg[3:0] >= 4'd9) ? fm_reg[5:0] - 6'd9 : fm_reg[5:0];
     wire signed [15:0] fm_out;
     vrc7_fm fm (.clk(clk), .rst(rst_s[2]), .wr(wr_s[2] ^ wr_s[1]), .wreg(fm_reg), .wdata(fm_dat),
                 .tick(tk_s[2] ^ tk_s[1]), .sample(fm_out), .valid());

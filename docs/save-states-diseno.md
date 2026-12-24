@@ -791,3 +791,19 @@ la M4K, guardar otra vez tras cargar).
 - 106.RBF (VRC7): 3841 LE (83 %, antes 81 %), holgura de `clk` +1,40 ns (antes +2,04), hold +0,50 ns.
 - Banco de Mesen2 (5 juegos, 1500 fotogramas): con el motor activo y el espía de sonido, imagen y audio idénticos a sin
   él (Esper Dream 2 y Tiny Toon 2 se separan de Mesen2 igual con y sin save states: diferencia anterior, sin investigar).
+
+### Fase 4a en la Famicom (23-12-2026, OS 1.3.0.13): dos fallos y su arreglo
+Guardar y cargar con el menú dentro del juego funcionó en Akumajou Densetsu (24), Mouryou Senki Madara (26) y Lagrange
+Point (85): la imagen vuelve a la escena guardada y, en el VRC6, la música vuelve en el mismo cuarto de segundo de la carga
+(audio de la capturadora medido por tramos). Dos fallos:
+1. **Pitido mientras dura el modo SS** (guardar, cargar, el menú o un mensaje): el OS calla la APU de la consola, pero el chip
+   del cartucho seguía sonando con la última nota (tono fijo, RMS ~2000-2800, en la grabación). Arreglo en `n8_top.v`: con
+   `ss_os` el nivel que llega a `audio_dac` se queda en el último valor del juego (un nivel fijo no suena). Vale para todos
+   los chips (5B, VRC6, N163, MMC5, VRC7, FDS): hay que recompilar los RBF 100, 101, 102, 103, 106 y 254 antes de publicar.
+   `tb_ss_motor`: el VRC6 sonando no cambia el nivel en el modo SS y vuelve a sonar al salir (una mutación lo detecta).
+2. **VRC7: el audio saturaba al cargar** (picos de 32768, ~4 veces más fuerte durante 5-8 s). La copia guardada era buena;
+   el bucle de reposición escribía los 64 índices y en el chip `$x9-$xF` son espejos de `$x0-$x6` (emu2413, Mesen2 y
+   `vrc7_fm.v`, `r - 9`): los ceros de `$39-$3E` ponían instrumento 0 y volumen 0 (el máximo) en `$30-$35`. Arreglo: el bucle
+   del residente solo repone los 26 registros que existen (`$00-$07`, `$10-$15`, `$20-$25`, `$30-$35`; 27 bytes), y el espía
+   de `mapper_vrc7.v` guarda las escrituras a los espejos en su registro de verdad. `ss_mapas.FM_REGS`/`fm_real`,
+   `probar_ss` (10c) y `tb_ss_motor` (el espejo `$3A` va a `$31`).

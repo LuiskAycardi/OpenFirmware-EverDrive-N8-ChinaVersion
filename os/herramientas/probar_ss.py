@@ -488,7 +488,7 @@ def fm_resultante(escrituras):
         elif (a_ & 0xF010) == 0x9010 and not sil:
             if a_ & 0x20:
                 if idx < 0x40:
-                    tab[idx] = v_
+                    tab[idx] = v_                 # (el índice tal cual: así se ve si se escribe un espejo)
             else:
                 idx = v_
     return tab, idx
@@ -553,8 +553,9 @@ for n in (24, 26, 85):
                   f'{nom}: los 10 registros de sonido repuestos en sus direcciones ({len(quiere)})')
     else:
         tab, idx = fm_resultante(hechas)
-        comprobar(len(tab) == 0x40 and all(tab[i] == snd_g[i] for i in range(0x40)) and idx == 0x23 and m.mapa.fm == 0x23,
-                  f'{nom}: la tabla FM entera repuesta ($40 registros) y el índice $23 al final, aunque $E000 silencie')
+        comprobar(sorted(tab) == ss_mapas.FM_REGS and all(tab[i] == snd_g[i] for i in tab) and idx == 0x23 and m.mapa.fm == 0x23,
+                  f'{nom}: los 26 registros FM repuestos (sin los espejos $x9-$xF ni $08-$0F) y el índice $23 al final, aunque '
+                  f'$E000 silencie ({len(tab)})')
         comprobar(m.mapa.e000 == 0xC1, f'{nom}: y $E000 (con el silencio) queda como estaba ({m.mapa.e000:02X})')
     fotogramas(m, 3)
     pulsar(m, 0x14)
