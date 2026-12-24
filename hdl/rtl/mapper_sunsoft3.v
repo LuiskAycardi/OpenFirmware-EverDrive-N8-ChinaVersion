@@ -13,6 +13,8 @@
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
 module mapper_sunsoft3 (
+    input  wire        pausa,      // save states: modo SS: el contador de IRQ quieto
+    output wire [71:0] sst,        // save states (ss_motor.v): los registros tal como el OS los repone (tools/bios/ss_mapas.py)
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
@@ -67,7 +69,7 @@ module mapper_sunsoft3 (
                     3'd7: prg <= cpu_d[4:0];
                 endcase
             end
-            if (t_en) begin
+            if (t_en && !pausa) begin
                 t_cnt = t_cnt - 16'd1;
                 if (t_cnt == 16'hFFFF) begin t_en = 1'b0; t_pend = 1'b1; end
             end
@@ -95,5 +97,7 @@ module mapper_sunsoft3 (
     assign ciram_en  = ppu_a[13];
     // mirroring: 0 vertical, 1 horizontal, 2 pantalla A, 3 pantalla B
     assign ciram_a10 = (mir == 2'd0) ? ppu_a[10] : (mir == 2'd1) ? ppu_a[11] : mir[0];
+
+    assign sst = {3'd0, irq_en, 4'd0, cnt, !hi_next, 5'd0, mir, 3'd0, prg, c3, c2, c1, c0};
 
 endmodule

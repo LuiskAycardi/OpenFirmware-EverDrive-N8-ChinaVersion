@@ -12,6 +12,7 @@
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
 module mapper_jaleco78 (
+    output wire [7:0] sst,        // save states (ss_motor.v): los registros tal como el OS los repone (tools/bios/ss_mapas.py)
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
@@ -58,5 +59,7 @@ module mapper_jaleco78 (
     assign ciram_en  = ppu_a[13];
     assign irq = 1'b0;
     assign ciram_a10 = HOLY ? (r[3] ? ppu_a[10] : ppu_a[11]) : r[3];
+
+    assign sst = r;
 
 endmodule

@@ -61,7 +61,7 @@ _VRC7 = [((p << 12) | lo, None) for p in range(8, 16) for lo in (0, 8, 0x10, 0x1
 _VRC7 += [(0x9010, 0x7F)] * 8 + [(0x9030, None)] * 8 + [(0xE000, 0x83)] * 3 + [(0xE000, 0xC3), (0x9010, 0x3F), (0x9038, None)]
 DIRS.update({24: _VRC6, 26: _VRC6, 85: _VRC7})
 # fase 4b. Un tercer elemento: bits que siempre van a 1 (lo que el modelo no simula se deja quieto: las envolventes del FDS
-# fijas, su modulador parado, los pulsos del MMC5 sin contador de longitud y su PCM sin leer de la ROM)
+# fijas o tan lentas que no dan un paso, su modulador parado, los pulsos del MMC5 sin contador de longitud y su PCM sin leer de la ROM)
 DIRS[19] = ([(0x4800, None)] * 12 + [(0x5000, None), (0x5800, None), (0xF800, None), (0xF800, None, 0x80)] +
             [(0x8000 + 0x800 * i, None) for i in range(15)])
 DIRS[5] = ([(0x5100 + i, None) for i in list(range(8)) + list(range(0x13, 0x18))] + [(0x5120 + i, None) for i in range(12)] * 2 +
@@ -69,10 +69,21 @@ DIRS[5] = ([(0x5100 + i, None) for i in list(range(8)) + list(range(0x13, 0x18))
            [(0x5000, None, 0x20), (0x5004, None, 0x20), (0x5002, None), (0x5006, None), (0x5003, None), (0x5007, None),
             (0x5010, 0x80), (0x5011, None, 1), (0x5011, None), (0x5015, None)])
 DIRS[254] = ([(0x4040 + i, None) for i in range(0, 64, 3)] + [(0x4089, None), (0x4089, None, 0x80), (0x4089, None, 0x80)] +
-             [(0x4088, None)] * 10 + [(0x4080, None, 0x80), (0x4082, None), (0x4083, None), (0x4084, None, 0x80), (0x4085, None),
-             (0x4086, None), (0x4087, None, 0x80), (0x4087, None, 0x80), (0x408A, None), (0x4020, None), (0x4021, None),
+             [(0x4088, None)] * 10 + [(0x4080, 0x40, 0x3F), (0x4084, 0x40, 0x3F), (0x4080, None, 0x80), (0x4082, None), (0x4083, None), (0x4084, None, 0x80), (0x4085, None),
+             (0x4086, None), (0x4087, None, 0x80), (0x4087, None, 0x80), (0x408A, None, 0x80), (0x4020, None), (0x4021, None),
              (0x4022, None), (0x4023, None, 2), (0x4023, None, 3), (0x4025, None), (0x4210, None), (0x4212, None),
              (0x4213, None), (0x4214, None), (0x4215, None), (0x4216, None), (0x4219, None)])
+# fase 5a
+_PAG = [(0x8000 + 0x1000 * i, None) for i in range(8)]
+DIRS.update({
+    75: _PAG, 68: _PAG, 67: [(d + 0x800, k) for d, k in _PAG] + [(0xC800, None)] * 3 + [(0x8000, None), (0xC000, None)],
+    32: [(0x8000, None), (0x9000, None), (0xA000, None)] + [(0xB000 + i, None) for i in range(8)],
+    65: [(0x8000, None), (0xA000, None), (0xC000, None), (0x9000, None), (0x8001, None)] +
+        [(0x9000 + i, None) for i in (1, 3, 4, 5, 6)] * 2 + [(0xB000 + i, None) for i in range(8)],
+    80: [(0x7EF0 + i, None) for i in range(16)], 82: [(0x7EF0 + i, None) for i in range(16)],
+    89: P_ROM, 72: P_ROM, 78: P_ROM,
+})
+DIRS[207], DIRS[93], DIRS[92] = DIRS[80], DIRS[89], DIRS[72]
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -82,7 +93,11 @@ for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
 CONFIG = {34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 0)], 33: [(0x01, 0, 0)],
           48: [(0x00, 0, 0), (0x01, 0, 0)], 1: [(0x01, 0x80, 0)], 155: [(0x01, 0x80, 0)],
           9: [(0x00, 0, 0), (0x01, 0, 0)], 24: [(0x00, 0, 0), (0x01, 0, 0)], 26: [(0x00, 0, 0), (0x01, 0, 0)], 21: [(0x01, 0, s) for s in (0, 1, 2)], 23: [(0x01, 0, s) for s in (0, 1, 2, 3)],
+          **{m_: [(0x00, 0, 0), (0x01, 0, 0)] for m_ in (75, 32, 65, 80, 82, 68, 67)}, 78: [(0x01, 0, 0), (0x09, 0, 0)],
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
+
+# rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
+VUELTAS = {**{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 254: 5}
 
 
 def internos(m, mod, snd):
@@ -122,14 +137,14 @@ def internos(m, mod, snd):
 
 
 def main():
-    rnd = random.Random(0x5353)
     out = ['// Generado por hdl/tools/gen_ss_mapas.py desde tools/bios/ss_mapas.py: no editar.']
     bloque = 0
     for m in sorted(ss_mapas.ADMITIDOS):
         if m == 0:
             continue
         assert m in DIRS, 'faltan direcciones del mapper %d' % m
-        for cfg, r133, sub in CONFIG.get(m, [(0x01, 0x00, 0)]):
+        rnd = random.Random(0x5353 + m)                   # (propia: añadir un mapper no cambia los vectores de los demás)
+        for cfg, r133, sub in CONFIG.get(m, [(0x01, 0x00, 0)]) * VUELTAS.get(m, 1):
             nombre = 'm%d c%02X' % (m, cfg | (r133 & 0x80))
             mod = ss_mapas.modelo(m, cfg | (r133 & 0x80), sub)
             con_copia = type(mod).espia is not ss_mapas.Mapa.espia

@@ -246,11 +246,13 @@ module mapper_fds (
 
     // ---------------------------------------------------------------- sonido
     wire [5:0] snd_nivel, snd_lee, s_vg, s_mg, s_mp;
+    wire [3:0] s_env;
     wire [6:0] s_ct;
     wire       s_onda, s_tabla;
     snd_fds sonido (.m2(m2), .rst(rst), .wr(!cpu_rw && io && sonido_en && cpu_a[7:6] != 2'b00), .a(cpu_a[7:0]),
                     .d(cpu_d), .out(snd_nivel), .lee(snd_lee), .gan(), .pausa(pausa),
-                    .ss_v_gan(s_vg), .ss_m_gan(s_mg), .ss_m_pos(s_mp), .ss_cont(s_ct), .ss_onda(s_onda), .ss_tabla(s_tabla));
+                    .ss_v_gan(s_vg), .ss_m_gan(s_mg), .ss_m_pos(s_mp), .ss_cont(s_ct), .ss_onda(s_onda), .ss_tabla(s_tabla),
+                    .ss_env(s_env));
     assign snd = {snd_nivel, 4'b0000};
 
     // ---------------------------------------------------------------- lecturas que conduce la FPGA
@@ -294,9 +296,10 @@ module mapper_fds (
 
     // ---------------------------------------------------------------- save states (ss_motor.v)
     // Con la IRQ pendiente, la cuenta sale a 0 y el temporizador activo: al reponerlos la IRQ vuelve a saltar.
-    assign sst = {24'd0, 2'd0, s_mp, 1'b0, s_ct, 2'b10, s_mg, 2'b10, s_vg, 1'b0, n_caras, 1'b0, cara, apoyo, cabeza,
-                  2'd0, ventana_en, mir_h, sonido_en, disco_en, t_act | t_irq, t_rep, t_irq ? 16'd0 : cuenta, recarga};
-    // (Las dos ganancias salen con D7 = 1: así se escriben en $4080/$4084 para fijarlas.)
+    assign sst = {24'd0, 2'd0, s_mp, 1'b0, s_ct, 1'b1, s_env[0], s_mg, 1'b1, s_env[2], s_vg, 1'b0, n_caras, 1'b0, cara, apoyo, cabeza,
+                  s_env[3], s_env[1], ventana_en, mir_h, sonido_en, disco_en, t_act | t_irq, t_rep, t_irq ? 16'd0 : cuenta, recarga};
+    // (Las dos ganancias salen con D7 = 1 y D6 = el sentido: así se escriben en $4080/$4084 para fijarlas; después, si la
+    // envolvente estaba en marcha (byte 4, D7 y D6), se repite la última escritura del juego, que la reanuda.)
     // el espía: la onda a $4240 + paso, la tabla del modulador a $4280 + paso / 2 y $4080-$408A a $42A0 + A3-A0
     wire   s_reg  = cpu_a[7:4] == 4'h8 && cpu_a[3:0] <= 4'hA;
     wire   s_88   = cpu_a[3:0] == 4'h8;

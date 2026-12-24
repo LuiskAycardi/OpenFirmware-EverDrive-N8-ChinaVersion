@@ -66,7 +66,11 @@ ss_preparar:
         bne     @no
         lda     l_cfg                   ; 4 pantallas: no (las nametables no están en la CIRAM)
         and     #$08
+        beq     :+
+        lda     l_mapper                ; (en el 78 ese bit de la cabecera es el espejo de Holy Diver)
+        cmp     #78
         bne     @no
+:
         lda     l_chr8                  ; CHR de 512 KiB: no (pisaría el banco 127, la fuente del menú dentro del juego)
         cmp     #64
         bcs     @no
@@ -192,6 +196,11 @@ motor:
         stx     SS_COPIA + $12
         lda     #$FF
         sta     SS_COPIA + $27
+:       lda     l_mapper                ; y en el FDS, $408A = $E8 (la velocidad de las envolventes)
+        cmp     #254
+        bne     :+
+        lda     #$E8
+        sta     SS_COPIA + $7A
 :
         ; Motor v5: lee el mando en las lecturas del propio juego en las dos consolas. En la NES el CPLD deja pasar el dato
         ; de $4016 a la FPGA con el bit 3 del reg 9 (como el v13 de fábrica con save states) y el modo 00 que el motor

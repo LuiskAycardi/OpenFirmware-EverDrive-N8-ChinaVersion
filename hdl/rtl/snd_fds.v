@@ -35,6 +35,7 @@ module snd_fds (
     input  wire       pausa,       // modo SS de los save states: todo quieto
     output reg  [5:0] ss_v_gan, ss_m_gan, ss_m_pos,   // save states: las ganancias, el paso de la tabla del modulador y su
     output reg  [6:0] ss_cont,                        // contador
+    output reg  [3:0] ss_env,                         // {envolvente en marcha, sube} del volumen y del modulador
     output reg        ss_onda, ss_tabla               // se puede escribir la onda / la tabla del modulador
 );
 
@@ -206,8 +207,9 @@ module snd_fds (
         end
         // copias sin bloqueo (los mismos registros en la FPGA): quien las lee en esta bajada ve el valor de antes
         ss_v_gan <= v_gan; ss_m_gan <= m_gan; ss_m_pos <= m_pos; ss_cont <= cont;
+        ss_env <= {!v_off, v_sube, !m_off, m_sube};
         ss_onda <= escribe_onda; ss_tabla <= m_parado;
     end
-    initial begin ss_v_gan = 0; ss_m_gan = 0; ss_m_pos = 0; ss_cont = 0; ss_onda = 0; ss_tabla = 0; end
+    initial begin ss_env = 4'b1010; ss_v_gan = 0; ss_m_gan = 0; ss_m_pos = 0; ss_cont = 0; ss_onda = 0; ss_tabla = 0; end
 
 endmodule

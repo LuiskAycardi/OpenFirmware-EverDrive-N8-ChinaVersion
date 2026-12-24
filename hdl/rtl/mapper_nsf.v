@@ -148,7 +148,7 @@ module mapper_nsf #(parameter VRC7 = 0, parameter FDS = 0) (
     wire [5:0] lee_fds;
     snd_fds sfd (.m2(m2), .rst(rst), .wr(!cpu_rw && romsel_n && cpu_a[14:8] == 7'h40 && cpu_a[7:6] != 2'b00),
                  .a(cpu_a[7:0]), .d(cpu_d), .out(s_fds), .lee(lee_fds), .gan(gan_fds), .pausa(1'b0),
-                 .ss_v_gan(), .ss_m_gan(), .ss_m_pos(), .ss_cont(), .ss_onda(), .ss_tabla());
+                 .ss_v_gan(), .ss_m_gan(), .ss_m_pos(), .ss_cont(), .ss_onda(), .ss_tabla(), .ss_env());
     end else if (!VRC7) begin : exp
     assign s_fds = 6'd0; assign gan_fds = 6'd0;
     snd_vrc6 sv6 (.m2(m2), .rst(rst), .wr(e_vrc6 && rom_wr), .page(cpu_a[14:12]), .r(cpu_a[1:0]), .d(cpu_d),

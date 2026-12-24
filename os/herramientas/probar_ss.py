@@ -705,6 +705,17 @@ rom5 = bytearray(rom_sin_prgram(5)[:-8192])
 rom5[5] = 0
 m, _ = arrancar(imagen('ss10e.img', {'M5R.NES': bytes(rom5)}, states=True))
 comprobar(lanzar(m, 'M5R') and not m.fpga.get(144, 0) & 1, 'MMC5 con CHR-RAM: el juego se lanza sin save states')
+# el bit de «4 pantallas» de la cabecera: sin save states, menos en el 78 (ahí es el espejo de Holy Diver)
+roms4 = {}
+for n in (2, 78):
+    r_ = bytearray(rom_juego(n))
+    r_[6] |= 8
+    roms4[f'P{n}.NES'] = bytes(r_)
+img4 = imagen('ss10g.img', roms4, states=True)
+for n, quiere in ((2, 0), (78, 1)):
+    m, _ = arrancar(img4)
+    comprobar(lanzar(m, f'P{n}') and m.fpga.get(144, 0) & 1 == quiere,
+              f'mapper {n} con el bit de 4 pantallas: el juego se lanza {"con" if quiere else "sin"} save states')
 # el overlay 4 no se puede leer al final del lanzamiento: el juego se lanza sin save states
 m, _ = arrancar(img10d)
 class SDmala(m.sd.__class__):
