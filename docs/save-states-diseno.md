@@ -807,3 +807,9 @@ Point (85): la imagen vuelve a la escena guardada y, en el VRC6, la música vuel
    del residente solo repone los 26 registros que existen (`$00-$07`, `$10-$15`, `$20-$25`, `$30-$35`; 27 bytes), y el espía
    de `mapper_vrc7.v` guarda las escrituras a los espejos en su registro de verdad. `ss_mapas.FM_REGS`/`fm_real`,
    `probar_ss` (10c) y `tb_ss_motor` (el espejo `$3A` va a `$31`).
+- **Repetido en la Famicom tras el arreglo** (23-12-2026, SD formateada con OS 1.3.0.13 y los RBF 100-103, 106 y 254 nuevos,
+  save states en Sí y teclas de fábrica comprobadas): Lagrange Point (85) y Akumajou Densetsu (24): durante el menú, el
+  guardado y la carga el audio queda en silencio (RMS 30-120 frente al tono de ~2000-2800 de antes) y tras cargar la música
+  vuelve con su nivel normal (VRC7: RMS ~3000, picos ~11000, frente a ~12900 y 32768 saturados de antes; la misma música
+  desde el punto guardado). RBF: 100 74 % (+10,49 ns), 101 70 % (+3,62), 102 70 % (+8,74), 103 53 % (+5,62), 106 85 %
+  (+1,74, el límite), 254 73 % (+9,23); hold +0,50 en todos.
