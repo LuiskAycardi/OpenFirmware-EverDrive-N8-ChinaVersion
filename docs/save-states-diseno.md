@@ -1,6 +1,7 @@
 # Save states en el N8 China: viabilidad y diseño (issue #9)
 
-Estado: **fase 4b hecha y probada en la Famicom; falta la NES** (24-12-2026; ver «Fase 4b: lo implementado»). Fase 4a hecha y probada en la
+Estado: **fase 5a hecha en el PC, falta la consola** (24-12-2026; ver «Fase 5a: lo implementado»). Fase 4b probada en la
+Famicom; falta la NES (24-12-2026). Fase 4a hecha y probada en la
 Famicom (23-12-2026). Fase 3 publicada en la v1.3.0-beta3 (16-12-2026). Fase 2 hecha y
 probada en la NES y en la Famicom (2026-12-15; ver «Fase 2: lo implementado»). Fase 1 hecha y
 probada (2026-12-14). Fase 0 hecha (2026-12-14).
@@ -999,7 +1000,7 @@ cada uno, y también iguales al HDL anterior a la 4b.
 **Falta la NES.**
 
 ## Plan de la fase 5: los mappers con licencia que faltan (24-12-2026, aprobado por el usuario)
-Mismo motor, mismo bloque (versión 2) y mismas teclas. Nada implementado: los tamaños salen de leer los registros del HDL.
+Mismo motor, mismo bloque (versión 2) y mismas teclas. El lote 5a está hecho (ver «Fase 5a»); 5b, 5c y 5d, no.
 
 ### Cobertura
 Juegos de la colección con cabecera de `~/Documents`, por nombre único y sin contar *Unl*, *Pirate*, *Aftermarket*, betas ni
@@ -1037,3 +1038,26 @@ escrituras) y 268 (sus 2 ROMs son de 2 MiB y el OS admite 512 KiB de PRG). Son 7
 Las de las fases anteriores: vectores de `tb_ss_mapas` y una mutación por mapper, `probar_ss.py`, `probar_os.py`, Mesen2 con y
 sin motor, Quartus de 100-104 y un juego por mapper en la Famicom y en la NES.
 Orden recomendado: 5a (más de la mitad de los juegos en un solo RBF), 5b, 5c y 5d.
+
+## Fase 5a: lo implementado (24-12-2026)
+Los 13 mappers del lote 5a, todos en el 101.RBF: 75, 32, 65, 80, 207, 82, 68, 67, 89, 93, 72, 92 y 78. Sin cambios en el motor,
+el bloque ni las teclas; el OS y el 101 van juntos (con un 101 anterior, el OS nuevo guardaría esos mappers sin sus registros).
+
+- **65**: contador exacto: se escribe como recarga, `$9004` lo carga y después va la recarga de verdad.
+- **67**: el contador entra en dos mitades por `$C800`. Si el juego estaba a medias, se repite la primera al final.
+- **72 y 92**: se escriben 0, el banco de PRG, el de CHR y el último dato del juego: los dos bancos se cargan y D7/D6 quedan igual.
+- **89 y 93**: si el juego aún no había escrito el registro, no se escribe nada (hasta entonces manda la cabecera).
+- **78**: el OS rechaza las cabeceras de 4 pantallas, pero en el 78 ese bit es el espejo de Holy Diver: excepción en `ss.s`.
+
+**Arreglo en el FDS (fase 4b).** Al cargar, las envolventes de `$4080` y `$4084` se quedaban paradas hasta la siguiente
+escritura del juego: la ganancia se escribía al final, con D7 = 1. Ahora el chip exporta si estaban en marcha (byte 4, D7 y D6)
+y su sentido, y la tabla repite la última escritura del juego solo en ese caso. La copia de `$408A` empieza en `$E8`, el valor de
+encendido. Los estados anteriores se cargan como antes. El banco no lo veía: sus vectores fijaban siempre las envolventes.
+
+### Pruebas en el PC
+- `tb_ss_mapas`: una semilla por mapper y de 4 a 8 rondas en los nuevos. Mutaciones: 15 de 15 detectadas.
+- `probar_ss.py`: 356 bien, sin fallos.
+- Quartus: 101, 71 → 76 % (3495 LE), clk +6,34 ns; 254, 78 % (3596 LE), +8,35 ns; ninguna holgura negativa.
+
+**Falta la consola.** También hay que repetir allí el FDS, por el arreglo de las envolventes.
+
