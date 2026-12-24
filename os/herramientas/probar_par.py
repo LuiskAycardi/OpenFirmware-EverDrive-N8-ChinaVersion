@@ -88,6 +88,12 @@ def necesita(ids):
         for x in sent[i][2] | sent[i][4]:
             # la última definición antes de i, si no está ya
             d = next((j for j in range(i - 1, -1, -1) if x in sent[j][3]), None)
+            if d is None and isinstance(sent[i][1], ast.FunctionDef):      # una función usa otra definida más abajo
+                d = next((j for j in range(i + 1, len(sent)) if x in sent[j][3] and isinstance(sent[j][1], ast.FunctionDef)), None)
+                if d is not None and d not in ids and sent[d][0] >= primera:
+                    ids.add(d)
+                    pend.append(d)
+                continue
             if d is None:
                 continue
             if x == 'm' and d not in ids and sent[d][0] >= primera:
