@@ -1,6 +1,6 @@
 # Save states en el N8 China: viabilidad y diseño (issue #9)
 
-Estado: **fases 4b y 5a probadas en la NES; la 5a falta en la Famicom** (24-12-2026; ver «Fase 5a: lo implementado»). Fase 4a hecha y probada en la
+Estado: **fases 4b y 5a probadas en la NES y en la Famicom** (24-12-2026; ver «Fase 5a: lo implementado»). Fase 4a hecha y probada en la
 Famicom (23-12-2026). Fase 3 publicada en la v1.3.0-beta3 (16-12-2026). Fase 2 hecha y
 probada en la NES y en la Famicom (2026-12-15; ver «Fase 2: lo implementado»). Fase 1 hecha y
 probada (2026-12-14). Fase 0 hecha (2026-12-14).
@@ -1070,5 +1070,12 @@ En cada juego: guardar, seguir jugando y cargar dos veces; se comparan la imagen
 - Image Fight a veces deja una nota fija de 391 Hz al cortar la demostración con Start a los 2 s. Es del propio juego: Mesen2, sin
   nada del N8, la reproduce.
 
-**Falta la Famicom**: el lote 5a y repetir un FDS.
+### Pruebas en la Famicom (24-12-2026, OS 1.3.0.30)
+- Bien, jugando: Metroid (FDS) y los mismos 13 juegos del lote 5a. SD Keiji Blader (82), esta vez manejando al personaje.
+- Las partidas guardadas en la NES se cargan en la Famicom con la misma SD (Metroid y 12 de los 13; con Image Fight no se comprobó).
+- **Por aclarar**: el primer lanzamiento de Metroid tras encender la consola se quedó en negro; el segundo arrancó bien. Falta
+  repetirlo recién encendida para saber si es un fallo del arranque en frío o un mal contacto.
+
+Pruebas del PC con este OS: `make sim` bien, `probar_os` 802 bien y 0 fallos, y en Mesen2 los save states no cambian ningún
+fotograma en 20 juegos del lote 5a y 3 discos (1500 fotogramas cada uno).
 
