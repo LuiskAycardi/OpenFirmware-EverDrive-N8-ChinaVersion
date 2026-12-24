@@ -1113,4 +1113,13 @@ la partida pasa a la EEPROM antes. No se había visto porque ninguna prueba lanz
   y el 159, idénticos a Mesen2. En tres Dragon Ball Z del 16 hay de 1 a 52 fotogramas con hasta 8 píxeles distintos, también sin
   save states; sin investigar.
 
-**Falta la consola**: un juego del 157, uno del 159 y uno del 16 con pila, en la NES y en la Famicom.
+### Pruebas en la Famicom (24-12-2026, OS 1.3.0.35)
+
+- 159 (Dragon Ball Z - Kyoushuu! Saiya Jin), 157 (Gekitou Tenkaichi Budoukai y Battle Rush, que usa las dos EEPROM) y 16 con pila
+  (Dragon Ball Z II): guardar, seguir y cargar dos veces, bien. El estado del 159 también carga tras apagar la consola.
+- La EEPROM vuelve con el estado, en el 159 y en el 16: ranura 1 antes de grabar en el juego y ranura 2 después. Tras cargar la 1
+  y relanzar, el juego no ve la partida; tras cargar la 2, sí (el 159 además la continúa). En el 157 no se ha comprobado así: no
+  hay forma de grabar sin pasar tarjetas.
+- Metroid, lo primero tras encender: arrancó bien. Con el negro anterior son un fallo en dos arranques en frío; no se da por cerrado.
+
+**Falta la NES**: los mismos tres mappers.
