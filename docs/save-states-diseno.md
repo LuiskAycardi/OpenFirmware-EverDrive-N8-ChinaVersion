@@ -627,7 +627,13 @@ mando. Repetido tras recolocar el cartucho. **Hacen falta las dos cosas**: con r
 la FPGA sigue viendo `$40`; con el bit 3 y sin el modo 00, también. Sin daños en la pantalla con el cartucho bien
 puesto. Famicom (mismo OS y RBF): con el modo 00 en `$4016` sigue viendo el mando y el gancho por mando dispara: no rompe nada.
 Con el bit 3 aparecen a veces caracteres sueltos mal pintados en la parte fija de S0 (en las dos consolas, ya antes de
-activar el modo 00): por aclarar. Falta: juegos que leen el mando durante el render y llevarlo a `ss_motor.v`/OS.
+activar el modo 00). **Aclarado el 23-12-2026: era un fallo de la ROM S0**, no el bit 3 ni el contacto del cartucho. Su
+primer NMI repintaba los 27 valores (~2800 ciclos) y el VBlank dura ~2270: los últimos (filas 17-20) se escribían con la
+PPU dibujando y caían fuera de sitio (también sin el bit 3: captura del 21-12 con reg 9 = `$01`). Corregido en `s0.s`
+(se pintan con la PPU apagada antes de encender el NMI). En la NES, con el bit 3 activo (MANDO FPGA = CPU con el modo
+00) y sin tocar el cartucho, alternando: la ROM vieja salió mal 3 de 3 veces («000FIRMA 58AA», filas 18-19 a medias) y
+la corregida bien 4 de 4 («00 FIRMA 55AA», «00/00 8000 00», «78»). Falta: juegos que leen el mando durante el render y
+llevarlo a `ss_motor.v`/OS.
 
 ## Motor v4: el espía también en la NES (21-12-2026, sin probar aún en la consola)
 - `ss_motor.v` (versión 4, `$43E6` = 4): salida `espia00` = juego corriendo (ni sondeo ni modo SS, sin `mem_off`) con el
@@ -642,7 +648,7 @@ activar el modo 00): por aclarar. Falta: juegos que leen el mando durante el ren
   cargar).
 - Falta en la consola: Battletoads, Big Nose, Akumajou Special, Circus Charlie, Captain Planet, The Jetsons (#32, #34,
   #36) en la NES, que no tiemblen y que guardar/cargar/menú funcionen; lo mismo en la Famicom; y los caracteres sueltos
-  que se vieron con el bit 3 en S0.
+  que se vieron con el bit 3 en S0 (aclarado el 23-12-2026: fallo de la ROM S0, ver arriba).
 
 ## Motor v5: sin sondeo (22-12-2026)
 Con la v4, Battletoads seguía temblando en la NES: el espía solo se activaba después de que el motor «confirmara» botones
