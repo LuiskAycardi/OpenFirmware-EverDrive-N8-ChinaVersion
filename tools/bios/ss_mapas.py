@@ -1164,7 +1164,7 @@ class FDS(Mapa):
         self.rep = self.act = self.mir = self.vent = 0
         self.disco = self.son = self.caras = 1
         self.vg = self.mg = self.cont = self.mpos = 0
-        self.onda = self.parado = 0
+        self.onda = self.parado = self.avance = 0
 
     def escribir(self, a, v):
         lo = a & 0xFF
@@ -1192,6 +1192,8 @@ class FDS(Mapa):
                 elif lo == 0x85:
                     self.cont = v & 0x7F
                 elif lo == 0x87:
+                    if v >> 7 and not self.parado:        # (las pruebas del OS: lo que avanzó mientras corría)
+                        self.mpos = (self.mpos + self.avance) & 63
                     self.parado = v >> 7
                 elif lo == 0x88 and self.parado:
                     self.mpos = (self.mpos + 2) & 63

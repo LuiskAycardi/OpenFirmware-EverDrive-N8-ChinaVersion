@@ -649,6 +649,9 @@ for n in (5, 19, 254):
         if not grande:
             m.prgram[0x2000:0x8000] = g[2]      # (en el 19 esos bancos no se guardan)
         comprobar(al_juego() != g, f'{nom} ({vuelta}): antes de cargar, todo distinto')
+        if n == 254:                            # el modulador corriendo: al pararlo ya no está donde al entrar
+            m.mapper_escribir(0x4087, 0x00)
+            m.mapa.avance = 6
         fotogramas(m, 5)
         ram = m.ram[0x300:0x700]
         pulsar(m, 0x18)

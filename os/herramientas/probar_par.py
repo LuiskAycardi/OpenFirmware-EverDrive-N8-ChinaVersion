@@ -60,6 +60,8 @@ def muta(n):
             d = d.left if isinstance(d, ast.BinOp) else d.value
         if isinstance(d, ast.Name):
             r.add(d.id)
+    lee, escribe = nombres(n)
+    r -= escribe - lee                     # lo que ella misma crea antes de cambiarlo
     if isinstance(n, ast.FunctionDef):     # sus parámetros y variables locales no son los globales del mismo nombre
         c = next(k for k in compile(ast.Module([n], []), 'x', 'exec').co_consts if isinstance(k, types.CodeType) and k.co_name == n.name)
         r -= set(c.co_varnames) | set(c.co_cellvars)
@@ -92,7 +94,7 @@ def necesita(ids):
                 maquina = True
             for j in [d] + [j for j in range(d + 1, i) if x in sent[j][4]]:
                 if j not in ids and sent[j][0] >= primera:
-                    if j != d and sent[j][0] != sent[d][0] and (x == 'm' or any(
+                    if j != d and sent[j][0] != sent[d][0] and (x in ('m', 'subprocess', 'shutil') or any(
                             isinstance(y, ast.Name) and y.id == 'comprobar' for y in ast.walk(sent[j][1]))):
                         continue               # las pruebas de otra sección (lo demás, como MAPROUT.BIN, sí hace falta)
                     ids.add(j)
