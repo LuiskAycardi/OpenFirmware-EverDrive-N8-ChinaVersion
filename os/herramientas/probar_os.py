@@ -11,7 +11,7 @@ import argparse, json, os, pathlib, re, shutil, subprocess, sys
 
 RAIZ = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / 'tools/bios'))
-from maquina import Maquina, SD   # noqa: E402
+from maquina import Maquina, SD, solo_es   # noqa: E402
 # La versión del título la genera os/herramientas/version.py desde git (make la deja en os/build/version.inc).
 VERSION_OS = re.search(r'VERSION_OS "([^"]*)"', (RAIZ / 'os/build/version.inc').read_text()).group(1)
 Maquina.ROJO = True                 # la fila seleccionada va en rojo (registro 142 de la FPGA: la fuente roja de la tabla $1000)
@@ -379,7 +379,7 @@ def menu3(img, nombre):
 
 def lanzar(m, boton=0x80):
     m.pad = boton
-    r = m.correr(6_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(6_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     return r == 'parada'
 
@@ -1202,7 +1202,7 @@ m = menu3(img_f4, 'Disco F4.fds')
 comprobar(cursor_en(m.pantalla(), 'Disco F4'), 'F4: el cursor llega al disco')
 def lanzar_f4(m):
     m.pad = 0x80
-    r = m.correr(60_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(60_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     return r == 'parada'
 
@@ -3066,7 +3066,7 @@ def espera_tecla(m, mascara):
 def lanza_hasta(m, boton):
     """Mantiene `boton` hasta que el juego corre (mapper != $FF) y lo suelta."""
     m.pad = boton
-    r = m.correr(8_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(8_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     m.correr(300_000, nmi_cada=9000)
     return r == 'parada'

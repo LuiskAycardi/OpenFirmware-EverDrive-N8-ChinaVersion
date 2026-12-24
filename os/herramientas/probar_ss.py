@@ -13,7 +13,7 @@ import argparse, os, pathlib, shutil, subprocess, sys
 
 RAIZ = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / 'tools/bios'))
-from maquina import Maquina, SD   # noqa: E402
+from maquina import Maquina, SD, solo_es   # noqa: E402
 import ss_mapas                    # noqa: E402
 sys.path.insert(0, str(RAIZ / 'hdl/tools'))
 import gen_ss_mapas               # noqa: E402  (las direcciones de los registros de cada mapper)
@@ -166,7 +166,7 @@ def lanzar(m, nombre):
             break
         toca(m, 0x04)
     m.pad = 0x80
-    r = m.correr(8_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(8_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     return r == 'parada'
 
@@ -184,7 +184,7 @@ def pulsar(m, combo):
     el bucle sigue hasta que vuelve el NMI del juego)."""
     antes = m.ganchos
     fotogramas(m, 3, combo)
-    m.correr(4_000_000, lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os, nmi_cada=NMI_CADA)
+    m.correr(4_000_000, solo_es(lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os), nmi_cada=NMI_CADA)
     m.correr(100)                                    # el NMI del juego, hasta su RTI
     return m.ganchos - antes
 
@@ -205,12 +205,12 @@ def bloque_b(m):
 
 def pantalla_ss(m, condicion=lambda m: m.ss_ctl & 1, mas=2000):
     """Corre hasta que el modo SS enciende la vista de la fuente (mensaje o menú) y devuelve la pantalla como texto."""
-    m.correr(4_000_000, lambda m: m.ss_os and condicion(m), nmi_cada=NMI_CADA)
+    m.correr(4_000_000, solo_es(lambda m: m.ss_os and condicion(m)), nmi_cada=NMI_CADA)
     m.correr(mas)
     return m.pantalla()
 
 def acabar(m):
-    m.correr(4_000_000, lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os, nmi_cada=NMI_CADA)
+    m.correr(4_000_000, solo_es(lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os), nmi_cada=NMI_CADA)
     m.correr(100)
 
 def tecla_menu(m, mascara):
@@ -313,7 +313,7 @@ comprobar(m.ram[0x12] == (g12 + 3) & 0xFF and m.ram[0x11] == 0, f'cargar: el jue
 # ================================================================== 5. mantener la combinación no repite; cargar otra vez
 e = m.entradas
 fotogramas(m, 10, 0x18)
-m.correr(4_000_000, lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os, nmi_cada=NMI_CADA)
+m.correr(4_000_000, solo_es(lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os), nmi_cada=NMI_CADA)
 g = m.ganchos
 fotogramas(m, 5, 0x18)
 comprobar(m.entradas - e == 1 and m.ganchos == g, f'Arriba+Start mantenido 15 fotogramas: una sola carga ({m.entradas - e})')
@@ -435,8 +435,10 @@ for k in range(0, len(FASE3), 8):
     img_ = imagen(f'ss10b{k}.img', {f'M{n}.NES': rom_sin_prgram(n) for n in FASE3[k:k + 8]}, states=True)
     for n in FASE3[k:k + 8]:
         imgs10b[n] = img_
-rnd = random.Random(0x3A)
-for n in FASE3 + ['79n']:
+TROZOS = 5                                      # probar_par.py reparte los mappers entre 5 procesos (N8_TROZO=k/n)
+k_, n_ = (int(x) for x in os.environ.get('N8_TROZO', '0/1').split('/'))
+for n in (FASE3 + ['79n'])[k_::n_]:
+    rnd = random.Random(f'ss10b {n}')           # (una semilla por mapper: igual en serie que por partes)
     nes = n == '79n'
     n = 79 if nes else n
     Maquina.NES_APU_CIEGA = nes
@@ -747,7 +749,7 @@ comprobar(m.ganchos == g0 and (m.ram[0x12] - c0) & 0xFF == 20,
           f'NES: 20 fotogramas sin acción, ningún gancho y el NMI del juego 20 veces ({m.ganchos - g0}, {(m.ram[0x12] - c0) & 0xFF})')
 fotogramas(m, 5, 0x18)
 comprobar(m.entradas >= 1, f'NES: Arriba+Start (leído en las lecturas del juego) carga ({m.entradas})')
-m.correr(4_000_000, lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os, nmi_cada=NMI_CADA)
+m.correr(4_000_000, solo_es(lambda m: m.ppu_ctrl & 0x80 and m.cpu.pc >= 0xC000 and not m.ss_os), nmi_cada=NMI_CADA)
 fotogramas(m, 5)
 m.m4k[0x1C0 + 0x15] = 0x77                     # lo que «vería» el espía en la NES: basura
 apu_escrito = []

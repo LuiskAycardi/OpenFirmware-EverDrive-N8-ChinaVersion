@@ -22,6 +22,12 @@ La BIOS NO va en el repositorio: se pasa como archivo (16 KiB, ventana $C000-$FF
 Todo lo que el programa hace con el hardware queda en `log` y en `accesos`.
 """
 import collections
+import ctypes
+import hashlib
+import os
+import pathlib
+import subprocess
+import sys
 
 from cpu6502 import CPU
 import ss_mapas
@@ -132,6 +138,49 @@ class SD:
         self.salida.extend(out)
 
 
+# ---------------------------------------------------------------- el acelerador en C (cpu6502_rapida.c)
+_IO_LEER = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_int32, ctypes.c_int32)
+_IO_ESCRIBIR = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32)
+
+
+class _Est(ctypes.Structure):
+    _fields_ = [(k, ctypes.c_int32) for k in 'a x y s pc c z i d v n'.split()] + [
+        ('ciclos', ctypes.c_int64), ('lee', ctypes.c_void_p * 8), ('esc', ctypes.c_void_p * 8),
+        ('lim_vec', ctypes.c_int32), ('sram_esc', ctypes.c_int32), ('io_leer', _IO_LEER), ('io_escribir', _IO_ESCRIBIR)]
+
+
+def _cargar_rapida():
+    """Compila cpu6502_rapida.c (una vez por versión, en __pycache__) y lo carga; None si no hay compilador o con N8_CPU_PY=1."""
+    if os.environ.get('N8_CPU_PY') == '1':
+        return None
+    try:
+        aqui = pathlib.Path(__file__).resolve().parent
+        fuente = (aqui / 'cpu6502_rapida.c').read_bytes()
+        lib = aqui / '__pycache__' / f'cpu6502_rapida-{hashlib.sha256(fuente).hexdigest()[:16]}.so'
+        if not lib.exists():
+            lib.parent.mkdir(exist_ok=True)
+            tmp = lib.with_suffix(f'.{os.getpid()}.tmp')
+            subprocess.run(['cc', '-O2', '-shared', '-fPIC', '-o', str(tmp), str(aqui / 'cpu6502_rapida.c')], check=True,
+                           capture_output=True)
+            os.replace(tmp, lib)               # (atómico: las pruebas corren en paralelo)
+        f = ctypes.CDLL(str(lib)).correr
+        f.argtypes, f.restype = [ctypes.POINTER(_Est), ctypes.c_int64], ctypes.c_int64
+        return f
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f'maquina.py: sin el acelerador en C ({e}): más lento, mismo resultado', file=sys.stderr)
+        return None
+
+
+_RAPIDA = _cargar_rapida()
+
+
+def solo_es(f):
+    """Marca una condición de parada de `correr` que solo depende de los registros de E/S (PPU, CPLD, FPGA, motor) y de en qué
+    zona está el PC ($0000, $8000, $C000 o $FC00 en adelante): se evalúa cuando eso puede cambiar, no en cada instrucción."""
+    f.solo_es = True
+    return f
+
+
 class Maquina:
     ROJO = False                         # pantalla(): marcar con ▶ la fila en rojo (registro 142 de la FPGA) del OS propio
     # RBF con la ventana de las EEPROM del Bandai (hdl/rtl/mapper_bandaifcg.v): una función que recibe los bytes de la
@@ -172,6 +221,9 @@ class Maquina:
         self.pad = 0                   # botones del mando 1: bit 7 = A ... bit 0 = Derecha (orden de lectura)
         self.pad_sr = 0
         self.cpu = CPU(self.rd, self.wr)
+        self._est, self._est_clave, self._est_bufs = _Est(), None, None
+        self._est_error = None
+        self._est_io = (_IO_LEER(self._io_leer_c), _IO_ESCRIBIR(self._io_escribir_c), _IO_LEER(), _IO_ESCRIBIR())
         self.accesos = []              # (pc, 'R'/'W', puerto 0-3, registro seleccionado, valor)
         self.max_accesos = 200000
         self.oam = bytearray(256)
@@ -622,16 +674,102 @@ class Maquina:
     def correr(self, max_pasos, parar=None, nmi_cada=None):
         """Ejecuta hasta max_pasos instrucciones. nmi_cada: NMI cada N instrucciones si $2000 bit 7 está a 1."""
         cpu = self.cpu
-        for n in range(1, max_pasos + 1):
-            if not cpu.paso():
-                self.log.append(('ILEGAL', cpu.ilegal))
-                return 'ilegal'
+        rapida = (_RAPIDA is not None and (parar is None or getattr(parar, 'solo_es', False))
+                  and type(self).rd is Maquina.rd and type(self).wr is Maquina.wr and type(cpu) is CPU
+                  and not {'rd', 'wr'} & self.__dict__.keys() and not {'paso', 'nmi'} & cpu.__dict__.keys()
+                  and cpu.rd == self.rd and cpu.wr == self.wr)          # una prueba que vigila los accesos: todo en Python
+        n = 0
+        while n < max_pasos:
+            k = 0
+            if rapida and (n or parar is None):                         # (la condición se mira al menos tras la primera)
+                k = max_pasos - n
+                if nmi_cada:
+                    k = min(k, nmi_cada - n % nmi_cada)
+                k = self._lote(k)
+            if k == 0:
+                k = 1
+                if not cpu.paso():
+                    self.log.append(('ILEGAL', cpu.ilegal))
+                    return 'ilegal'
+            n += k
             if parar is not None and parar(self):
                 return 'parada'
             if nmi_cada and n % nmi_cada == 0 and (self.ppu_ctrl & 0x80):
                 self.n_nmi += 1
                 cpu.nmi()
         return 'limite'
+
+    def _io_leer_c(self, a, pc):
+        try:
+            self.cpu.pc = pc
+            return self.rd(a)
+        except BaseException as e:             # (ctypes se la tragaría): correr la lanza al salir del lote
+            self._est_error = e
+            return -1
+
+    def _io_escribir_c(self, a, v, pc):
+        try:
+            self.cpu.pc = pc
+            self.wr(a, v)
+            return 0 if a & 3 in (0, 3) or (a & 3 == 1 and self.sel == 0) else 1     # elegir registro, SPI, datos del RBF
+        except BaseException as e:
+            self._est_error = e
+            return 1
+
+    def _lote(self, maximo):
+        """Corre en C hasta `maximo` instrucciones sin efectos de E/S con el mapa de memoria de ahora (el de rd y wr)."""
+        if self.ss_est == 1:
+            return 0
+        cpu = self.cpu
+        f = self.fpga
+        clave = (self.cpld[9] & 1, self.configurando, self.mapper, self.ss_os, f.get(144, 0) & 1, f[129] & 0x0F, f.get(132, 0) & 0x1F)
+        bufs = (self.ram, self.prgram, self.prgrom)
+        e = self._est
+        if clave != self._est_clave or any(x is not y for x, y in zip(bufs, self._est_bufs)):
+            bios_off, conf, mapper, ss_os, gancho, banco, prg = clave
+            if self._est_bufs is None or any(x is not y for x, y in zip(bufs, self._est_bufs)):
+                self._est_dir = [ctypes.addressof(ctypes.c_char.from_buffer(b)) for b in bufs]
+                self._est_vivos = [ctypes.c_char.from_buffer(b) for b in bufs] + [ctypes.create_string_buffer(self.bios, 0x4000)]
+                self._est_dir.append(ctypes.addressof(self._est_vivos[3]))
+                self._est_bufs = bufs
+            ram, prgram, prgrom, bios = self._est_dir
+            juego = mapper != 0xFF
+            e.lee[0] = e.esc[0] = ram
+            for i in (1, 2, 3):
+                e.lee[i] = e.esc[i] = None
+            sram = prgram + ((0 if juego and gancho and not ss_os else banco) << 13)
+            e.lee[3] = sram
+            e.esc[3] = None if juego and not ss_os and not conf else sram     # (el mapper del juego ve la escritura)
+            for i in range(4):
+                lee = esc = None
+                if not bios_off:
+                    lee = bios + ((i << 13) & 0x3FFF)
+                elif conf:
+                    pass
+                elif juego and not ss_os:
+                    lee = prgrom + (((i << 13) & (((prg + 1) << 14) - 1)))
+                else:
+                    lee = esc = prgram + 0x18000 + (i << 13)
+                e.lee[4 + i], e.esc[4 + i] = lee, esc
+            e.lim_vec = 1 if juego else 0
+            # en el juego, el mapper ve también esas escrituras: por el camino lento
+            e.io_leer, e.io_escribir = self._est_io[2:] if juego and not ss_os else self._est_io[:2]
+            self._est_clave = clave
+        e.a, e.x, e.y, e.s, e.pc = cpu.a, cpu.x, cpu.y, cpu.s, cpu.pc
+        e.c, e.z, e.i, e.d, e.v, e.n = cpu.c, cpu.z, cpu.i, cpu.d, cpu.v, cpu.n
+        k = _RAPIDA(e, maximo)
+        if self._est_error is not None:
+            error, self._est_error = self._est_error, None
+            raise error
+        cpu.pc = e.pc
+        if k:
+            cpu.a, cpu.x, cpu.y, cpu.s, cpu.pc = e.a, e.x, e.y, e.s, e.pc
+            cpu.c, cpu.z, cpu.i, cpu.d, cpu.v, cpu.n = e.c, e.z, e.i, e.d, e.v, e.n
+            cpu.ciclos += 3 * k
+            if e.sram_esc:
+                self.escrituras_prgram[clave[5]] += e.sram_esc
+                e.sram_esc = 0
+        return k
 
     def reset_consola(self):
         """Reset de la consola: M2 se para, el RBF vuelve al modo OS y la CPU lee su vector de reset."""
@@ -645,4 +783,4 @@ class Maquina:
     def arrancar_bios(self, max_pasos=4_000_000):
         """Reset y BIOS hasta que salta al OS (bios_off = 1 y PC en $8000-$FBFF)."""
         self.cpu.reset()
-        return self.correr(max_pasos, lambda m: m.bios_off() and 0x8000 <= m.cpu.pc < 0xFC00)
+        return self.correr(max_pasos, solo_es(lambda m: m.bios_off() and 0x8000 <= m.cpu.pc < 0xFC00))

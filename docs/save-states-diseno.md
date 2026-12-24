@@ -1,6 +1,6 @@
 # Save states en el N8 China: viabilidad y diseño (issue #9)
 
-Estado: **fase 4b: plan pendiente de aprobación** (24-12-2026; ver «Plan de la fase 4b»). Fase 4a hecha y probada en la
+Estado: **fase 4b en curso: plan aprobado por el usuario** (24-12-2026; ver «Plan de la fase 4b»). Fase 4a hecha y probada en la
 Famicom (23-12-2026). Fase 3 publicada en la v1.3.0-beta3 (16-12-2026). Fase 2 hecha y
 probada en la NES y en la Famicom (2026-12-15; ver «Fase 2: lo implementado»). Fase 1 hecha y
 probada (2026-12-14). Fase 0 hecha (2026-12-14).
@@ -815,7 +815,7 @@ Point (85): la imagen vuelve a la escena guardada y, en el VRC6, la música vuel
   desde el punto guardado). RBF: 100 74 % (+10,49 ns), 101 70 % (+3,62), 102 70 % (+8,74), 103 53 % (+5,62), 106 85 %
   (+1,74, el límite), 254 73 % (+9,23); hold +0,50 en todos.
 
-## Plan de la fase 4b: Namco 163 (19), MMC5 (5) y FDS (254) (24-12-2026, pendiente de aprobación)
+## Plan de la fase 4b: Namco 163 (19), MMC5 (5) y FDS (254) (24-12-2026, aprobado por el usuario)
 Los tres chips con sonido de expansión que faltan. Mismo motor (v5), mismo bloque (versión 2), mismo menú y mismas teclas.
 Orden: N163, MMC5, FDS; cada uno se puede probar y cerrar por separado.
 
