@@ -1,7 +1,7 @@
 ; ss_prog.s — save states (docs/save-states-diseno.md, fase 4b): los programas de la M4K con que se repone un juego.
 ; GPL-3.0-or-later, código propio.
 ;
-; Va en el overlay 4 (segmento SSOVL, con ss.s): al lanzar, ss_res.s lo vuelve a leer de la tarjeta al banco 8 ($7000), donde se
+; Va en el overlay 4 (segmento SSOVL, con ss.s): al lanzar, ss_res.s lo lee de la tarjeta al banco 8 ($7000), donde se
 ; queda mientras dura el juego. El residente (ss_res.s) lo llama en el modo SS con el banco 8 en la ventana: aquí no se cambia
 ; la ventana ni se usa la SD.
 ;

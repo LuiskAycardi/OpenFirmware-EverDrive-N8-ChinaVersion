@@ -326,7 +326,7 @@ fds_cargar:
         sta     BUF,x
         dex
         bpl     :-
-        lda     #OVL_SS
+        lda     #OVL_EEP                ; (ss.s va en la ranura de la EEPROM: ss_preparar es su entrada 0)
         jmp     BUF
 @vuelve:
         jsr     ovl_entrada0

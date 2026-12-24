@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""ss_tablas.py — las tablas de reposición de los save states para el overlay 4 (os/src/ss.s), desde
+"""ss_tablas.py — las tablas de reposición de los save states para los overlays 4 y 2 (os/src/ss.s), desde
 tools/bios/ss_mapas.py (la misma fuente que el modelo del motor y los vectores del banco HDL).
 
-Salida (ca65): SS_MAPAS_N; ss_mapas_num (los mappers admitidos), ss_mapas_lo/_hi (su tabla) y las tablas: especial, los
+Salida (ca65): SS_MAPAS_N; la macro ss_mapas_lista (los mappers admitidos: ss.s la repite al lanzar) y ss_mapas_num, ss_mapas_lo/_hi (su tabla) y las tablas: especial, los
 previos y la salida, cada lista hasta su $FF (ver ss_mapas.py). Tablas iguales se comparten.
 Uso: ss_tablas.py salida.inc      GPL-3.0-or-later.
 """
@@ -30,7 +30,10 @@ def main():
         idx[m] = tablas.index(t)
     out = ['; Generado por os/herramientas/ss_tablas.py desde tools/bios/ss_mapas.py: no editar.',
            'SS_MAPAS_N = %d' % len(nums),
-           'ss_mapas_num: .byte ' + ', '.join(str(m) for m in nums),
+           '.macro ss_mapas_lista',
+           '        .byte ' + ', '.join(str(m) for m in nums),
+           '.endmacro',
+           'ss_mapas_num: ss_mapas_lista',
            'ss_mapas_lo:  .byte ' + ', '.join('<ss_t%d' % idx[m] for m in nums),
            'ss_mapas_hi:  .byte ' + ', '.join('>ss_t%d' % idx[m] for m in nums)]
     for i, t in enumerate(tablas):

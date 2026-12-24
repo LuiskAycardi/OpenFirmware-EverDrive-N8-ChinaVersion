@@ -1,7 +1,7 @@
 ; ss_res.s — save states (docs/save-states-diseno.md), parte 2 de 2: instalar al lanzar y el código residente que corre en
 ; mitad del juego. GPL-3.0-or-later, código propio.
 ;
-; Overlay 5 (segmentos SSOVL2 y, para copiar, SSRES): ss.s (overlay 4) lo encadena al acabar de preparar. `instalar`:
+; Overlay 5 (segmentos SSOVL2 y, para copiar, SSRES): ss.s (overlay 2) lo encadena al acabar de preparar. `instalar`:
 ;   1. copia el código residente (SSRES) a la zona de trabajo de la imagen del OS ($D580; la rehace el menú al volver): así
 ;      puede cambiar el banco de la ventana $6000 mientras corre; y detrás los textos del idioma del menú (ss_textos.py);
 ;   2. invalida la copia sin archivo de la zona B (es de otro lanzamiento).
@@ -145,9 +145,9 @@ instalar:
         bne     @tm
         ; la copia de la zona B no vale (es de otro lanzamiento): desde el residente (el overlay corre en el banco 8)
         jsr     r_invalidar
-        ; otra vez el overlay 4 en el banco 8: ahí se quedan durante el juego los programas de reposición (ss_prog.s). Si no se
+        ; el overlay 4 en el banco 8: ahí se quedan durante el juego los programas de reposición (ss_prog.s). Si no se
         ; puede leer, este lanzamiento va sin save states.
-        jmp     r_programas             ; (el programa del gancho, la salida y el reg 144 los pone ss.s, overlay 4)
+        jmp     r_programas             ; (el programa del gancho, la salida y el reg 144 los pone ss.s, overlay 2)
 
 txt_lo: .byte   <ss_txt_en, <ss_txt_es, <ss_txt_pt
 txt_hi: .byte   >ss_txt_en, >ss_txt_es, >ss_txt_pt

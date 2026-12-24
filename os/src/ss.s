@@ -2,7 +2,8 @@
 ; código propio. Fases 1-3: los mappers de tools/bios/ss_mapas.py; teclas elegibles en Opciones (de fábrica Abajo+Start
 ; guarda, Arriba+Start carga y Arriba+Select abre el menú dentro del juego, con las ranuras 1-4); en la NES y en la Famicom.
 ;
-; Overlay 4 (segmento SSOVL; overlay.s lo lee al banco 8, $7000). Se llama una vez al lanzar cada .nes: gg.s lo encadena al
+; Overlay 2, junto a eeprom.s (segmento EEPOVL; overlay.s lo lee al banco 8, $7000): solo se usa al lanzar. Lo de durante el
+; juego (las tablas de los mappers y ss_prog.s, incluidas aquí) es el overlay 4 (segmento SSOVL). Se llama una vez al lanzar cada .nes: gg.s lo encadena al
 ; final de los parches y trucos (lanzar.s: gg_aplicar) si la opción «Save states» está en Sí (N8OP +17, con +18 = suma +
 ; $A5). Entonces ss_preparar, si el mapper lo admite y la FPGA tiene el motor (versión 6):
 ;   1. busca o crea EDFC/STATES/<juego>.sst (el nombre de la partida, partida.s, con la extensión .sst; la carpeta se crea si
@@ -49,11 +50,15 @@
 ; ================================================================================================ al lanzar (banco 8, $7000)
         .segment "SSOVL"
         ovl_cabecera OVL_SS
-        jmp     ss_preparar             ; $7010
 
 ; Mappers que se admiten y cómo se repone cada uno (tools/bios/ss_mapas.py; os/herramientas/ss_tablas.py): ss_mapas_num,
 ; ss_mapas_lo/_hi y las tablas, que interpreta ss_prog.s al cargar (este overlay se queda en el banco 8 durante el juego).
         .include "ss_tablas.inc"
+
+        .segment "EEPOVL"               ; (detrás de eeprom.s, que lleva la cabecera y la tabla de saltos)
+        .export ss_preparar
+ss_admitidos:                           ; la misma lista que ss_mapas_num: aquel overlay no está cargado al lanzar
+        ss_mapas_lista
 
 ss_preparar:
         lda     l_n20                   ; mappers de 256 en adelante: no
@@ -67,7 +72,7 @@ ss_preparar:
         bcs     @no
         lda     l_mapper
         ldx     #SS_MAPAS_N - 1
-@m:     cmp     ss_mapas_num,x
+@m:     cmp     ss_admitidos,x
         beq     @si
         dex
         bpl     @m

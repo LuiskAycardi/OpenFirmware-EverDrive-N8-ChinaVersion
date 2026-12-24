@@ -705,7 +705,7 @@ rom5 = bytearray(rom_sin_prgram(5)[:-8192])
 rom5[5] = 0
 m, _ = arrancar(imagen('ss10e.img', {'M5R.NES': bytes(rom5)}, states=True))
 comprobar(lanzar(m, 'M5R') and not m.fpga.get(144, 0) & 1, 'MMC5 con CHR-RAM: el juego se lanza sin save states')
-# el overlay 4 no se puede volver a leer al final del lanzamiento: el juego se lanza sin save states
+# el overlay 4 no se puede leer al final del lanzamiento: el juego se lanza sin save states
 m, _ = arrancar(img10d)
 class SDmala(m.sd.__class__):
     veces = 0
@@ -713,12 +713,11 @@ class SDmala(m.sd.__class__):
         d = super()._datos(b)
         if bytes(d[3:7]) == b'N8OV' and d[7] == 4:
             SDmala.veces += 1
-            if SDmala.veces == 2:
-                d[3] = 0
+            d[3] = 0
         return d
 m.sd.__class__ = SDmala
 ok = lanzar(m, 'M19')
-comprobar(ok and SDmala.veces == 2 and not m.fpga.get(144, 0) & 1, 'sin el overlay 4 en el banco 8: el juego se lanza sin save states')
+comprobar(ok and SDmala.veces == 1 and not m.fpga.get(144, 0) & 1, 'sin el overlay 4 en el banco 8: el juego se lanza sin save states')
 
 # un disco FDS (fds_ovl.s encadena el overlay de los save states)
 import zlib                          # noqa: E402

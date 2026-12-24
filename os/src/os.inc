@@ -106,9 +106,9 @@ OVL_RUN   = $7000
 OVL_TAB   = OVL_RUN + $10       ; tabla de saltos (jmp, 3 bytes cada entrada)
 OVL_FDS   = 0                   ; fds_ovl.s: tabla = fds_cargar, fds_pendiente, fds_bios
 OVL_OPC   = 1                   ; opciones.s: tabla = opc_pantalla
-OVL_EEP   = 2                   ; eeprom.s: tabla = eep_cargar, eep_volcar, eep_aviso
+OVL_EEP   = 2                   ; ss.s y eeprom.s: tabla = ss_preparar (save states, al lanzar: gg.s y fds_ovl.s lo encadenan), eep_cargar, eep_volcar, eep_aviso
 OVL_GG    = 3                   ; gg.s: tabla = gg_aplicar (trucos Game Genie al lanzar un .nes), gg_pantalla (Start), gg_aviso (A)
-OVL_SS    = 4                   ; ss.s: tabla = ss_preparar (save states, al lanzar un .nes: gg.s lo encadena)
+OVL_SS    = 4                   ; ss_prog.s: sin tabla de saltos; el residente (ss_res.s) lo llama durante el juego
 OVL_SS2   = 5                   ; ss_res.s: tabla = instalar (el residente de los save states; ss.s lo encadena)
 OVL_FUENTE = $7C00              ; en la ranura 2 (EEPROM), tras su código: los 128 glifos de $80-$FF de la fuente (1024 bytes)
 ; códigos de ovl_cargar (el mensaje L_SD los enseña como «SD read error: xx», en fat_error)

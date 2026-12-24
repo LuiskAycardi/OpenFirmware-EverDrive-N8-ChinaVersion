@@ -998,7 +998,7 @@ cada uno, y también iguales al HDL anterior a la 4b.
 
 **Falta la NES.**
 
-## Propuesta de la fase 5: los mappers con licencia que faltan (24-12-2026, **sin aprobar**)
+## Plan de la fase 5: los mappers con licencia que faltan (24-12-2026, aprobado por el usuario)
 Mismo motor, mismo bloque (versión 2) y mismas teclas. Nada implementado: los tamaños salen de leer los registros del HDL.
 
 ### Cobertura
@@ -1028,10 +1028,9 @@ escrituras) y 268 (sus 2 ROMs son de 2 MiB y el OS admite 512 KiB de PRG). Son 7
 
 ### Riesgos, por comprobar antes de escribir código
 - **68**: nametables desde CHR-ROM. En el modo SS hay que volver a la CIRAM, como en el Namco 163.
-- **Sitio en el OS: el primer problema.** Las tablas de reposición están en el overlay 4, y con el OS 1.3.0.23 le quedan
-  **48 bytes** (overlay 5: 114; ROM: 1). Las nuevas ocuparían unos 400-600 (las de hoy van de 25 a 116 bytes por mapper). Idea: durante el
-  juego solo hace falta la tabla de su mapper, así que todas pueden vivir en el overlay 2 (2898 libres) y, al lanzar, copiarse
-  solo esa junto al overlay 4. Sería el paso 0, probado con los mappers ya admitidos antes de añadir ninguno.
+- **Sitio en el OS: resuelto (paso 0).** El overlay 4 tenía 48 bytes libres y las tablas nuevas piden unos 400-600. Lo que solo se
+  usa al lanzar (`ss_preparar`: el archivo, las teclas y el programa del gancho) ha pasado al overlay 2, con la EEPROM, y el 4 se
+  queda con las tablas y `ss_prog.s`, que son lo que hace falta durante el juego: **1285 bytes libres** (overlay 2: 1606).
 - **RBF 101**: 10 módulos nuevos exportando a la vez. Estimación sin medir: de 71 % a 75-78 % (límite, 85 %). El 106 no se toca.
 
 ### Pruebas

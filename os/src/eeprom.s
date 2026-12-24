@@ -17,7 +17,7 @@
 ;
 ; Es el overlay 2 (segmento EEPOVL: overlay.s lo lee de la tarjeta al banco 8, $7000, justo antes de cada llamada; ahí
 ; eep_cargar, eep_volcar y eep_aviso de overlay.s son los trampolines): se llama con el banco 8 en la ventana. Entradas
-; desde $7010: eep_cargar, eep_volcar, eep_aviso.
+; desde $7013: eep_cargar, eep_volcar, eep_aviso (la primera, $7010, es ss_preparar de ss.s: va en esta misma ranura).
 ;   eep_cargar  (con el RBF del juego ya en el FPGA, antes de saltar) $6E00 -> ventana, y la relee. Acarreo = 1
 ;               (A = L_EEPROM) si no coincide o no está la firma $A5: no se lanza.
 ;   eep_volcar  (al guardar, con la marca de partida pendiente de EEPROM) ventana -> $6E00. Acarreo = 1 (A = 0) si no está
@@ -30,6 +30,7 @@
 
         .import ppu_dir, cadena, espacio, sin_scroll, txt_ptr
         .importzp ptr
+        .import ss_preparar
 
 EEP     = $5400
 EEP_X   = $5500
@@ -40,9 +41,10 @@ FILA_MSJ = $2000 + 26 * 32 + 1    ; la fila de información del menú (principal
 
         .segment "EEPOVL"
         ovl_cabecera OVL_EEP
-        jmp     eep_cargar              ; $7010
-        jmp     eep_volcar              ; $7013
-        jmp     eep_aviso               ; $7016
+        jmp     ss_preparar             ; $7010 (ss.s: la entrada 0, la que encadena ovl_entrada0)
+        jmp     eep_cargar              ; $7013
+        jmp     eep_volcar              ; $7016
+        jmp     eep_aviso               ; $7019
 
 eep_cargar:
         ldx     #0

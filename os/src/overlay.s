@@ -167,11 +167,11 @@ ovl_entrada0:
 fds_bios:                               ; la BIOS del usuario a la SRAM PRG y su CRC32
         llamar  OVL_FDS, 2
 eep_cargar:
-        llamar  OVL_EEP, 0
-eep_volcar:
         llamar  OVL_EEP, 1
-eep_aviso:
+eep_volcar:
         llamar  OVL_EEP, 2
+eep_aviso:
+        llamar  OVL_EEP, 3
 
 ; Los trucos Game Genie (gg.s) al lanzar un .nes. Invalida el registro N8GG de la vez anterior (si el overlay no se puede
 ; cargar, el registro no puede parecer de este lanzamiento). Un fallo se ignora: el juego se lanza igual.
