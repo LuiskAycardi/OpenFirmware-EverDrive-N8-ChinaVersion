@@ -1100,7 +1100,7 @@ restaurar:
         sta     $2004
         inx
         bne     @oam
-        ; la APU: $4015, $4000-$4013 (sin $4014, el DMA de la OAM) y $4017; solo si lo espiado vale (en la NES no)
+        ; la APU: $4015, $4000-$4013 (sin $4014, el DMA de la OAM) y $4017; solo si lo espiado vale (también en la NES)
         lda     apu_ok
         beq     @sin_apu
         lda     obj+48+$15
@@ -1114,7 +1114,7 @@ restaurar:
         lda     obj+48+$17
         sta     APU_CONT
         jmp     @con_apu
-@sin_apu:                               ; (NES) los cuatro canales otra vez: suenan con la siguiente nota que escriba el juego
+@sin_apu:                               ; (si no llegó el dato) los cuatro canales otra vez: suenan con la siguiente nota que escriba el juego
         lda     #$0F
         sta     APU_EST
 @con_apu:

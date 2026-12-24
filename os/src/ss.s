@@ -135,8 +135,9 @@ ss_preparar:
         jmp     ovl_entrada0
 
 ; ---- El motor (ss_motor.v, versión 5): lee el mando en las lecturas del propio juego y solo engancha el NMI cuando hay
-; acción: sin retraso en los demás fotogramas (issues #32, #34, #36). (SS_REG+15: si llegó el dato de la APU en el modo OS;
-; en la NES no llega, y el OS no restaura la APU espiada.) Escribe el programa del gancho y el principio de la salida en la
+; acción: sin retraso en los demás fotogramas (issues #32, #34, #36). (SS_REG+15: si llegó el dato de la APU en el modo OS.
+; Medido el 23-12-2026: las escrituras de la APU llegan a la FPGA también en la NES, con o sin el bit 3 del reg 9: lo que no
+; llega sin el modo 00 son las lecturas de $4016. Así que en las dos consolas vale 1 y la APU se restaura.) Escribe el programa del gancho y el principio de la salida en la
 ; M4K, llena de $FF la copia de la paleta y activa los save states.
 motor:
         lda     #0                      ; ($4009 no se usa: no suena)

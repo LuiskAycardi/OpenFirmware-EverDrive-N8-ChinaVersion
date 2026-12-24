@@ -5,8 +5,8 @@ REG_RAM   = 129
 OPC_SS    = $6131               ; N8OP +17: save states (0/1) y +18 su suma + $A5 (opciones.s)
 SS_REG    = $6160               ; banco 8: "N8SS", +4 1 = archivo usable, +5..+8 su primer sector, +9 mapper, +10 byte 8,
                                 ; +11 cfg, +12 CHR, +13 PRG, +14 sesión (sube en cada lanzamiento), +15 1 = la FPGA ve
-                                ; el dato de las escrituras de la APU (Famicom; en el N8 de NES no llega: la APU no se
-                                ; restaura con lo espiado), +16 ranura actual (0-3), +17 ranuras del archivo (1-4)
+                                ; el dato de las escrituras de la APU (en las dos consolas: medido en la NES el 23-12-2026;
+                                ; con 0 la APU no se restaura con lo espiado), +16 ranura actual (0-3), +17 ranuras del archivo (1-4)
 SS_REG_TAM = 18
 SS_SONDEO = $4200               ; la M4K de la FPGA (ss_motor.v)
 SS_SALIDA = $4300               ; el programa de salida: «sta SS_SALE» y, desde SS_LISTA, lo que monta el residente

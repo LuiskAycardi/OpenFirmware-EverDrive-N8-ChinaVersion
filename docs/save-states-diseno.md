@@ -673,3 +673,36 @@ ven cuando el juego lee el mando, dos lecturas seguidas (en la intro de Battleto
 vez y deja de leer al empezar la partida). Falta: Big Nose, Akumajou Special, The Jetsons (#32, #36), NSF y Famicom.
 Después, también en la NES con la v5 (22-12-2026): Big Nose Freaks Out, Akumajou Special y The Jetsons guardan, cargan y
 **ya no tiemblan** (confirmado por el usuario): los cuatro juegos de #32, #34 y #36.
+
+## Límites conocidos: repaso del 23-12-2026
+
+### Las combinaciones solo se ven cuando el juego lee el mando (se queda, documentado)
+El cartucho no puede leer el mando por su cuenta: el mando avanza un bit con cada lectura de `$4016` de la CPU, y en la NES
+la FPGA solo ve el dato en esas lecturas (modo 00 + bit 3 del reg 9). **El OS v13 de fábrica tiene la misma limitación**:
+simulado con el 252.RBF decompilado (banco `re252-banco/tb_mando.v`, variante con una sola trama), su petición se arma en
+las lecturas del juego y sin ellas no hay nada. La diferencia: el 252 dispara con **una** lectura (la petición queda armada
+hasta el siguiente NMI) y nosotros pedimos **dos seguidas iguales**. Lo nuestro es a propósito: si la DMA del DMC corre el
+byte un bit, Arriba+Izquierda pasa a ser Abajo+Start (guardaría sin querer y pisaría la ranura) y Abajo+Start pasa a ser
+Arriba+Select (el menú). Caso que pierde lo nuestro: un juego que lee el mando una sola vez y deja de leerlo (Start en un
+título); manteniendo la combinación, dispara en cuanto vuelve a leer.
+
+### Sonido al cargar en la NES: no era un límite
+En la fase 1 se dio por hecho que en la NES la FPGA no veía las escrituras de la APU (`$4000-$4017`) y que al cargar podía
+sonar un chasquido. Medido el 23-12-2026 en la NES del usuario con el 110.RBF de prueba (`$5F20` bit 3 = modo 00 en las
+escrituras de la APU) y PRUEBA_S1 (escribe en `$4003` un valor distinto en cada fotograma y enseña lo espiado, `$5F0D`, y
+las escrituras contadas, `$5F0E`):
+
+| OS | bit 3 del reg 9 | modo 00 en las escrituras | la FPGA ve `$4003` |
+|---|---|---|---|
+| diagnóstico (`N8_REG9_JUEGO=8`) | sí | no / sí | **sí**, el valor exacto del fotograma anterior |
+| beta4 | **no** (MANDO FPGA = `00` con el modo 00 en `$4016`) | no / sí | **sí** |
+
+Las escrituras llegan siempre; lo que no llega sin el modo 00 son las **lecturas** de `$4016`. Y el OS ya lo usaba: la
+prueba de `$4009` (`ss.s`, `motor`) da 1 en las dos consolas y `ss_res.s` restaura la APU. Comprobado en los `.sst` de la
+SD: todos con «APU válida» = 1, también el de Super Mario Bros. guardado ese día en la NES, con datos reales del juego
+(`$4014` = `02`, la página de su OAM; `$4015` = `0F`; el `$A5` de la prueba en `$4009`). El modo 00 en las escrituras no hace
+falta: se queda solo en el 110.RBF de prueba. Capturas: side-session-notes/local_b045d6c2-…/capturas-apu/.
+
+### Otros
+- Ranuras con clústeres de 64 KiB: 2 en vez de 4 (la cuenta de sectores de `crear`, en `partida.s`, es de un byte y la ROM
+  está llena). Se queda documentado.
