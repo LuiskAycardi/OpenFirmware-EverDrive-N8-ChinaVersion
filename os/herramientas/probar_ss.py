@@ -429,6 +429,9 @@ def rom_sin_prgram(n):
         i = r.find(x, 16)
         assert i > 0
         r[i + 2] = 0x07
+    if n == 5:                                  # el MMC5, con CHR-ROM (con CHR-RAM no se admite: el banco 4 no cabe en la ranura)
+        r[5] = 1
+        r += bytes(8192)
     return bytes(r)
 imgs10b = {}                                    # (pocos juegos por SD: lanzar() solo baja el cursor por una página)
 for k in range(0, len(FASE3), 8):
@@ -628,8 +631,11 @@ for n in (5, 19, 254):
                 m.mapper_escribir(0x4040 + i, rnd.randrange(64))
             m.mapper_escribir(0x4089, 0x02)
         m.prgram[0x2000:0x8000] = rnd.randbytes(0x6000)
+        if n == 5:                              # el segundo chip de las ETROM (Uncharted Waters)
+            m.prgram[0x8000:0xA000] = rnd.randbytes(0x2000)
     def al_juego():                             # (lo que cambian los NMI del juego de prueba no cuenta)
-        return copy.deepcopy(interno(m, n)), ss_mapas.comparables(n, m.mapa.exportar()), bytes(m.prgram[0x2000:0x8000])
+        return (copy.deepcopy(interno(m, n)), ss_mapas.comparables(n, m.mapa.exportar()), bytes(m.prgram[0x2000:0x8000]),
+                bytes(m.prgram[0x8000:0xA000]) if n == 5 else None)
     for vuelta, ranura in ((1, 0), (2, 1)):
         m.prgram[0x10170] = ranura              # SS_REG+16
         lio(80)
@@ -645,6 +651,7 @@ for n in (5, 19, 254):
             comprobar(sst[o + 0x6000:o + 0xC000] == g[2], f'{nom} ({vuelta}): los bancos 1-3 de la PRG-RAM detrás (sectores 48-95)')
         if n == 5:
             comprobar(sst[o + 0x1200:o + 0x1600] == g[0][6], f'{nom} ({vuelta}): la ExRAM en los sectores 9 y 10')
+            comprobar(sst[o + 0x2000:o + 0x4000] == g[3], f'{nom} ({vuelta}): el banco 4 de la PRG-RAM en los sectores 16-31')
         lio(60)
         if not grande:
             m.prgram[0x2000:0x8000] = g[2]      # (en el 19 esos bancos no se guardan)
@@ -657,7 +664,7 @@ for n in (5, 19, 254):
         pulsar(m, 0x18)
         h = al_juego()
         comprobar(h == g, f'{nom} ({vuelta}): cargar repone los registros, las memorias del chip y la PRG-RAM'
-                  + ('' if h == g else f' {[i for i in range(len(g[0])) if g[0][i] != h[0][i]]} {g[1]} {h[1]} {g[2] == h[2]}'
+                  + ('' if h == g else f' {[i for i in range(len(g[0])) if g[0][i] != h[0][i]]} {g[1]} {h[1]} {g[2] == h[2]} {g[3] == h[3]}'
                   + (f' {set(g[0][0].items()) ^ set(h[0][0].items())}' if n == 5 else '')))
         comprobar(m.ram[0x300:0x700] == ram, f'{nom} ({vuelta}): y la RAM de la consola queda como estaba')
     if grande:                                  # sin archivo no hay sitio en la PRG-RAM: error, y el juego sigue igual
@@ -682,6 +689,11 @@ for n in (5, 19, 254):
         p_ = pantalla_ss(m)
         acabar(m)
         comprobar('Error de la SD' in p_ and al_juego() == g, f'{nom}: cargar con un sector ilegible en los bancos 1-3: error y todo como estaba')
+# el MMC5 con CHR-RAM (ningún juego comercial): sin save states
+rom5 = bytearray(rom_sin_prgram(5)[:-8192])
+rom5[5] = 0
+m, _ = arrancar(imagen('ss10e.img', {'M5R.NES': bytes(rom5)}, states=True))
+comprobar(lanzar(m, 'M5R') and not m.fpga.get(144, 0) & 1, 'MMC5 con CHR-RAM: el juego se lanza sin save states')
 # el overlay 4 no se puede volver a leer al final del lanzamiento: el juego se lanza sin save states
 m, _ = arrancar(img10d)
 class SDmala(m.sd.__class__):

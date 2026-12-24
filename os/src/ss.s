@@ -72,7 +72,11 @@ ss_preparar:
         dex
         bpl     @m
 @no:    rts
-@si:    ; ¿la FPGA tiene el motor? (en el modo OS conduce sus lecturas)
+@si:    cmp     #5                      ; el MMC5 con CHR-RAM (ningún juego comercial): no, ese sitio de la ranura es de su banco 4
+        bne     :+
+        lda     l_chr8
+        beq     @no
+:       ; ¿la FPGA tiene el motor? (en el modo OS conduce sus lecturas)
         lda     SS_FIRMA
         cmp     #$A5
         bne     @no

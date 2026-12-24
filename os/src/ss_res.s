@@ -31,7 +31,7 @@
 ;                VRC6, VRC7, N163, MMC5 y FDS)
 ;          $6100 OAM (256)   $6200 RAM de la consola (2 KiB)   $6A00 nametables (2 KiB, las dos páginas de la CIRAM)
 ;          $7200 ExRAM del MMC5 (1 KiB)
-;   base+1 CHR-RAM (8 KiB)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
+;   base+1 CHR-RAM (8 KiB; en el MMC5, el banco 4 de la PRG-RAM)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
 
         .setcpu "6502"
         .include "os.inc"
@@ -355,6 +355,14 @@ capturar:
         sta     EXB+$300,x
         inx
         bne     @ex
+        lda     #B_A + 1                ; y el banco 4 de la PRG-RAM (el segundo chip de las ETROM: Uncharted Waters) al sitio de
+        sta     cp_db                   ; la CHR-RAM, que con el MMC5 no hay (ss.s)
+        lda     #$60
+        sta     cp_dp
+        lda     #4
+        ldx     #$60
+        ldy     #32
+        jsr     copiar
 @sin_ex:
         banco   B_A
         ldx     #3
@@ -453,7 +461,7 @@ cargar:
         inx
         cpx     #SECTORES
         bne     @l
-        jsr     es_grande               ; los bancos 1-3: primero, todos al 4 (que no se usa), para ver que se leen; luego, a su sitio
+        jsr     es_grande               ; los bancos 1-3: primero, todos al 4 (restaurar lo repone), para ver que se leen; luego, a su sitio
         bne     @cargado
         lda     #4
         jsr     leer_bancos
@@ -1146,7 +1154,7 @@ restaurar:
         ldy     #8
         jsr     vram_escribir
         lda     r_reg+12
-        bne     :+
+        bne     @chr_rom
         lda     area_rest
         clc
         adc     #1
@@ -1155,7 +1163,22 @@ restaurar:
         ldx     #$60
         ldy     #32
         jsr     vram_escribir
-:       lda     #0                      ; la PRG-RAM: area + 2 -> banco 0
+@chr_rom:
+        lda     r_reg+9                 ; MMC5: area + 1 -> banco 4 de la PRG-RAM (siempre: cargar lo ha podido pisar)
+        cmp     #5
+        bne     @sin_b4
+        lda     #4
+        sta     cp_db
+        lda     #$60
+        sta     cp_dp
+        lda     area_rest
+        clc
+        adc     #1
+        ldx     #$60
+        ldy     #32
+        jsr     copiar
+@sin_b4:
+        lda     #0                      ; la PRG-RAM: area + 2 -> banco 0
         sta     cp_db
         lda     #$60
         sta     cp_dp
