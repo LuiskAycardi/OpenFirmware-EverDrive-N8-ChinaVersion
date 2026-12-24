@@ -74,7 +74,7 @@ for n in arbol.body:
 # una orden externa (mmd, mcopy...) cambia los archivos que nombra, también por otro nombre (dest = f'{img}@@...')
 asig = {}
 for i, (s, n, lee, escribe, _) in enumerate(sent):
-    if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and ast.unparse(n.value.func).startswith('subprocess.'):
+    if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and ast.unparse(n.value.func).startswith(('subprocess.', 'shutil.')):
         nom = {x for x in lee if x in asig}
         sent[i][4].update(nom | {y for x in nom for y in asig[x] if y in asig})
     if isinstance(n, ast.Assign):
