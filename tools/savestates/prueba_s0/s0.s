@@ -173,9 +173,23 @@ reset:  sei
 @tras_sd:
         lda     $8000                   ; de vuelta en el modo 01
         sta     vis+V_8000_DESP
-        ; ---- NMI encendido
+        ; ---- todos los valores, con la PPU apagada (23-12-2026): repintar los 27 en un NMI tarda ~2800 ciclos y el VBlank
+        ; dura ~2270; los últimos (filas 17-20) se escribían con la PPU dibujando y salían caracteres sueltos.
+        lda     #0
+        sta     PPUMASK
         lda     #1
         sta     todo
+        jsr     valores
+        lda     #0
+        sta     PPUSCROLL
+        sta     PPUSCROLL
+        bit     PPUSTATUS
+:       bit     PPUSTATUS               ; encender la imagen al empezar un VBlank
+        bpl     :-
+        lda     #$0A
+        sta     PPUMASK
+        ; ---- NMI encendido (sin el bit de VBlank puesto: no salta un NMI a mitad del VBlank)
+        bit     PPUSTATUS
         lda     #$80
         sta     PPUCTRL
         ; ---- 2a. gancho «conducir»
@@ -341,27 +355,7 @@ nmi:    pha
         pha
         tya
         pha
-        ; valores en pantalla
-        ldx     #0                      ; cada fotograma, los que cambian (0-11 y el NMI); los fijos, solo con `todo`
-@v:     cpx     #V_8000_11
-        bcc     @pon
-        cpx     #V_NMI
-        beq     @pon
-        cpx     #V_00F
-        beq     @pon
-        lda     todo
-        beq     @sig
-@pon:   lda     pos_hi,x
-        sta     PPUADDR
-        lda     pos_lo,x
-        sta     PPUADDR
-        lda     vis,x
-        jsr     hex
-@sig:   inx
-        cpx     #NV
-        bne     @v
-        lda     #0
-        sta     todo
+        jsr     valores
         lda     #0
         sta     PPUSCROLL
         sta     PPUSCROLL
@@ -385,6 +379,31 @@ nmi:    pha
         tax
         pla
         rti
+
+; Valores en pantalla: cada fotograma los que cambian (0-11, el NMI y la fila 18); los fijos, solo con `todo` (y eso
+; solo con la PPU apagada: no cabe en un VBlank).
+valores:
+        ldx     #0
+@v:     cpx     #V_8000_11
+        bcc     @pon
+        cpx     #V_NMI
+        beq     @pon
+        cpx     #V_00F
+        beq     @pon
+        lda     todo
+        beq     @sig
+@pon:   lda     pos_hi,x
+        sta     PPUADDR
+        lda     pos_lo,x
+        sta     PPUADDR
+        lda     vis,x
+        jsr     hex
+@sig:   inx
+        cpx     #NV
+        bne     @v
+        lda     #0
+        sta     todo
+        rts
 
 irq:    rti
 
