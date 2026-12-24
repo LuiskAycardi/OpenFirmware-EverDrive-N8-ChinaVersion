@@ -706,3 +706,55 @@ falta: se queda solo en el 110.RBF de prueba. Capturas: side-session-notes/local
 ### Otros
 - Ranuras con clústeres de 64 KiB: 2 en vez de 4 (la cuenta de sectores de `crear`, en `partida.s`, es de un byte y la ROM
   está llena). Se queda documentado.
+
+## Plan de la fase 4a: VRC6 (24, 26) y VRC7 (85) (23-12-2026, pendiente de aprobación)
+Primera tanda de los mappers con sonido de expansión. Mismo motor (v5), mismo bloque (versión 2) y mismo menú.
+
+### 1. Lo que hay que guardar
+| | Mapper (16 bytes de `sst`, como la fase 3) | Sonido |
+|---|---|---|
+| VRC6 (101.RBF, 69 %) | 0 PRG 16 KiB, 1 PRG 8 KiB, 2 `$B003` modo, 3-10 CHR R0-R7, 11 recarga, 12 control, 13 contador | 10 registros solo de escritura: `$9000-$9003`, `$A000-$A002`, `$B000-$B002` |
+| VRC7 (106.RBF, 81 %) | 0-2 PRG, 3-10 CHR, 11 `$E000` (espejo, RAM, silencio), 12 recarga, 13 control, 14 contador, 15 índice FM | la tabla FM indexada: `$00-$07` (instrumento propio), `$10-$15`, `$20-$25`, `$30-$35` |
+
+El sonido no cabe en los 16 bytes y es imprescindible en el VRC7: el instrumento propio (`$00-$07`) se escribe una vez
+al empezar la canción; si no se repone, tras cargar la música sonaría con otro timbre hasta el siguiente cambio de
+instrumento.
+
+### 2. FPGA
+- **Exportación y pausa** en `mapper_vrc6.v` y `mapper_vrc7.v`: puerto `sst` (los bytes de arriba, tal cual hay que
+  volver a escribirlos) y `pausa = ss_os` al `vrc_irq` (que ya tiene `ex_reload`, `ex_ctl`, `ex_cnt`); `ss_map` de
+  `n8_top.v` para 24, 26 y 85.
+- **Espía del sonido** en la M4K del motor: el mapper saca `snd_we`, `snd_i[5:0]` y `snd_d` en cada escritura de sus
+  registros de sonido (VRC6: índice = (página − 9) × 4 + registro, sin `$B003` que es el modo; VRC7: el índice FM de la
+  última escritura en `$9010`, solo si es < `$40` y el chip no está silenciado) y `ss_motor.v` la guarda en
+  **`$4240-$427F`** (64 bytes libres de la M4K; la misma cola de escritura que la APU y la paleta). El OS la llena de ceros
+  al lanzar.
+- Ocupación estimada: 101 ~70 LE más (~70 %), 106 ~80 LE (~83 %; holgura actual +2,0 ns: hay que vigilar los tiempos).
+
+### 3. OS
+- **Bloque**: la copia del sonido (64 bytes) en la cabecera, **+128..+191** (libre: la cabecera usa hasta +111). Se guarda
+  en todos los mappers (ceros si no tienen sonido); la versión del bloque no cambia y los estados viejos se siguen cargando.
+- **Tablas** (`tools/bios/ss_mapas.py`, fuente única): clases `VRC6` y `VRC7` con su modelo y su tabla. Origen nuevo
+  `('s', i)` = byte *i* de la copia del sonido (código `$C0-$FF`).
+  - VRC6: PRG, CHR, modo, sonido (10 entradas con las líneas de cada variante: el 26 cambia A0 y A1) e IRQ.
+  - VRC7: PRG, CHR, `$E000` e IRQ por la tabla; el sonido con un `especial` nuevo (4): el residente copia los 64 bytes
+    a la M4K y añade al programa de salida un bucle de 16 bytes (`stx $9010 / lda $4240,x / sta $9030`, X = 0-$3F).
+- **Contador de IRQ exacto** en los dos, con el truco del SS88006: escribir el contador como recarga, el control (con
+  D1 = 1 carga el contador desde la recarga) y después la recarga de verdad. (Si el IRQ está apagado, el contador no
+  importa: al encenderlo se carga de la recarga.) Solo queda el preescalador (341) desde cero.
+- Sitio: overlay 4 (tablas, 1763 B libres), overlay 5 (135 B) y el residente (210 B): el origen `'s'` y el especial 4
+  caben en el residente; si no, se mueve código al overlay 4.
+
+### 4. Lo que no se puede reponer
+La fase interna del sonido (posición de la onda del VRC6, envolventes y fase del FM del VRC7): al cargar, las notas
+siguen con los registros guardados pero la onda arranca desde donde iba; en el VRC7 una nota que sonaba puede volver a
+atacar. El preescalador del IRQ. Lo de siempre (4 pantallas, CHR de 512 KiB, PRG-RAM > 8 KiB).
+
+### 5. Pruebas
+- `tb_ss_mapas` (vectores de `gen_ss_mapas.py` con 24, 26 y 85: exportar tras escrituras al azar y reponer con la
+  tabla), `tb_ss_motor` (el espía del sonido en `$4240` y que no escribe fuera de juego), `make -C hdl sim` entero.
+- `probar_ss.py` con el modelo en `maquina.py`: guardar y cargar en VRC6/VRC7, el sonido repuesto y el contador exacto.
+- `probar_os.py`; Quartus del 101 y el 106 (≤ 85 %, sin holguras negativas).
+- Consola (NES y Famicom; en la Famicom se oye el sonido de expansión): Akumajou Densetsu (24), Esper Dream 2 o Madara
+  (26), Lagrange Point (85, FM) y Tiny Toon Adventures 2 (85 sin FM). Guardar con música, cambiar de zona, cargar: que la
+  música vuelva bien (en Lagrange Point, con el mismo timbre).
