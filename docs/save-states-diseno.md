@@ -1,6 +1,7 @@
 # Save states en el N8 China: viabilidad y diseño (issue #9)
 
-Estado: **fase 3 en curso: plan aprobado por el usuario** (2026-12-15; ver «Plan de la fase 3»). Fase 2 hecha y
+Estado: **fase 4b: plan pendiente de aprobación** (24-12-2026; ver «Plan de la fase 4b»). Fase 4a hecha y probada en la
+Famicom (23-12-2026). Fase 3 publicada en la v1.3.0-beta3 (16-12-2026). Fase 2 hecha y
 probada en la NES y en la Famicom (2026-12-15; ver «Fase 2: lo implementado»). Fase 1 hecha y
 probada (2026-12-14). Fase 0 hecha (2026-12-14).
 
@@ -813,3 +814,94 @@ Point (85): la imagen vuelve a la escena guardada y, en el VRC6, la música vuel
   vuelve con su nivel normal (VRC7: RMS ~3000, picos ~11000, frente a ~12900 y 32768 saturados de antes; la misma música
   desde el punto guardado). RBF: 100 74 % (+10,49 ns), 101 70 % (+3,62), 102 70 % (+8,74), 103 53 % (+5,62), 106 85 %
   (+1,74, el límite), 254 73 % (+9,23); hold +0,50 en todos.
+
+## Plan de la fase 4b: Namco 163 (19), MMC5 (5) y FDS (254) (24-12-2026, pendiente de aprobación)
+Los tres chips con sonido de expansión que faltan. Mismo motor (v5), mismo bloque (versión 2), mismo menú y mismas teclas.
+Orden: N163, MMC5, FDS; cada uno se puede probar y cerrar por separado.
+
+### 1. Cobertura
+Colección con cabecera de `~/Documents` (juegos licenciados: sin contar *Unl*, *Pirate*, *Aftermarket*, betas, muestras ni
+pruebas): 2539 ROMs, 2391 con un mapper ya admitido. La 4b suma 31 del N163 y 30 del MMC5 → **2452 (96,6 %)**, y los
+discos del FDS (la carpeta tiene 403 archivos). Cuenta por número de mapper: los límites de siempre (4 pantallas, CHR de
+512 KiB) quitan alguno.
+
+Quedan fuera después de la 4b, licenciados: 87 ROMs de unos 30 mappers (75 VRC1, 32 Irem G-101, 157 y 159 Bandai con EEPROM,
+80 y 82 Taito X1, 68 Sunsoft-4, 119 TQROM, 65 Irem H3001, 72/92 Jaleco, 67, 78, 89, 93, 73, 154, 207...); cuatro de
+ellos (446, 470, 547, 555) no los lleva el firmware. Y los piratas y multijuegos de los RBF 101-105. Casi todos los
+licenciados son registros solo de escritura, como los de la fase 3: serían una fase 5.
+
+### 2. Lo que hay que guardar
+| | Mapper | Sonido | Memoria |
+|---|---|---|---|
+| **N163** (102.RBF) | 8 CHR, 4 nametables (y cuáles se escribieron), 3 PRG con sus bits, `$F800`, posición del puerto `$4800`, contador de IRQ (16 bits) | la RAM interna, 128 bytes: ondas y registros de los 8 canales | PRG-RAM 8 KiB |
+| **MMC5** (103.RBF) | `$5100-$5107`, `$5113-$5117`, `$5120-$512B`, `$5130`, `$5200-$5206`; los 2 bits altos con que se escribió cada CHR; el último juego de CHR escrito; el tamaño de sprite | `$5000-$5007`, `$5010`, `$5011`, `$5015`; si cada pulso sigue sonando | ExRAM de 1 KiB; PRG-RAM de hasta **32 KiB** |
+| **FDS** (254.RBF) | temporizador (recarga, contador, 3 bits), `$4023`, espejo, ventana, cara, cabeza, apoyo | onda (64 bytes), modulador (32 escrituras), `$4080-$408A`, las dos ganancias, el contador y la posición del modulador | RAM de **32 KiB** ($6000-$DFFF) y CHR-RAM de 8 KiB |
+
+### 3. Dónde va
+- **`sst` (16 bytes)**: lo que cambia solo o no se deduce de las escrituras. N163: PRG, `$F800`, posición, contador,
+  «escritas» y los 8 CHR (16 justos). MMC5: los bits altos de CHR, el último juego y los pulsos (~5 bytes). FDS:
+  temporizador, cara, cabeza, banderas, ganancias y modulador (~13 bytes).
+- **La copia del espía crece de 64 a 144 bytes**: `$4230-$42BF` de la M4K (hoy `$4240-$427F`; el resto está libre) y
+  **+112..+255** de la cabecera (libre). Los índices de la 4a no se mueven (`$4240` = +128), así que los estados de VRC6 y
+  VRC7 siguen valiendo.
+  - N163: los 128 bytes que el juego escribe por `$4800` y, delante, las 4 nametables. No hace falta leer la RAM por `$4800`.
+  - MMC5: último valor de cada registro. El OS la rellena al lanzar con los de encendido (`$5117 = $FF`, `$5100 = 3`...).
+  - FDS: onda, tabla del modulador (relativa a su posición) y `$4080-$408A`.
+- **ExRAM del MMC5**: sectores 9-10 del bloque, hoy sin uso.
+- **Los 24 KiB de RAM que faltan (MMC5 y FDS)**: ranuras de **48 KiB** en lugar de 24, solo en estos dos mappers. El
+  archivo sigue siendo de 96 KiB (la creación cuenta los sectores con un byte y la ROM está llena), así que tienen
+  **2 ranuras en vez de 4** (1 con clústeres de 64 KiB). El N163 conserva las 4.
+
+### 4. FPGA
+- `ss_motor.v`: índice del espía de 8 bits. Con el gancho (sin modo SS), la CPU solo escribe en `$4300-$43FF` de la M4K:
+  los registros privados del FDS (`$4210-$4219`) caen encima del programa del gancho y reponerlos lo estropearía.
+- `n8_top.v`: `ss_map` y espía para 19, 5 y 254. **El FDS tiene que ver sus escrituras en `$42xx`**: hoy el filtro que
+  protege a los mappers 79, 113, etc. se las taparía, y con los save states activos el disco no funcionaría.
+- **Pausa en el modo SS**: el contador del N163; en el FDS todo (temporizador, disco fuera, B+Select, sonido y las lecturas
+  que reconocen la IRQ); en el MMC5 el sonido (su modo PCM lee `$8000-$BFFF`, donde corre el OS) y la **escritura de la
+  ExRAM por la PPU**: al limpiar la pantalla para el menú, el OS pisaría la ExRAM si está puesta de nametable.
+- Ocupación estimada (Quartus de la 4a → 4b): 102 70 → ~72 %, 103 53 → ~55 %, 254 73 → ~76 %. El 106 (85 %, el límite)
+  solo cambia por el índice del espía: si se pasa, ese cambio se deja fuera de él con una macro.
+
+### 5. OS
+- **Reponer antes del VBlank.** La N163 pide 128 escrituras (~1700 ciclos) y el MMC5 unas 55. En el programa de salida, que
+  corre justo antes del NMI del juego, se comerían el VBlank (2273 ciclos) y el juego escribiría en la VRAM con la
+  pantalla encendida. En su lugar, el residente monta un **programa previo** en la M4K que sale del modo SS (`$43F6`),
+  escribe en el chip, vuelve a entrar (`$43F5`) y regresa con `rts`, con el NMI apagado. Se llama las veces que haga falta:
+  no hay límite de escrituras. El de salida queda solo con los contadores de IRQ. El mismo mecanismo lee y escribe la
+  ExRAM (a través de la RAM de la consola, ya copiada). El VRC7 puede pasar también a él.
+- **Sitio** (libres: residente 93 B, overlay 5 18 B, overlay 4 1549 B, ROM 1 B): el código de cada chip no cabe en el
+  residente. Después de instalar, el overlay 4 se vuelve a leer en su hueco del banco 8 (`$7000`), que nadie usa durante
+  el juego, y el residente lo llama desde ahí. Se mudan a él lo especial del MMC1, el MMC3 y el VRC7 (~300 B que se liberan
+  en el residente y en el overlay 5) y entra lo nuevo (~600 B). El OS.BIN no crece.
+- **FDS**: hoy no pasa por el código de los save states al lanzar. El overlay 0 (1098 B libres) lo encadena al acabar
+  `fds_cargar`, con la misma opción «Save states». Sin tocar la ROM.
+- **Los 24 KiB de más** no caben en las zonas A y B: al guardar van directos de los bancos 1-3 a la SD; al cargar se leen
+  dos veces, la primera solo para ver que la SD responde bien, y la segunda a su sitio. Sin archivo en la SD, estos dos
+  mappers no guardan «solo en memoria»: mensaje de error.
+- `ss_mapas.py`: clases `N163`, `MMC5` y `FDS`; la copia pasa a 144 bytes y las tablas distinguen previo y salida.
+
+### 6. Lo que no se puede reponer
+- **El contenido del disco (FDS)**: si el juego graba en el disco después de guardar el estado, al cargar el disco se queda
+  con lo último grabado. Son hasta 448 KiB.
+- La fase de las ondas, las envolventes a medias y la longitud exacta de una nota del MMC5: una nota puede volver a atacar.
+- Una IRQ ya pendiente al guardar. La línea del MMC5 se rehace sola en cada fotograma.
+- MMC5 con CHR de 512 KiB (Just Breed, Metal Slader Glory): excluidos como hasta ahora, porque el menú usa el último banco.
+- Si la SD falla justo en la segunda lectura de los 24 KiB, la RAM queda a medias y hay que reiniciar el juego.
+
+### 7. Pruebas
+- `tb_ss_mapas` y `tb_ss_motor`: exportar, espiar y reponer cada chip; pausas; la ExRAM intacta tras el menú; el FDS con
+  sus registros `$42xx` y el gancho. Con `leer_esperar`/`===` y una mutación por cada prueba nueva.
+- `probar_ss.py`: guardar y cargar en los tres, 32 KiB de RAM, 2 ranuras, la SD fallando en cada lectura, lanzar un `.fds`.
+  `probar_os.py` y `make -C hdl sim` enteros.
+- **Mesen2** (`difftest.py`, `N8_SS=1`) antes de la consola: 5 juegos del 19 y 5 del 5, idénticos con y sin motor; el FDS,
+  con `tools/fds`.
+- Quartus: como el índice del espía es común, los RBF 100-106 y 254 (≤ 85 %, sin holguras negativas).
+- Consola (Famicom y NES; SD formateada y copiada entera, ventana en vivo con audio): Megami Tensei II y King of
+  Kings (19); Castlevania III, Laser Invasion y Uncharted Waters (5, RAM grande); Zelda,
+  Metroid y un juego con cambio de cara (FDS). Medir silencio en el modo SS y el mismo nivel tras cargar.
+
+### 8. Riesgos
+- Salir y volver a entrar en el modo SS a mitad de restaurar es nuevo: se prueba primero, con el VRC7 (ya validado).
+- El FDS es el más delicado (registros en `$42xx`, BIOS parcheada, guardar en plena carga del disco): va el último y, si
+  se complica, el N163 y el MMC5 no dependen de él.
