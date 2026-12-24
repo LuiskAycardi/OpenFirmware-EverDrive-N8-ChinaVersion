@@ -935,3 +935,25 @@ un RBF anterior con este OS lanza el juego sin save states).
   ilegible, overlay 4 ilegible, lanzar un disco).
 - Mutaciones: 12 de 12 en el HDL y 8 de 8 en el OS, detectadas.
 - `probar_par.py` reparte las secciones de `probar_os.py` y `probar_ss.py` entre varios procesos.
+- Con el OS 1.3.0.15: `probar_ss.py` 277 bien; `probar_os.py` 802 bien (627 con una compilación anterior del mismo código y
+  175 con la 1.3.0.15). Ningún fallo.
+- Mesen2, 1500 fotogramas, con y sin el motor armado (sin guardar ni cargar): **imagen idéntica en los 13 casos**. Namco 163:
+  Megami Tensei II, Erika to Satoru, Final Lap, King of Kings y Rolling Thunder; MMC5: Castlevania III, Just Breed, Laser
+  Invasion, Uchuu Keibitai SDF y Uncharted Waters; FDS: Akumajou Dracula, Metroid y Zelda.
+
+### Quartus
+
+| RBF | LE | Holgura de clk (ns) |
+|---|---|---|
+| 100 | 74 % | +9,41 |
+| 101 | 71 % | +3,94 |
+| 102 (Namco 163) | 71 % | +8,61 |
+| 103 (MMC5) | 54 % | +5,30 |
+| 104 | 58 % | +8,52 |
+| 105 | 74 % | +9,83 |
+| 106 | 85 % (3897) | +1,16 |
+| 254 (FDS) | 78 % | +10,35 |
+
+Hold mínimo +0,215 ns; ninguna holgura negativa. El 106 está en el límite del 85 %.
+
+**Falta la consola.**
