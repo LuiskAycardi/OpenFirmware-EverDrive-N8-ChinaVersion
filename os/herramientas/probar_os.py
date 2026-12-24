@@ -3665,10 +3665,10 @@ print('--- volcados de m.pantalla() de la pantalla principal y de las opciones e
 for titulo, pan in volcados_idioma:
     print(f'[{titulo}]')
     print(pan)
-print(f'máximos del VBlank en las opciones (ciclos tras la NMI, límite 2270): {max(MAX_VB3 + MAX_VB_VOL)}')
-print(f'máximos del VBlank con los idiomas (ciclos tras la NMI, límite 2270): {max(MAX_VB4)}')
+print(f'máximos del VBlank en las opciones (ciclos tras la NMI, límite 2270): {max(MAX_VB3 + MAX_VB_VOL, default=0)}')
+print(f'máximos del VBlank con los idiomas (ciclos tras la NMI, límite 2270): {max(MAX_VB4, default=0)}')
 print(f'máximos del VBlank en estas pruebas (ciclos tras la NMI, límite 2270): {max(MAX_VB, default=0)}')
-print(f'máximos del VBlank con el nombre que se desplaza (ciclos tras la NMI, límite 2270): {max(MAX_VB_ESC)}')
+print(f'máximos del VBlank con el nombre que se desplaza (ciclos tras la NMI, límite 2270): {max(MAX_VB_ESC, default=0)}')
 
 print('pantalla del caso FAT32:')
 m, ok = arrancar(img32)
