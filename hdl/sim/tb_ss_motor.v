@@ -578,6 +578,64 @@ module tb_ss_motor;
         fuera;
         back_to_menu;
 
+        // ---- fase 4a: el espía de los registros de sonido (VRC6, VRC7) en $4240 y la exportación
+        for (i = 0; i < 64; i = i + 1) cpu_write(16'h4240 + i, 8'h00);     // el OS la pone a cero al lanzar
+        arrancar(8'd24, 8'h00, 8'd1);
+        cpu_write(16'h9000, 8'h3F); cpu_write(16'h9001, 8'h11); cpu_write(16'h9002, 8'h82); cpu_write(16'h9003, 8'h04);
+        cpu_write(16'hA000, 8'h21); cpu_write(16'hA002, 8'h83);
+        cpu_write(16'hB000, 8'h2A); cpu_write(16'hB001, 8'h44); cpu_write(16'hB002, 8'h85);
+        cpu_write(16'hB003, 8'hA4);                                         // modo: no es sonido
+        cpu_write(16'h8000, 8'h05); cpu_write(16'hC000, 8'h13); cpu_write(16'hD002, 8'h77); cpu_write(16'hE003, 8'h66);
+        cpu_write(16'hF000, 8'hF0); cpu_write(16'hF001, 8'h02);
+        gancho;
+        leer_esperar(16'h43E8, 8'h05, "4a VRC6: exporta PRG 16");
+        leer_esperar(16'h43E9, 8'h13, "4a VRC6: exporta PRG 8");
+        leer_esperar(16'h43EA, 8'hA4, "4a VRC6: exporta el modo");
+        leer_esperar(16'h43ED, 8'h77, "4a VRC6: exporta R2");
+        leer_esperar(16'h43DA, 8'h66, "4a VRC6: exporta R7 (byte 10)");
+        leer_esperar(16'h43DB, 8'hF0, "4a VRC6: exporta la recarga (byte 11)");
+        leer_esperar(16'h43DC, 8'h02, "4a VRC6: exporta el control (byte 12)");
+        fuera;
+        back_to_menu;
+        leer_esperar(16'h4240, 8'h3F, "4a VRC6: $9000 en $4240");
+        leer_esperar(16'h4243, 8'h04, "4a VRC6: $9003 en $4243");
+        leer_esperar(16'h4244, 8'h21, "4a VRC6: $A000 en $4244");
+        leer_esperar(16'h4246, 8'h83, "4a VRC6: $A002 en $4246");
+        leer_esperar(16'h4249, 8'h44, "4a VRC6: $B001 en $4249");
+        leer_esperar(16'h424B, 8'h00, "4a VRC6: $B003 (el modo) no se copia");
+        // VRC6b (26): A0 y A1 cambiados: $9001 del bus es el registro 2
+        arrancar(8'd26, 8'h00, 8'd1);
+        cpu_write(16'h9001, 8'h5A); cpu_write(16'h9002, 8'hA5);
+        back_to_menu;
+        leer_esperar(16'h4242, 8'h5A, "4a VRC6b: $9001 del bus = registro 2");
+        leer_esperar(16'h4241, 8'hA5, "4a VRC6b: $9002 del bus = registro 1");
+        // sin save states (reg 144 = 0) el espía sigue copiando (no molesta: solo escucha), pero en el modo OS no
+        cpu_write(16'h9000, 8'hEE);                                         // modo OS: no es el juego
+        leer_esperar(16'h4240, 8'h3F, "4a: en el modo OS no copia");
+        // VRC7: índice en $9010, dato en $9030; solo índices < $40 y con el sonido sin silenciar
+        arrancar(8'd85, 8'h00, 8'd1);
+        cpu_write(16'h9010, 8'h10); cpu_write(16'h9030, 8'h55);
+        cpu_write(16'h9010, 8'h03); cpu_write(16'h9030, 8'h9C);
+        cpu_write(16'h9010, 8'h45); cpu_write(16'h9030, 8'h11);           // índice >= $40: no
+        cpu_write(16'hE000, 8'h40);                                         // silencio
+        cpu_write(16'h9010, 8'h20); cpu_write(16'h9030, 8'h33);           // silenciado: el chip no lo acepta
+        cpu_write(16'hE000, 8'h81);
+        cpu_write(16'h9010, 8'h30); cpu_write(16'h9030, 8'hF3);
+        cpu_write(16'h8000, 8'h07); cpu_write(16'hD008, 8'h3C);
+        gancho;
+        leer_esperar(16'h43E8, 8'h07, "4a VRC7: exporta PRG 0");
+        leer_esperar(16'h43DA, 8'h3C, "4a VRC7: exporta CHR 7 (byte 10)");
+        leer_esperar(16'h43DB, 8'h81, "4a VRC7: exporta $E000 (byte 11)");
+        leer_esperar(16'h43DF, 8'h30, "4a VRC7: exporta el índice FM (byte 15)");
+        fuera;
+        back_to_menu;
+        leer_esperar(16'h4250, 8'h55, "4a VRC7: FM $10 en $4250");
+        leer_esperar(16'h4243, 8'h9C, "4a VRC7: FM $03 en $4243");
+        leer_esperar(16'h4260, 8'h00, "4a VRC7: silenciado, no se copia");
+        leer_esperar(16'h4270, 8'hF3, "4a VRC7: FM $30 en $4270");
+        leer_esperar(16'h4245, 8'h00, "4a VRC7: índice $45 no se copia (ni en $4205)");
+        leer(16'h4205); check(v !== 8'h11, "4a VRC7: nada fuera de $4240-$427F");
+
         if (errors == 0) $display("tb_ss_motor: OK");
         else $display("tb_ss_motor: %0d FALLARON", errors);
         $finish;

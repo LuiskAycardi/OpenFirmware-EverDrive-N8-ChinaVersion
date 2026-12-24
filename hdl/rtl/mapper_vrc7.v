@@ -10,6 +10,11 @@
 //   las escrituras y la salida queda en silencio. Una muestra cada 36 ciclos de M2 (3,58 MHz / 72,
 //   49 716 Hz, el reloj del chip real es el doble del de la CPU NTSC). Nivel: 512 + muestra / 16.
 //
+// Save states (fase 4a, docs/save-states-diseno.md): `sst` = 0-2 PRG, 3-10 CHR, 11 $E000, 12 recarga de IRQ, 13 control
+// de IRQ {modo ciclo, activa, activa tras reconocer}, 14 contador, 15 el índice FM ($9010); `pausa` (modo SS) para el
+// contador; `snd_we`/`snd_i` = escritura de un registro FM ($9030 con el índice < $40 y el sonido sin silenciar: las que
+// el chip acepta), que ss_motor.v copia en su M4K ($4240 + índice) para reponerlos al cargar.
+//
 // Lógica según la descripción pública (NESdev Wiki); comportamiento contrastado con Mesen2,
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
@@ -37,7 +42,11 @@ module mapper_vrc7 (
     output wire        ciram_en,
     output wire        ciram_a10,
     output wire        irq,
-    output wire [9:0]  snd
+    output wire [9:0]  snd,
+    input  wire        pausa,      // save states: modo SS (el contador de IRQ no cuenta)
+    output wire [127:0] sst,       // save states: los registros (ver arriba)
+    output wire        snd_we,     // save states: escritura de un registro FM en este ciclo (válida al bajar M2)
+    output wire [5:0]  snd_i       //   y su índice
 );
 
     wire [2:0] page = cpu_a[14:12];
@@ -70,8 +79,10 @@ module mapper_vrc7 (
         end
     end
 
+    wire [7:0] ex_reload, ex_cnt;
+    wire [2:0] ex_ctl;
     vrc_irq virq (
-        .pausa(1'b0), .ex_reload(), .ex_ctl(), .ex_cnt(),
+        .pausa(pausa), .ex_reload(ex_reload), .ex_ctl(ex_ctl), .ex_cnt(ex_cnt),
         .m2(m2), .rst(rst), .wr_lat_lo(1'b0), .wr_lat_hi(1'b0),
         .wr_lat (rom_wr && page == 3'd6 && sub),
         .wr_ctrl(rom_wr && page == 3'd7 && !sub),
@@ -129,6 +140,10 @@ module mapper_vrc7 (
     always @(posedge clk) begin
         wr_s <= {wr_s[1:0], wr_t}; tk_s <= {tk_s[1:0], tk_t}; rst_s <= {rst_s[1:0], rst};
     end
+    // save states
+    assign sst = {fm_reg, ex_cnt, 5'd0, ex_ctl, ex_reload, ctl, c7, c6, c5, c4, c3, c2, c1, c0, 2'd0, p2, 2'd0, p1, 2'd0, p0};
+    assign snd_we = snd_port && cpu_a[5] && fm_reg[7:6] == 2'b00;
+    assign snd_i  = fm_reg[5:0];
     wire signed [15:0] fm_out;
     vrc7_fm fm (.clk(clk), .rst(rst_s[2]), .wr(wr_s[2] ^ wr_s[1]), .wreg(fm_reg), .wdata(fm_dat),
                 .tick(tk_s[2] ^ tk_s[1]), .sample(fm_out), .valid());

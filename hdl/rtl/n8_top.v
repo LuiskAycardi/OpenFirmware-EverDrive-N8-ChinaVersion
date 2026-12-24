@@ -266,6 +266,20 @@ module n8_top (
         .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]), .cpu_dout(DO), .cpu_doe(DOE) );
 
     // Igual, para módulos con sonido de expansión: salida snd (nivel 0-1023 para audio_dac.v).
+// Con sonido, exportación y pausa de los save states y el espía de los registros de sonido (fase 4a: VRC6, VRC7).
+`define N8_MAPPER_S_SS(MOD, INST, BUS, SND, SST, SWE, SI) \
+    wire [26:0] BUS; \
+    wire [9:0]  SND; \
+    wire [127:0] SST; \
+    wire        SWE; \
+    wire [5:0]  SI; \
+    assign BUS[26] = 1'b0; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .snd(SND), .pausa(ss_os), .sst(SST), .snd_we(SWE), .snd_i(SI) );
 `define N8_MAPPER_S(MOD, INST, BUS, SND) \
     wire [26:0] BUS; \
     wire [9:0]  SND; \
@@ -455,7 +469,7 @@ module n8_top (
     `N8_MAPPER(mapper_vrc1,        m075, bus_075)
     `N8_MAPPER(mapper_sachen8259,  m141, bus_141)   // 137, 138, 139, 141
     `N8_MAPPER(mapper_daou156,     m156, bus_156)
-    `N8_MAPPER_S(mapper_vrc6,      m024, bus_024, snd_024)   // 24 y 26, con su sonido
+    `N8_MAPPER_S_SS(mapper_vrc6,   m024, bus_024, snd_024, sst_024, swe_024, si_024)   // 24 y 26, con su sonido
     `N8_MAPPER(mapper_iremh3001,   m065, bus_065)
     `N8_MAPPER(mapper_sunsoft2,    m089, bus_089)   // 89 y 93
     `N8_MAPPER_D(mapper_sachen243, m243, bus_243, do_243, doe_243)   // 243 y 150
@@ -503,7 +517,7 @@ module n8_top (
     `N8_MAPPER(mapper116, m116, bus_116)
 `endif
 `ifdef N8_RBF_106
-    `N8_MAPPER_S(mapper_vrc7,      m085, bus_085, snd_085)   // VRC7 con su sonido FM (vrc7_fm.v)
+    `N8_MAPPER_S_SS(mapper_vrc7,   m085, bus_085, snd_085, sst_085, swe_085, si_085)   // VRC7 con su sonido FM (vrc7_fm.v)
 `endif
 `ifdef N8_RBF_107
     // 107.RBF: el reproductor NSF (mapper 31) con los chips de sonido VRC6, MMC5, Namco 163 y Sunsoft 5B (los que
@@ -827,17 +841,36 @@ module n8_top (
 `endif
 `ifdef N8_RBF_101
         8'd64, 8'd158: ss_map = sst_064;
+        8'd24, 8'd26: ss_map = sst_024;     // fase 4a
+`endif
+`ifdef N8_RBF_106
+        8'd85:        ss_map = sst_085;     // fase 4a
 `endif
 `ifdef N8_RBF_103
         8'd16, 8'd153: ss_map = sst_016;
 `endif
         default:      ss_map = 128'd0;
     endcase
+    // fase 4a: el espía de los registros de sonido de expansión (VRC6, VRC7)
+    reg        ss_snd_we;
+    reg  [5:0] ss_snd_i;
+    always @(*) begin
+        ss_snd_we = 1'b0; ss_snd_i = 6'd0;
+        case (mapper_id)
+`ifdef N8_RBF_101
+            8'd24, 8'd26: begin ss_snd_we = swe_024; ss_snd_i = si_024; end
+`endif
+`ifdef N8_RBF_106
+            8'd85:        begin ss_snd_we = swe_085; ss_snd_i = si_085; end
+`endif
+            default: ;
+        endcase
+    end
     wire [7:0] ss_dout;
     wire       ss_drive, ss_vec, ss_espia00;
     ss_motor ss (
         .clk(clk), .m2(m2), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw),
-        .os_mode(os_mode), .mem_off(mem_off), .ss_cfg(ss_cfg), .map_exp(ss_map),
+        .os_mode(os_mode), .mem_off(mem_off), .ss_cfg(ss_cfg), .map_exp(ss_map), .snd_we(ss_snd_we), .snd_i(ss_snd_i),
         .ss_os(ss_os), .dout(ss_dout), .drive(ss_drive), .vec_now(ss_vec),
         .ss_vista(ss_vista), .ss_al_os(ss_al_os), .espia00(ss_espia00) );
 `else

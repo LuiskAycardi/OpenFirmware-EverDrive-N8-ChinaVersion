@@ -12,6 +12,11 @@
 // Nametables: la tabla de Mesen2/NESdev da un registro por nametable; su bit 0 elige la página
 // de la CIRAM y, con D4, el registro entero es el banco de CHR-ROM de 1 KB.
 //
+// Save states (fase 4a, docs/save-states-diseno.md): `sst` = 0 PRG 16 KB, 1 PRG 8 KB, 2 modo ($B003), 3-10 R0-R7,
+// 11 recarga de IRQ, 12 control de IRQ {modo ciclo, activa, activa tras reconocer}, 13 contador; `pausa` (modo SS)
+// para el contador; `snd_we`/`snd_i` = escritura de un registro de sonido ($9000-$9003, $A000-$A002, $B000-$B002;
+// índice (página - 9) * 4 + registro), que ss_motor.v copia en su M4K ($4240 + índice) para reponerlos al cargar.
+//
 // Lógica según la descripción pública (NESdev Wiki); comportamiento contrastado con Mesen2,
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
@@ -39,7 +44,11 @@ module mapper_vrc6 (
     output wire        ciram_en,
     output wire        ciram_a10,
     output wire        irq,
-    output wire [9:0]  snd         // nivel de sonido de expansión (VRC6), 0-488
+    output wire [9:0]  snd,        // nivel de sonido de expansión (VRC6), 0-488
+    input  wire        pausa,      // save states: modo SS (el contador de IRQ no cuenta)
+    output wire [127:0] sst,       // save states: los registros (ver arriba)
+    output wire        snd_we,     // save states: escritura de un registro de sonido en este ciclo (válida al bajar M2)
+    output wire [5:0]  snd_i       //   y su índice
 );
 
     wire M26 = (map_id == 8'd26);
@@ -76,11 +85,18 @@ module mapper_vrc6 (
 
     // ------------------------------------------------ IRQ
     wire irq_wr = rom_wr && (page == 3'd7);
+    wire [7:0] ex_reload, ex_cnt;
+    wire [2:0] ex_ctl;
     vrc_irq virq (
-        .pausa(1'b0), .ex_reload(), .ex_ctl(), .ex_cnt(),
+        .pausa(pausa), .ex_reload(ex_reload), .ex_ctl(ex_ctl), .ex_cnt(ex_cnt),
         .m2(m2), .rst(rst), .wr_lat_lo(1'b0), .wr_lat_hi(1'b0),
         .wr_lat(irq_wr && {a1, a0} == 2'd0), .wr_ctrl(irq_wr && {a1, a0} == 2'd1),
         .wr_ack(irq_wr && {a1, a0} == 2'd2), .d(cpu_d), .irq(irq));
+
+    // ------------------------------------------------ save states
+    assign sst = {16'd0, ex_cnt, 5'd0, ex_ctl, ex_reload, r7, r6, r5, r4, r3, r2, r1, r0, mode, 3'd0, p8, 4'd0, p16};
+    assign snd_we = rom_wr && (page == 3'd1 || ((page == 3'd2 || page == 3'd3) && {a1, a0} != 2'd3));
+    assign snd_i  = {2'd0, page[1:0] - 2'd1, a1, a0};
 
     // ------------------------------------------------ PRG
     reg [5:0] bank8;

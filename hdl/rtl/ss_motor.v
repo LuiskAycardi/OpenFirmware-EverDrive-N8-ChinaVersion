@@ -39,6 +39,9 @@
 //    que siguen $2006 y $2007), por si la PPU no devuelve bien la paleta (revisión E de la Famicom, clónicas); y la
 //    página de la última DMA de la OAM ($4014) en $43FC y bit 7 de $43FD = vista: el OS saca la OAM de la RAM en vez de
 //    leer $2004, que antes de la PPU G no vale.
+// 9. Fase 4a: copia de los registros de sonido de expansión que no se pueden leer (VRC6, VRC7): el mapper avisa con
+//    snd_we/snd_i en cada escritura que su chip acepta y aquí se guarda el dato en $4240 + índice (64 bytes). Es solo
+//    escuchar el bus, como los demás espías: la FPGA no conduce nada ni toca el NMI.
 //
 // Mapa de $4200-$43FF (la M4K, 512 bytes; la CPU la lee en el gancho, en el modo SS y en el modo OS):
 //   $4200-$43BF  RAM: programas del gancho y de salida y lo que el OS quiera (escritura en el modo OS, en el gancho y
@@ -47,6 +50,7 @@
 //   $43E0 t[7:0]  $43E1 t[14:8]  $43E2 bit 7 = w, bits 2-0 = x  $43E3 $2000  $43E4 $2001
 //   $43E5 estado: bit 0 = modo SS, bits 2-1 = est, bit 3 = gancho armado, bit 4 = reg 144 bit 0
 //   $43E6 versión del motor (5)  $43E7 $A5   $43E8-$43EF y $43D8-$43DF registros del mapper
+//   $4240-$427F los registros de sonido de expansión (copia, fase 4a: el OS la llena de ceros al lanzar)
 //   $42E0-$42FF la paleta del juego (copia: el OS la llena de $FF al lanzar)   $43FC página de la DMA de la OAM, $43FD bit 7
 //   = la DMA se vio   $43E5 bits 6-5 = 11 (el espía, siempre desde la v5)
 //   $43F8 acción (0, 1 guardar, 2 cargar, 3 menú)
@@ -65,6 +69,8 @@ module ss_motor (
     input  wire        mem_off,     // M2 parado (reset de la consola): todo a reposo
     input  wire [7:0]  ss_cfg,      // reg 144: bit 0 = save states activos (bit 1: sin uso desde la v5)
     input  wire [127:0] map_exp,    // registros del mapper: byte i = $43E8 + i (8-15: $43D8 + i - 8)
+    input  wire        snd_we,      // fase 4a: el mapper escribe un registro de sonido en este ciclo (válido al bajar M2)
+    input  wire [5:0]  snd_i,       //   su índice ($4240 + índice); el dato es cpu_d
 
     output reg         ss_os,       // modo SS: mapa de la CPU del OS y CPLD en 11
     output wire [7:0]  dout,
@@ -242,12 +248,13 @@ module ss_motor (
     // la copia de la paleta: $3F10/$3F14/$3F18/$3F1C son $3F00/$3F04/$3F08/$3F0C (como en la PPU)
     wire we_pal = juego && a_ppu && wr && cpu_a[2:0] == 3'd7 && v[13:8] == 6'h3F;
     wire [4:0] pal_i = {v[4] && v[1:0] != 2'b00, v[3:0]};
+    wire we_snd = juego && snd_we;
     reg  [8:0] wq_a;
     reg  [7:0] wq_d;
     reg        wq_t;
     initial begin wq_a = 9'd0; wq_d = 8'd0; wq_t = 1'b0; end
-    always @(negedge m2) if (we_cpu || we_apu || we_pal) begin
-        wq_a <= we_apu ? {4'b1110, cpu_a[4:0]} : we_pal ? {4'b0111, pal_i} : cpu_a[8:0];
+    always @(negedge m2) if (we_cpu || we_apu || we_pal || we_snd) begin
+        wq_a <= we_apu ? {4'b1110, cpu_a[4:0]} : we_pal ? {4'b0111, pal_i} : we_snd ? {3'b001, snd_i} : cpu_a[8:0];
         wq_d <= cpu_d;
         wq_t <= !wq_t;
     end
