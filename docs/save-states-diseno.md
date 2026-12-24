@@ -905,3 +905,33 @@ licenciados son registros solo de escritura, como los de la fase 3: serían una 
 - Salir y volver a entrar en el modo SS a mitad de restaurar es nuevo: se prueba primero, con el VRC7 (ya validado).
 - El FDS es el más delicado (registros en `$42xx`, BIOS parcheada, guardar en plena carga del disco): va el último y, si
   se complica, el N163 y el MMC5 no dependen de él.
+
+## Fase 4b: lo implementado (24-12-2026)
+Según el plan, con estos detalles decididos al implementar. **Motor versión 6** (el OS y los RBF 100-106 y 254 van juntos:
+un RBF anterior con este OS lanza el juego sin save states).
+
+### FPGA
+- `ss_motor.v`: índice del espía de 8 bits (`$4200 + snd_i`), copia de 144 bytes en `$4230-$42BF` y, en el gancho fuera del
+  modo SS, la CPU solo escribe `$4300-$43FF`.
+- `mapper_n163.v`, `mapper_mmc5.v`/`snd_mmc5.v` y `mapper_fds.v`/`snd_fds.v`: exportación, espía y pausa. El FDS exporta las
+  dos ganancias con D7 = 1, tal como hay que escribirlas para fijarlas.
+
+### OS
+- `ss_prog.s` (overlay 4): monta los programas previos y el de salida a partir de las tablas de `ss_mapas.py`. Los especiales
+  del MMC1, el MMC3 y el VRC7 se han mudado ahí. El overlay 4 se queda en `$7000` del banco 8 durante el juego; si al
+  recargarlo falla la SD, el juego se lanza sin save states (reg 144 = 0).
+- Cada programa previo ocupa como mucho 188 bytes en `$4300`: sale del modo SS, escribe, vuelve a entrar y hace `rts`.
+- **Sacar la ExRAM borra la acción pendiente** (el programa pasa por `$43F6`): el residente la lee antes de capturar. Sin
+  eso, «Cargar» en un MMC5 acababa guardando.
+- El modulador del FDS avanza un paso por cada escritura en `$4088`: antes de reponer la tabla se escriben las de relleno
+  que faltan para volver a la posición guardada.
+- `fds_ovl.s` encadena el overlay de los save states desde un trozo copiado al búfer `$6600`, porque ese overlay pisa al del FDS.
+- Bloque: versión 2, sin cambios para los mappers anteriores. ExRAM en los sectores 9-10; el 5 y el 254 usan ranuras de 96
+  sectores (48-95 = bancos 1-3 de la PRG-RAM) y tienen la mitad de ranuras.
+
+### Pruebas en el PC
+- `make -C hdl sim`: 41 procesos, sin fallos. `tb_ss_mapas` se reparte en 5 partes.
+- `probar_ss.py`: secciones 10b y 10c con los tres mappers nuevos y 10d (memorias internas, dos ranuras, sin archivo, sector
+  ilegible, overlay 4 ilegible, lanzar un disco).
+- Mutaciones: 12 de 12 en el HDL y 8 de 8 en el OS, detectadas.
+- `probar_par.py` reparte las secciones de `probar_os.py` y `probar_ss.py` entre varios procesos.
