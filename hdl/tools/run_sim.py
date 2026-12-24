@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 # bancos que se reparten solos con +partes=N +parte=K
-PARTES={'tb_ss_mapas':5}
+PARTES={'tb_ss_mapas':5,'tb_eeprom_direct':3}
 
 
 def correr(tarea):

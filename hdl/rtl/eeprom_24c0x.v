@@ -14,6 +14,9 @@
 // at h_a. The OS writes the save there before starting the game and reads it back after RESET (the
 // RBF stays loaded, so the contents survive the reset; a power-off reloads the FPGA and loses them).
 // The serial output starts at 0 until the first START/STOP.
+// hold = 1 (save states, SS mode, rst = 0): the protocol is frozen, the M4K belongs to the OS port as above, and the
+// protocol state is read (st_q) and written (st_we, h_d) as five bytes selected by st_a:
+//   0 {nmode, mode, pscl, psda}   1 {000, out, cnt}   2 chip   3 addr   4 data
 module eeprom_24c0x (
     input  wire clk,
     input  wire rst,
@@ -22,11 +25,17 @@ module eeprom_24c0x (
     input  wire scl,
     input  wire sda,
     output reg  out = 1'b0,    // 0 until the first START/STOP (as the bench oracle)
-    // OS port (used only while rst = 1)
+    // OS port (used only while rst = 1 or hold = 1)
     input  wire [7:0] h_a,
     input  wire       h_we,
     input  wire [7:0] h_d,
-    output wire [7:0] h_q
+    output wire [7:0] h_q,
+    // save states
+    input  wire       hold,
+    input  wire       st_we,
+    input  wire [2:0] st_w,    // byte written
+    input  wire [2:0] st_a,    // byte read
+    output reg  [7:0] st_q
 );
     localparam IDLE = 3'd0, CHIP = 3'd1, ADDR = 3'd2, READ = 3'd3, WRITE = 3'd4, SACK = 3'd5, WACK = 3'd6;
     reg [2:0] mode = IDLE, nmode = IDLE;
@@ -45,6 +54,14 @@ module eeprom_24c0x (
         ram_q <= mem[ram_a];
     end
     assign h_q = ram_q;
+    always @(*) case (st_a)
+        3'd0:    st_q = {nmode, mode, pscl, psda};
+        3'd1:    st_q = {3'd0, out, cnt};
+        3'd2:    st_q = chip;
+        3'd3:    st_q = addr;
+        3'd4:    st_q = data;
+        default: st_q = 8'd0;
+    endcase
     reg ld1 = 0, ld2 = 0;                 // data <= mem[addr] two clocks after a load request
 
     wire start = pscl && scl && psda && !sda;
@@ -61,6 +78,16 @@ module eeprom_24c0x (
             mode <= IDLE; nmode <= IDLE; cnt <= 0; out <= 1'b0; pscl <= 0; psda <= 0;
             ld1 <= 0; ld2 <= 0;
             ram_a <= h_a; ram_d <= h_d; ram_we <= h_we;
+        end else if (hold) begin
+            ram_a <= h_a; ram_d <= h_d; ram_we <= h_we;
+            if (st_we) case (st_w)
+                3'd0: {nmode, mode, pscl, psda} <= h_d;
+                3'd1: {out, cnt} <= h_d[4:0];
+                3'd2: chip <= h_d;
+                3'd3: addr <= h_d;
+                3'd4: data <= h_d;
+                default: ;
+            endcase
         end else if (ev) begin
             pscl <= scl; psda <= sda;
             if (start) begin

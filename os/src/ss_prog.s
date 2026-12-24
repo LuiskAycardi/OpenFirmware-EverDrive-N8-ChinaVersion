@@ -8,7 +8,8 @@
 ;   prog_poner    los programas PREVIOS (salen del modo SS, escriben en el mapper y vuelven a entrar; los que hagan falta) y el
 ;                 de SALIDA, que queda montado en SS_SALIDA: los registros del mapper, A, X, Y y el salto al NMI del juego. Lo del
 ;                 mapper, solo al restaurar la zona B: con la A no ha cambiado.
-;   prog_exram    MMC5, al capturar: la ExRAM a la RAM de la consola ($0300-$06FF).
+;                 Antes, la EEPROM del Bandai (eep_poner).
+;   prog_exram    al capturar: la ExRAM del MMC5 o la EEPROM del Bandai a la RAM de la consola ($0300-$06FF).
 ;
 ; Las tablas (ss_tablas.inc) salen de tools/bios/ss_mapas.py, que explica su codificación.
 
@@ -34,6 +35,7 @@ prog_poner:
         sta     ss_especial
         lda     pon_mapa
         beq     @fin
+        jsr     eep_poner
         lda     #0
         sta     e_modo
         jsr     interpreta              ; los previos
@@ -360,6 +362,9 @@ esp_fds:
 
 ; MMC5, al capturar: la ExRAM a $0300-$06FF, con el modo 2 (el único en que se lee y se escribe) y luego el del juego.
 prog_exram:
+        lda     r_reg+9
+        cmp     #5
+        bne     eep_sacar
         jsr     pp_ini
         lda     #$51
         sta     e_hi
@@ -373,6 +378,48 @@ prog_exram:
         lda     SS_SONDEO + $44         ; (la copia de $5104)
         jsr     escritura
         jmp     vaciar
+
+; Las EEPROM del Bandai (16, 157 y 159). En el modo SS la FPGA da su ventana (mapper_bandaifcg.v): $5400 la principal,
+; $5500 la del cartucho, $5580-$55BF se lee $A5 y $55C0-$55CF el protocolo, por si se guardó a mitad de una transferencia.
+; Los 512 bytes van tal cual al bloque; los $A5 dicen al cargar que están (un estado de la versión anterior no los lleva,
+; y entonces la EEPROM se queda como está).
+EEP     = $5400
+EEP_BUF = $0300
+es_eep: lda     r_reg+9                 ; Z = 1: mapper con EEPROM
+        cmp     #16
+        beq     @r
+        cmp     #157
+        beq     @r
+        cmp     #159
+@r:     rts
+eep_sacar:
+        jsr     es_eep
+        bne     eep_r
+        ldx     #0
+@c:     lda     EEP,x
+        sta     EEP_BUF,x
+        lda     EEP+$100,x
+        sta     EEP_BUF+$100,x
+        inx
+        bne     @c
+eep_r:  rts
+eep_poner:
+        jsr     es_eep
+        bne     eep_r
+        ldx     #$3F
+@f:     lda     EEP_BUF+$180,x
+        cmp     #$A5
+        bne     eep_r
+        dex
+        bpl     @f
+        inx                             ; (0; el protocolo, al final)
+@p:     lda     EEP_BUF,x
+        sta     EEP,x
+        lda     EEP_BUF+$100,x
+        sta     EEP+$100,x
+        inx
+        bne     @p
+        rts
 
 ; ---- lo especial de la salida
 esp_mmc1:

@@ -200,7 +200,6 @@ lanzar:
         lda     #0                      ; (escribe en la PPU: sin el aviso de los trucos)
         sta     l_vista
         sta     PPUMASK
-        jsr     banco_marca
         jsr     eep_aviso
 @sin_pila:
         ; ---- 2. EDFC/MAPROUT.BIN
@@ -474,9 +473,18 @@ lanzar:
 @copiado:
         lda     l_fds                   ; trucos Game Genie (EDFC/GG/<nombre>.txt) sobre la PRG ya copiada; un fallo no impide lanzar
         ora     l_nsf                   ; (ni FDS ni NSF)
-        bne     :+
-        jsr     gg_aplicar
-:       lda     #0                      ; el juego empieza con la pantalla apagada
+        bne     @sin_gg
+        lda     l_sin_partida
+        bne     @gg
+        lda     pt_eep_tam
+        ora     pt_eep_tam+1
+        beq     @gg
+        jsr     eep_cargar              ; EEPROM: la partida del banco 8 a la memoria de la FPGA. Antes de los save states, que
+        bcc     @gg                     ; dejan su overlay en el banco 8 para todo el juego (este lo pisaría)
+        jmp     falla                   ; A = L_EEPROM
+@gg:    jsr     gg_aplicar
+@sin_gg:
+        lda     #0                      ; el juego empieza con la pantalla apagada
         sta     PPUMASK
         sta     l_vista
         ldx     #REG_PRG_TAM
@@ -526,14 +534,7 @@ lanzar:
         bne     @salto
         jsr     con_pila
         beq     @salto
-        lda     pt_eep_tam
-        ora     pt_eep_tam+1
-        beq     @marca
-        jsr     banco_marca             ; EEPROM: la partida del banco 8 a la memoria de la FPGA
-        jsr     eep_cargar
-        bcc     @marca
-        jmp     falla                   ; A = L_EEPROM
-@marca: jsr     partida_marcar          ; al volver (o al encender, si la RAM tiene pila) se guarda
+        jsr     partida_marcar          ; al volver (o al encender, si la RAM tiene pila) se guarda
 @salto: lda     #1
         sta     en_juego
         jmp     ram_lanzar

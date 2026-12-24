@@ -150,8 +150,8 @@ g_ce:       .res 1              ; compat: la entrada de ctab
 
 ; Al lanzar un .nes (lanzar.s: gg_aplicar): los parches y los trucos y, con «Save states» en Sí (N8OP +17, con +18 = su suma
 ; + $A5; opciones.s), encadena el overlay de los save states (ss.s: lo lee encima de este y salta a su entrada; vuelve a
-; lanzar.s). Es lo último que se carga en la ranura de los overlays antes de saltar al juego: lanzar.s solo carga después el
-; de la EEPROM, y ss.s no admite esos mappers.
+; lanzar.s). Es lo último que se carga en la ranura de los overlays antes de saltar al juego: el overlay 4 se queda ahí
+; mientras dura (ss_prog.s). El de la EEPROM, lanzar.s lo carga antes.
 OPC_SS = $6131
 gg_lanzar:
 .ifdef REG9_JUEGO

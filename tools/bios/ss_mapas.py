@@ -767,9 +767,9 @@ class Namco210(Mapa):
 
 
 class BandaiFCG(Mapa):
-    """16 y 153 (103.RBF). 0-7 CHR, 8 PRG, 9 espejo, 10 IRQ activa, 11-12 contador, 13-14 recarga, 15 SRAM del 153 (D5).
+    """16, 153 y 159 (103.RBF). 0-7 CHR, 8 PRG, 9 espejo, 10 IRQ activa, 11-12 contador, 13-14 recarga, 15 SRAM del 153 (D5).
     Todo por $8000 (LZ93D50): el contador se escribe como recarga y $800A lo carga (exacto también en los FCG-1/2)."""
-    numeros = (16, 153)
+    numeros = (16, 153, 159)
     sin_comparar = (11, 12)
 
     def reiniciar(self):
@@ -818,6 +818,17 @@ class BandaiFCG(Mapa):
         if mapper == 153:
             t.append(('w', 0x800D, ('b', 15)))
         return t
+
+
+class Datach(BandaiFCG):
+    """157 (103.RBF). Como el 159, pero los registros de CHR no se reponen: con CHR-RAM no hacen nada, y escribir
+    $8000-$8003 movería el reloj de la 24C01 del cartucho (Battle Rush). La EEPROM va aparte (ss_prog.s: eep_poner)."""
+    numeros = (157,)
+    sin_comparar = tuple(range(8)) + (11, 12)
+
+    @staticmethod
+    def tabla(mapper):
+        return [e for e in BandaiFCG.tabla(mapper) if not 0x8000 <= e[1] < 0x8008]
 
 
 class RAMBO1(Mapa):
@@ -1498,7 +1509,7 @@ class Jaleco78(CNROM):
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
-            MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, RAMBO1, VRC6, VRC7, N163, MMC5, FDS,
+            MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, Datach, RAMBO1, VRC6, VRC7, N163, MMC5, FDS,
             VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78]
 
 ADMITIDOS = {0: None}

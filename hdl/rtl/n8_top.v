@@ -538,7 +538,17 @@ module n8_top (
     `N8_MAPPER_M5(mapper_mmc5, m005, bus_005, do_005, doe_005, snd_005, ppudo_005, ppudoe_005, sst_005, swe_005, si_005)
     // Bandai FCG (16, 153, 157, 159; con las EEPROM serie), desde el 100.RBF (fase 3 de los save states)
     wire [127:0] sst_016;
-    `N8_MAPPER_D_TP(mapper_bandaifcg, m016, bus_016, do_016, doe_016, sst_016)
+    // (como N8_MAPPER_D_TP, con el R/W de verdad: en el modo SS el OS lee y escribe las EEPROM por su ventana)
+    wire [26:0] bus_016;
+    wire [7:0]  do_016, doe_016;
+    assign bus_016[26] = 1'b0;
+    mapper_bandaifcg m016 (
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .cpu_rw_os(cpu_rw), .m2(m2),
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]),
+        .chr_size(chr_size),
+        .prg_a(bus_016[25:17]), .chr_a(bus_016[16:8]), .prg_rom_en(bus_016[7]), .prg_ram_en(bus_016[6]),
+        .prg_wr(bus_016[5]), .chr_en(bus_016[4]), .chr_wr(bus_016[3]), .ciram_en(bus_016[2]),
+        .ciram_a10(bus_016[1]), .irq(bus_016[0]), .cpu_dout(do_016), .cpu_doe(doe_016), .pausa(ss_os), .sst(sst_016) );
 `endif
 
     // Un número de mapper no implementado (o de otro RBF) se comporta como NROM.
@@ -903,7 +913,8 @@ module n8_top (
         8'd85:        ss_map = sst_085;     // fase 4a
 `endif
 `ifdef N8_RBF_103
-        8'd16, 8'd153: ss_map = sst_016;
+        8'd16, 8'd153,
+        8'd157, 8'd159: ss_map = sst_016;   // (157 y 159: fase 5b)
         8'd5:         ss_map = sst_005;     // fase 4b
 `endif
 `ifdef N8_RBF_102
@@ -952,9 +963,15 @@ module n8_top (
     wire [7:0] ss_dout = 8'd0;
     wire       ss_drive = 1'b0, ss_vec = 1'b0, ss_espia00 = 1'b0;
 `endif
-    // lo que conduce la FPGA: el motor de los save states manda; en el modo SS, nada del mapper del juego
+    // lo que conduce la FPGA: el motor de los save states manda; en el modo SS, nada del mapper del juego, salvo la ventana
+    // de las EEPROM del Bandai ($5400-$55FF: en el modo SS su módulo solo conduce ahí)
+`ifdef N8_RBF_103
+    wire ss_eep = mapper_id == 12'd16 || mapper_id == 12'd157 || mapper_id == 12'd159;
+`else
+    wire ss_eep = 1'b0;
+`endif
     wire [7:0] f_dout = ss_drive ? ss_dout : g_dout;
-    wire [7:0] f_doe  = ss_drive ? 8'hFF   : ss_os ? 8'h00 : g_doe;
+    wire [7:0] f_doe  = ss_drive ? 8'hFF   : (ss_os && !ss_eep) ? 8'h00 : g_doe;
 
     wire cpu_oe_now = cpu_rw && m2 && (f_doe != 8'd0);
     reg  cpu_oe_q1 = 1'b0, cpu_oe_q2 = 1'b0;

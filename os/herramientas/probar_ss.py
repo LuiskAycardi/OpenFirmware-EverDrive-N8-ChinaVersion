@@ -111,6 +111,7 @@ for mp in ss_mapas.ADMITIDOS:                  # (en la consola el FCG va al 103
     maprout[mp] = 100
 (t / 'edfc/MAPROUT.BIN').write_bytes(maprout)
 rbf100 = bytes((i * 7 + 1) & 0xFF for i in range(51200))
+Maquina.RBF_EEPROM = staticmethod(lambda cfg: bytes(cfg[:64]) == rbf100[:64])   # la ventana de las EEPROM (16, 157 y 159)
 
 def imagen(nombre, juegos, states=False):
     img = t / nombre
@@ -730,6 +731,61 @@ m.sd.__class__ = SDmala
 ok = lanzar(m, 'M19')
 comprobar(ok and SDmala.veces == 1 and not m.fpga.get(144, 0) & 1, 'sin el overlay 4 en el banco 8: el juego se lanza sin save states')
 
+# ================================================================== 10f. fase 5b: las EEPROM del Bandai (16 con pila, 157 y 159)
+# La memoria y el protocolo a medias van en los sectores 9-10 del bloque ($A5 en +$180: están). La partida del .srm se pasa a la
+# EEPROM antes de preparar los save states: si no, el overlay de la EEPROM pisaría el 4, que se queda durante el juego.
+def rom_eep(n, pila):
+    r = bytearray(rom_sin_prgram(n))
+    r[6] |= 2 if pila else 0
+    return bytes(r)
+EEPS = [(16, 1, 256), (157, 0, 256), (157, 1, 384), (159, 1, 128), (16, 0, 0)]
+imgE = imagen('ss10f.img', {f'E{n}{p_}.NES': rom_eep(n, p_) for n, p_, _ in EEPS}, states=True)
+for n, p_, tam in EEPS:
+    rnd = random.Random(f'ss10f {n} {p_}')
+    nom, sst_n = f'E{n}{p_}.NES', f'EDFC/STATES/E{n}{p_}.sst'
+    m, _ = arrancar(imgE)
+    ok = lanzar(m, f'E{n}{p_}')
+    comprobar(ok and m.mapper == n and m.fpga.get(144) == 1 and m.prgram[0x11000:0x11005] == b'N8OV\x04',
+              f'{nom}: lanzado con los save states y el overlay 4 en su sitio')
+    if tam:
+        comprobar(bytes(m.eeprom[:tam]) == b'\xFF' * tam, f'{nom}: la EEPROM recibió la partida nueva ({tam} bytes a $FF)')
+    m.correr(3000)
+    def lio():
+        m.eeprom[:] = rnd.randbytes(384)
+        for i in range(16):
+            m.eep_prot[i] = rnd.randrange(256) & (0x1F if i & 7 == 1 else 0xFF) if i & 7 < 5 else 0
+        for _ in range(30):
+            a_, msk = rnd.choice(gen_ss_mapas.DIRS[n])
+            m.mapper_escribir(a_, rnd.randrange(256) & (0xFF if msk is None else msk))
+    todo = lambda: (bytes(m.eeprom), bytes(m.eep_prot), ss_mapas.comparables(n, m.mapa.exportar()))
+    for ranura in (0, 1):
+        m.prgram[0x10170] = ranura              # SS_REG+16
+        lio()
+        g = todo()
+        fotogramas(m, 5)
+        ram = m.ram[0x300:0x700]
+        pulsar(m, 0x14)
+        comprobar(todo() == g and m.ram[0x300:0x700] == ram, f'{nom}: guardar en la ranura {ranura + 1} no cambia la EEPROM ni la RAM')
+        o = ranura * 48 * 512 + 0x1200
+        sst = bloque_sd(m, sst_n)
+        comprobar(sst[o:o + 0x180] == g[0] and sst[o + 0x180:o + 0x1C0] == b'\xA5' * 64 and sst[o + 0x1C0:o + 0x1D0] == g[1],
+                  f'{nom}: la EEPROM y su protocolo en los sectores 9 y 10 de la ranura {ranura + 1}')
+        lio()
+        comprobar(todo()[0] != g[0] and todo()[1] != g[1], f'{nom}: antes de cargar, otra EEPROM')
+        fotogramas(m, 5)
+        pulsar(m, 0x18)
+        comprobar(todo() == g and m.ram[0x300:0x700] == ram, f'{nom}: cargar la ranura {ranura + 1} repone la EEPROM, su protocolo y el mapper')
+    # un estado de antes de la fase 5b: en esos sectores no hay EEPROM (basura): la del cartucho no se toca
+    lba = int.from_bytes(m.prgram[0x10165:0x10169], 'little') + 48 + 9
+    m.sd.img[lba * 512:(lba + 2) * 512] = rnd.randbytes(1024)
+    lio()
+    e = todo()[:2]
+    fotogramas(m, 5)
+    pulsar(m, 0x18)
+    comprobar(todo()[:2] == e and ss_mapas.comparables(n, m.mapa.exportar()) == g[2],
+              f'{nom}: un estado sin la EEPROM se carga y deja la del cartucho como está')
+
+# ================================================================== 10g. fase 4b: un disco FDS
 # un disco FDS (fds_ovl.s encadena el overlay de los save states)
 import zlib                          # noqa: E402
 sys.path.insert(0, str(RAIZ / 'tools/fds'))

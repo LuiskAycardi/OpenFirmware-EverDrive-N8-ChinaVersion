@@ -213,6 +213,7 @@ class Maquina:
         self.pc_en_config = set()      # instrucciones ejecutadas en $8000-$FFFF mientras se configuraba
         self.fpga_cfgs = []            # bytes recibidos por $4403 en cada configuración (pulso 0->1 del reg 6)
         self.eeprom = None             # memoria de las EEPROM (384 bytes: 256 + 128 del Datach) si el RBF la lleva
+        self.eep_prot = bytearray(16)  # su protocolo a medias, tal como lo da la ventana en el modo SS
         self.ultimo_spi = 0xFF
         self.ppu_ctrl = self.ppu_mask = self.ppu_addr = self.ppu_latch = self.vbl = 0
         self.n_nmi = 0                # NMI dadas (correr con nmi_cada)
@@ -351,6 +352,10 @@ class Maquina:
                 self.ss_accion = 0
 
     # ---------------------------------------------------------------- mapa de memoria
+    def ventana_eeprom(self):
+        return (self.eeprom is not None and not self.configurando
+                and (self.mapper == 0xFF or self.ss_os and self.mapper in (16, 157, 159)))
+
     def bios_off(self):
         return self.cpld[9] & 1
 
@@ -414,9 +419,11 @@ class Maquina:
             return v
         if 0x4800 <= a < 0x5000:
             return self.prgrom[((self.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF]
-        if 0x5400 <= a < 0x5600:                             # ventana de las EEPROM (solo modo OS, con su RBF)
-            if self.eeprom is None or self.mapper != 0xFF or self.configurando:
+        if 0x5400 <= a < 0x5600:                             # ventana de las EEPROM (modo OS o modo SS, con su RBF)
+            if not self.ventana_eeprom():
                 return a >> 8                                # bus abierto
+            if self.mapper != 0xFF and a & 0x1F0 == 0x1C0:   # modo SS: el protocolo de las dos ($55C0 y $55C8, 5 bytes)
+                return self.eep_prot[a & 15]
             return self.eeprom[a - 0x5400] if a < 0x5580 else 0xA5
         if 0x6000 <= a < 0x8000:
             if self.ss_on() and not self.ss_os:              # juego con save states: su PRG-RAM (banco 0)
@@ -531,8 +538,12 @@ class Maquina:
             self.prgrom[((self.fpga[128] << 11) | (a & 0x7FF)) & 0x7FFFF] = v
             return
         if 0x5400 <= a < 0x5580:
-            if self.eeprom is not None and self.mapper == 0xFF and not self.configurando:
+            if self.ventana_eeprom():
                 self.eeprom[a - 0x5400] = v
+            return
+        if 0x55C0 <= a < 0x55D0:
+            if self.ventana_eeprom() and self.mapper != 0xFF and a & 7 < 5:
+                self.eep_prot[a & 15] = v & (0x1F if a & 7 == 1 else 0xFF)
             return
         if 0x6000 <= a < 0x8000:
             b = self.fpga[129] & 0x0F

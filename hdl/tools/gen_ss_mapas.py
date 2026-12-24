@@ -52,6 +52,8 @@ DIRS.update({
     210: [(0x8000 + 0x800 * i, None) for i in range(8)] + [(0xC000, None), (0xE000, None), (0xE800, None), (0xF000, None)],
     16: [(0x8000 + i, None) for i in range(13)] + [(0x6000 + i, None) for i in range(13)] + [(0xFFF8, None)],
     153: [(0x8000 + i, None) for i in range(14)],
+    157: [(0x8000 + i, None) for i in range(14)] + [(0x6008, None), (0x6009, None), (0x600A, None)],   # ($6000: nada)
+    159: [(0x8000 + i, None) for i in range(14)] + [(0x6008, None), (0x6009, None), (0x600A, None)],
     64: [(0x8000, None), (0x8001, None), (0xA000, None), (0xC000, None), (0xC001, None), (0xE000, None), (0xE001, None)],
 })
 # fase 4a: VRC6 ($8000-$FFFF con las dos líneas bajas: PRG, sonido, modo, CHR, IRQ) y VRC7 (los puertos del sonido $9010/$9030,
@@ -90,14 +92,14 @@ for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
     DIRS[_a] = DIRS[_b]
 
 # configuraciones (cfg, reg 133, submapper) por mapper: cfg[0] = espejo de la cabecera, reg 133 bit 7 = CHR-RAM
-CONFIG = {34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 0)], 33: [(0x01, 0, 0)],
+CONFIG = {157: [(0x01, 0x80, 0), (0x02, 0x80, 0)], 159: [(0x00, 0, 0), (0x03, 0, 0)], 34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 0)], 33: [(0x01, 0, 0)],
           48: [(0x00, 0, 0), (0x01, 0, 0)], 1: [(0x01, 0x80, 0)], 155: [(0x01, 0x80, 0)],
           9: [(0x00, 0, 0), (0x01, 0, 0)], 24: [(0x00, 0, 0), (0x01, 0, 0)], 26: [(0x00, 0, 0), (0x01, 0, 0)], 21: [(0x01, 0, s) for s in (0, 1, 2)], 23: [(0x01, 0, s) for s in (0, 1, 2, 3)],
           **{m_: [(0x00, 0, 0), (0x01, 0, 0)] for m_ in (75, 32, 65, 80, 82, 68, 67)}, 78: [(0x01, 0, 0), (0x09, 0, 0)],
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 # rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
-VUELTAS = {**{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 254: 5}
+VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 254: 5}
 
 
 def internos(m, mod, snd):
@@ -206,6 +208,20 @@ def main():
             out.append('        gancho; cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: entra en el modo SS");' % nombre)
             if con_copia:
                 poner_copia(snd)
+            if m in (16, 157, 159):                       # las EEPROM del Bandai: su ventana en el modo SS, como ss_prog.s
+                eep = [(0x5400 + rnd.randrange(128), rnd.randrange(256)), (0x5500 + rnd.randrange(128), rnd.randrange(256))]
+                # el protocolo de las dos a punto de grabar un byte: un flanco de más en las líneas al reponer lo estropearía
+                eep += [(0x55C0, 0xB2), (0x55C1, 0x18), (0x55C2, 0xA0), (0x55C3, 0x35), (0x55C4, rnd.randrange(256)),
+                        (0x55C8, 0xB2), (0x55C9, 0x08), (0x55CA, 0x00), (0x55CB, 0x47), (0x55CC, rnd.randrange(256))]
+                for a, v in eep:
+                    out.append('        cpu_write(16\'h%04X, 8\'h%02X);' % (a, v))
+            else:
+                eep = []
+
+            def ver_eep(que):
+                for a, v in eep + ([(0x5580, 0xA5)] if eep else []):
+                    out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s EEPROM %04X");' % (a, v, nombre, que, a))
+            ver_eep('modo SS')
 
             def repone(lista):
                 for a, v in lista:
@@ -231,6 +247,10 @@ def main():
             assert ss_mapas.comparables(m, mod.exportar()) == ss_mapas.comparables(m, guardado), \
                 'el modelo del mapper %d no se repone con su tabla' % m
             comprobar(guardado, 'repuesto')
+            if eep:
+                out.append('        gancho; cpu_write(16\'h43F5, 8\'h00);')
+                ver_eep('repuesto')
+                out.append('        cpu_write(16\'h43F6, 8\'h00); salida;')
             out.append('        back_to_menu;')
             out.append('        end')
     open(sys.argv[1], 'w').write('\n'.join(out) + '\n')

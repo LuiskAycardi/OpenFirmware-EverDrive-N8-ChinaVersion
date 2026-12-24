@@ -30,7 +30,7 @@
 ;                espiada), +96 registros del mapper (16), +112 la copia del espía (144: $4230-$42BF de la M4K;
 ;                VRC6, VRC7, N163, MMC5 y FDS)
 ;          $6100 OAM (256)   $6200 RAM de la consola (2 KiB)   $6A00 nametables (2 KiB, las dos páginas de la CIRAM)
-;          $7200 ExRAM del MMC5 (1 KiB)
+;          $7200 ExRAM del MMC5 (1 KiB) o la EEPROM del Bandai (16, 157 y 159: 512 bytes, ss_prog.s); otros: nada
 ;   base+1 CHR-RAM (8 KiB; en el MMC5, el banco alto de la PRG-RAM, 4-7)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
 
         .setcpu "6502"
@@ -340,11 +340,8 @@ capturar:
         ldy     #32
         jsr     vram_leer
 @sin_chr:
-        lda     r_reg+9                 ; MMC5: la ExRAM, por la RAM de la consola (ya copiada), a los sectores 9 y 10
-        cmp     #5
-        bne     @sin_ex
-        banco   8
-        jsr     prog_exram
+        banco   8                       ; la memoria del cartucho (la ExRAM del MMC5, la EEPROM del Bandai), por la RAM de la
+        jsr     prog_exram              ; consola (ya copiada), a los sectores 9 y 10 (en los demás mappers no significan nada)
         banco   B_A
         ldx     #0
 @ex:    lda     $0300,x
@@ -357,7 +354,10 @@ capturar:
         sta     EXB+$300,x
         inx
         bne     @ex
-        lda     #B_A + 1                ; y el banco alto de la PRG-RAM (el segundo chip de las ETROM: Uncharted Waters) al sitio de
+        lda     r_reg+9
+        cmp     #5
+        bne     @sin_ex
+        lda     #B_A + 1                ; y en el MMC5 el banco alto de la PRG-RAM (el segundo chip de las ETROM: Uncharted Waters) al sitio de
         sta     cp_db                   ; la CHR-RAM, que con el MMC5 no hay (ss.s)
         lda     #$60
         sta     cp_dp
@@ -1296,10 +1296,7 @@ restaurar:
         lda     #$0F
         sta     APU_EST
 @con_apu:
-        lda     r_reg+9                 ; MMC5: la ExRAM guardada, a la RAM de la consola (de ahí la coge el programa previo)
-        cmp     #5
-        bne     @sin_ex
-        ldx     #0
+        ldx     #0                      ; la ExRAM o la EEPROM guardada, a la RAM de la consola (de ahí la coge ss_prog.s)
 @ex:    lda     EXB,x
         sta     $0300,x
         lda     EXB+$100,x
@@ -1310,7 +1307,6 @@ restaurar:
         sta     $0600,x
         inx
         bne     @ex
-@sin_ex:
         banco   8                       ; el mapper (ss_prog.s, en el banco 8)
         jsr     prog_poner
         lda     area_rest
