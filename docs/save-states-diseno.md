@@ -1,7 +1,6 @@
 # Save states en el N8 China: viabilidad y diseño (issue #9)
 
-Estado: **fase 5a hecha en el PC, falta la consola** (24-12-2026; ver «Fase 5a: lo implementado»). Fase 4b probada en la
-Famicom; falta la NES (24-12-2026). Fase 4a hecha y probada en la
+Estado: **fases 4b y 5a probadas en la NES; la 5a falta en la Famicom** (24-12-2026; ver «Fase 5a: lo implementado»). Fase 4a hecha y probada en la
 Famicom (23-12-2026). Fase 3 publicada en la v1.3.0-beta3 (16-12-2026). Fase 2 hecha y
 probada en la NES y en la Famicom (2026-12-15; ver «Fase 2: lo implementado»). Fase 1 hecha y
 probada (2026-12-14). Fase 0 hecha (2026-12-14).
@@ -1059,5 +1058,17 @@ encendido. Los estados anteriores se cargan como antes. El banco no lo veía: su
 - `probar_ss.py`: 356 bien, sin fallos.
 - Quartus: 101, 71 → 76 % (3495 LE), clk +6,34 ns; 254, 78 % (3596 LE), +8,35 ns; ninguna holgura negativa.
 
-**Falta la consola.** También hay que repetir allí el FDS, por el arreglo de las envolventes.
+### Pruebas en la NES (24-12-2026, OS 1.3.0.30)
+En cada juego: guardar, seguir jugando y cargar dos veces; se comparan la imagen y el sonido grabado. Todos bien.
+
+- Fase 4b: Megami Tensei II (N163, en el título), Uncharted Waters (MMC5, en su menú) y Metroid (FDS, en la pantalla de
+  partidas y jugando, ya con el arreglo de las envolventes).
+- Fase 5a, jugando: Image Fight (32), Spartan X 2 (65), Fantasy Zone II (67), After Burner (68), Pinball Quest (72), Ganbare
+  Goemon (75), Holy Diver (78), Kyonshiizu 2 (80), Mito Koumon (89), Moero!! Pro Soccer (92), Fantasy Zone (93) y Fudou Myouou
+  Den (207). SD Keiji Blader (82), en la escena inicial.
+- Metroid no abre el menú en su título: ahí solo lee 4 botones.
+- Image Fight a veces deja una nota fija de 391 Hz al cortar la demostración con Start a los 2 s. Es del propio juego: Mesen2, sin
+  nada del N8, la reproduce.
+
+**Falta la Famicom**: el lote 5a y repetir un FDS.
 
