@@ -1122,4 +1122,7 @@ la partida pasa a la EEPROM antes. No se había visto porque ninguna prueba lanz
   hay forma de grabar sin pasar tarjetas.
 - Metroid, lo primero tras encender: arrancó bien. Con el negro anterior son un fallo en dos arranques en frío; no se da por cerrado.
 
-**Falta la NES**: los mismos tres mappers.
+### Pruebas en la NES (24-12-2026, OS 1.3.0.35)
+
+- Los mismos cuatro juegos: guardar, seguir y cargar dos veces, bien. Los estados hechos en la Famicom cargan en la NES.
+- La EEPROM vuelve con el estado en los dos sentidos, en el 159 y en el 16, también con una ranura guardada en la NES.
