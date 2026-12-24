@@ -1,6 +1,6 @@
 # Save states en el N8 China: viabilidad y diseño (issue #9)
 
-Estado: **fase 4b en curso: plan aprobado por el usuario** (24-12-2026; ver «Plan de la fase 4b»). Fase 4a hecha y probada en la
+Estado: **fase 4b hecha y probada en la Famicom; falta la NES** (24-12-2026; ver «Fase 4b: lo implementado»). Fase 4a hecha y probada en la
 Famicom (23-12-2026). Fase 3 publicada en la v1.3.0-beta3 (16-12-2026). Fase 2 hecha y
 probada en la NES y en la Famicom (2026-12-15; ver «Fase 2: lo implementado»). Fase 1 hecha y
 probada (2026-12-14). Fase 0 hecha (2026-12-14).
@@ -947,15 +947,51 @@ un RBF anterior con este OS lanza el juego sin save states).
 
 | RBF | LE | Holgura de clk (ns) |
 |---|---|---|
-| 100 | 74 % | +9,41 |
-| 101 | 71 % | +3,94 |
-| 102 (Namco 163) | 71 % | +8,61 |
-| 103 (MMC5) | 54 % | +5,30 |
-| 104 | 58 % | +8,52 |
-| 105 | 74 % | +9,83 |
-| 106 | 85 % (3897) | +1,16 |
-| 254 (FDS) | 78 % | +10,35 |
+| 100 | 74 % | +9,57 |
+| 101 | 71 % | +4,61 |
+| 102 (Namco 163) | 71 % | +9,21 |
+| 103 (MMC5) | 54 % | +6,22 |
+| 104 | 58 % | +9,40 |
+| 105 | 74 % | +9,55 |
+| 106 | 85 % (3900) | +2,30 |
+| 254 (FDS) | 78 % | +10,50 |
 
 Hold mínimo +0,215 ns; ninguna holgura negativa. El 106 está en el límite del 85 %.
 
-**Falta la consola.**
+### Consola: Famicom (24-12-2026, OS 1.3.0.23)
+Con «Save states» en Sí: guardar desde el menú (Arriba+Select), dejar seguir o cambiar algo y cargar al menos dos veces. La
+música se comparó en la grabación: mismo pasaje tras cargar.
+
+| Juego | Chip | Resultado |
+|---|---|---|
+| Megami Tensei II | Namco 163 | bien; nivel ×0,98-1,02 |
+| Just Breed | MMC5 | bien; nivel ×0,99-1,00 |
+| Castlevania III | MMC5 | imagen bien |
+| Uncharted Waters | MMC5 (ETROM) | bien tras el arreglo del banco alto |
+| Zelda no Densetsu | FDS | bien; nivel ×1,00-1,02 |
+| Metroid | FDS | imagen bien jugando; sonido sin comparar |
+| Akumajou Densetsu | VRC6 | bien; nivel ×1,00 |
+| Lagrange Point | VRC7 | bien; nivel ×1,00-1,02 |
+
+Con el OS 1.3.0.15 también: King of Kings, Laser Invasion y Akumajou Dracula (FDS), con silencio total al guardar y cargar. En
+la última tanda la captura metía un zumbido en las líneas con texto (también en el menú del OS, sin juego): entre esas líneas
+el nivel era el del silencio.
+
+Lo que salió en la consola:
+- **Uncharted Waters: letras azules después de cargar.** Es una ETROM: su segundo chip de PRG-RAM (8 KiB) responde en los bancos
+  4-7 y el juego usa el 5 (`$5113 = 5`). El OS no lo guardaba y, además, los bancos 5-7 son la zona B, por la que pasa la ranura
+  al cargar. Ahora la captura guarda en los sectores 16-31 (la CHR-RAM, que con el MMC5 no se usa) el primer banco de RAM con el
+  bit 2 que haya en `$5113`-`$5116` (si no hay, el 4), y la carga del MMC5 pasa la zona B a la A antes de restaurar. `pon_mapa`
+  dice si hay que escribir el mapper (antes se deducía de la zona). Un MMC5 con CHR-RAM se lanza sin save states.
+- **Metroid (FDS): lecturas a medias.** Lee solo 4 bits de `$4016` en el título y uno de `$4017` en cada fotograma. El motor deja
+  pasar el gancho si hace 255 ciclos o más que nadie toca `$4016`/`$4017`, aunque la lectura quedara a medias (`calma`).
+
+Límites conocidos:
+- En el título de Metroid (FDS) no se abre el menú: el juego no lee las direcciones, y las combinaciones las llevan.
+- Una ROM de MMC5 con más de 40 KiB de PRG-RAM (caseras) solo guarda los bancos 0-3 y uno de los altos.
+- El Select o el Start de la combinación llega también al juego: en Zelda, Select es la pausa, y se guarda en pausa.
+- Durante la lectura del disco el FDS tiene el NMI apagado y el menú no se abre hasta que acaba.
+
+Pruebas en el PC con ese OS: `probar_ss.py` 328 bien y `probar_os.py` 802 bien, sin fallos.
+
+**Falta la NES.**
