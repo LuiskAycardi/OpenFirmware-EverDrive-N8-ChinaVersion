@@ -940,6 +940,8 @@ un RBF anterior con este OS lanza el juego sin save states).
 - Mesen2, 1500 fotogramas, con y sin el motor armado (sin guardar ni cargar): **imagen idéntica en los 13 casos**. Namco 163:
   Megami Tensei II, Erika to Satoru, Final Lap, King of Kings y Rolling Thunder; MMC5: Castlevania III, Just Breed, Laser
   Invasion, Uchuu Keibitai SDF y Uncharted Waters; FDS: Akumajou Dracula, Metroid y Zelda.
+  También es idéntica a la del HDL anterior a la 4b (`1fd601e`), así que las diferencias con el propio Mesen2 (8 de los 10
+  cartuchos) ya estaban antes.
 
 ### Quartus
 
