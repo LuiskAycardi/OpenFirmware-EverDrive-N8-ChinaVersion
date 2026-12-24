@@ -995,3 +995,44 @@ Límites conocidos:
 Pruebas en el PC con ese OS: `probar_ss.py` 328 bien y `probar_os.py` 802 bien, sin fallos.
 
 **Falta la NES.**
+
+## Propuesta de la fase 5: los mappers con licencia que faltan (24-12-2026, **sin aprobar**)
+Mismo motor, mismo bloque (versión 2) y mismas teclas. Nada implementado: los tamaños salen de leer los registros del HDL.
+
+### Cobertura
+Juegos de la colección con cabecera de `~/Documents`, por nombre único y sin contar *Unl*, *Pirate*, *Aftermarket*, betas ni
+muestras: 94 ROMs en 27 mappers. La propuesta cubre **87 en 22 mappers**.
+
+| Lote | RBF (LE hoy) | Mappers (ROMs) | Total |
+|---|---|---|---|
+| **5a** | 101 (71 %) | 75 VRC1 (8), 32 Irem G-101 (9), 65 Irem H3001 (4), 80 y 207 Taito X1-005 (7+1), 82 Taito X1-017 (4), 68 Sunsoft-4 (5), 67 Sunsoft-3 (2), 89 y 93 Sunsoft-2 (1+3), 72 y 92 Jaleco (3+2), 78 (2) | 51 |
+| **5b** | 103 (54 %) | 157 Datach (14), 159 Bandai con 24C01 (7) | 21 |
+| **5c** | 100 (74 %), 102 (71 %), 104 (58 %) | 119 TQROM (4), 154 (1); 188 Karaoke Studio (5), 97 (2), 94 (1); 73 VRC3 (1) | 14 |
+| **5d** | 102 | 77 Napoleon Senki (1) | 1 |
+
+Fuera: 13, 30 y 96 (CHR-RAM de 16 o 32 KiB; el bloque guarda 8), 105 (temporizador de 30 bits que no se puede reponer con
+escrituras) y 268 (sus 2 ROMs son de 2 MiB y el OS admite 512 KiB de PRG). Son 7 ROMs.
+
+### Lo que hay que guardar
+- **Solo registros de escritura, de 1 a 13 bytes** (caben en los 16 de `sst` y se reponen con una tabla): 75, 32, 80, 207, 82,
+  68, 89, 93, 78, 94, 97, 188 y 154.
+- **Con contador de IRQ**: 65 (16 bytes justos), 67 (además, qué mitad del contador toca escribir) y 73. Van en el programa de
+  salida, como en la fase 3.
+- **72 y 92**: el chip carga con el flanco de D7/D6: hay que escribir banco, flanco y último valor. **89/93 y 92** distinguen
+  «aún no escrito»: ese bit se exporta y, si vale 0, no se escribe nada.
+- **119**: el mapper ya exporta lo del MMC3; tiene CHR-ROM y CHR-RAM a la vez y hoy se guarda una u otra según la cabecera.
+- **157 y 159**: el chip es el del 16, ya admitido. Faltan la segunda EEPROM y el lector de códigos del 157.
+- **77**: CHR-RAM repartida entre patrones y nametables. Por eso va el último.
+
+### Riesgos, por comprobar antes de escribir código
+- **68**: nametables desde CHR-ROM. En el modo SS hay que volver a la CIRAM, como en el Namco 163.
+- **Sitio en el OS: el primer problema.** Las tablas de reposición están en el overlay 4, y con el OS 1.3.0.23 le quedan
+  **48 bytes** (overlay 5: 114; ROM: 1). Las nuevas ocuparían unos 400-600 (las de hoy van de 25 a 116 bytes por mapper). Idea: durante el
+  juego solo hace falta la tabla de su mapper, así que todas pueden vivir en el overlay 2 (2898 libres) y, al lanzar, copiarse
+  solo esa junto al overlay 4. Sería el paso 0, probado con los mappers ya admitidos antes de añadir ninguno.
+- **RBF 101**: 10 módulos nuevos exportando a la vez. Estimación sin medir: de 71 % a 75-78 % (límite, 85 %). El 106 no se toca.
+
+### Pruebas
+Las de las fases anteriores: vectores de `tb_ss_mapas` y una mutación por mapper, `probar_ss.py`, `probar_os.py`, Mesen2 con y
+sin motor, Quartus de 100-104 y un juego por mapper en la Famicom y en la NES.
+Orden recomendado: 5a (más de la mitad de los juegos en un solo RBF), 5b, 5c y 5d.
