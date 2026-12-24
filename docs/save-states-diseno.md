@@ -785,3 +785,9 @@ Todo según el plan de arriba, con tres detalles que se decidieron al implementa
 y la reposición con la tabla y el especial 4), `probar_ss.py` (sección 10b genérica para los tres y 10c: guardar y cargar con
 sonido, el contador de IRQ exacto, los 10 registros del VRC6 y la tabla FM del VRC7 con el índice, la copia en la cabecera y en
 la M4K, guardar otra vez tras cargar).
+
+### Fase 4a: Quartus (23-12-2026)
+- 101.RBF (VRC6): 3236 LE (70 %, antes 69 %), holgura de `clk` +4,07 ns, hold +0,50 ns.
+- 106.RBF (VRC7): 3841 LE (83 %, antes 81 %), holgura de `clk` +1,40 ns (antes +2,04), hold +0,50 ns.
+- Banco de Mesen2 (5 juegos, 1500 fotogramas): con el motor activo y el espía de sonido, imagen y audio idénticos a sin
+  él (Esper Dream 2 y Tiny Toon 2 se separan de Mesen2 igual con y sin save states: diferencia anterior, sin investigar).
