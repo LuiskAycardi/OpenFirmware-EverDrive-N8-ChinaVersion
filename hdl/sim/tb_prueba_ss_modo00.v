@@ -51,6 +51,18 @@ module tb_prueba_ss_modo00;
         // el modo 00 fijo y el 11 siguen como antes; 11 manda
         cpu_write(16'h5F20, 8'h05); ciclo(16'h4016, 1, 8'h41); check(m_alto == 2'b11, "11 manda sobre el 00 de $4016");
         cpu_write(16'h5F20, 8'h00); espera = 2'b01; mando(8'h00);
+        // bit 3 (23-12-2026): modo 00 solo en la fase alta de M2 de las escrituras de $4000-$4017
+        cpu_write(16'h5F20, 8'h08);
+        expect_read(16'h5F0A, 8'hFF, 8'h08, "$5F0A = 08");
+        ciclo(16'h4003, 0, 8'h3C); check(m_bajo == 2'b01 && m_alto == 2'b00, "escritura de $4003: 00 en la fase alta");
+        expect_read(16'h5F0D, 8'hFF, 8'h3C, "$4003 espiado con el 00 de la APU");
+        ciclo(16'h4017, 0, 8'h40); check(m_alto == 2'b00, "escritura de $4017: 00");
+        ciclo(16'h4018, 0, 8'h00); check(m_alto == 2'b01, "escritura de $4018: 01");
+        ciclo(16'h4003, 1, 8'h00); check(m_alto == 2'b01, "lectura de $4003: 01");
+        ciclo(16'h0003, 0, 8'h00); check(m_alto == 2'b01, "escritura de $0003: 01");
+        ciclo(16'h2007, 0, 8'h00); check(m_alto == 2'b01, "escritura de $2007: 01");
+        ciclo(16'h4016, 1, 8'h40); check(m_alto == 2'b01, "lectura de $4016 sin el bit 2: 01");
+        cpu_write(16'h5F20, 8'h00);
         // de vuelta al menú: modo 11 y el bit se borra
         cpu_write(16'h5F20, 8'h04);
         back_to_menu;

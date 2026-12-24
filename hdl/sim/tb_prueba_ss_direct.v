@@ -8,7 +8,7 @@ module tb_prueba_ss_direct;
  reg [7:0] cfg=0; reg rst=0,clk=0;
  reg [7:0] map_id=239; reg bios_off=1;
  wire [18:10] prg_a,chr_a;
- wire prg_rom_en,prg_ram_en,prg_wr,chr_en,chr_wr,ciram_en,ciram_a10,irq,os_bus,os_bus00,os_bus00_4016;
+ wire prg_rom_en,prg_ram_en,prg_wr,chr_en,chr_wr,ciram_en,ciram_a10,irq,os_bus,os_bus00,os_bus00_4016,os_bus00_apu;
  wire [7:0] cpu_dout,cpu_doe;
  mapper_prueba_ss dut(.*);
  always #10 clk = ~clk;
@@ -80,6 +80,9 @@ module tb_prueba_ss_direct;
   wr(16'h5F20,2); check(os_bus00 && !os_bus,"pide 00"); wr(16'h5F20,3); check(os_bus && !os_bus00,"11 manda sobre 00"); wr(16'h5F20,0); check(!os_bus00,"vuelve a 01 (00)");
   wr(16'h5F20,4); check(os_bus00_4016 && !os_bus00 && !os_bus,"pide 00 en $4016"); leer(16'h5F0A,v); check(v==8'h04,"$5F0A modos");
   wr(16'h5F20,0); check(!os_bus00_4016,"quita el 00 en $4016"); leer(16'h5F0A,v); check(v==8'h00,"$5F0A sin modos");
+  wr(16'h5F20,8); check(os_bus00_apu && !os_bus00_4016 && !os_bus00 && !os_bus,"pide 00 en las escrituras de la APU"); leer(16'h5F0A,v); check(v==8'h08,"$5F0A bit 3");
+  wr(16'h4003,8'h5C); leer(16'h5F0D,v); check(v==8'h5C,"$4003 espiado con el 00 de la APU");
+  wr(16'h5F20,0); check(!os_bus00_apu,"quita el 00 de la APU");
   // no conduce en escrituras ni fuera de $5F00-$5F0F
   addr(16'h5F00); cpu_rw=0; m2=1; #1; check(cpu_doe==0,"no conduce al escribir"); m2=0; cpu_rw=1;
   addr(16'h5F10); m2=1; #1; check(cpu_doe==0,"$5F10 no se lee"); m2=0;
