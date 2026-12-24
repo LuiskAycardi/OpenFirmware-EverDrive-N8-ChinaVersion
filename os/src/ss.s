@@ -4,12 +4,12 @@
 ;
 ; Overlay 4 (segmento SSOVL; overlay.s lo lee al banco 8, $7000). Se llama una vez al lanzar cada .nes: gg.s lo encadena al
 ; final de los parches y trucos (lanzar.s: gg_aplicar) si la opción «Save states» está en Sí (N8OP +17, con +18 = suma +
-; $A5). Entonces ss_preparar, si el mapper lo admite y la FPGA tiene el motor (versión 5):
+; $A5). Entonces ss_preparar, si el mapper lo admite y la FPGA tiene el motor (versión 6):
 ;   1. busca o crea EDFC/STATES/<juego>.sst (el nombre de la partida, partida.s, con la extensión .sst; la carpeta se crea si
 ;      falta), contiguo, de 96 KiB = 4 ranuras de 24 KiB (con clústeres de 64 KiB, de 64 KiB: 2 ranuras). Lo apunta en el
 ;      banco 8 (SS_REG, ss.inc) con su número de ranuras. Si no se puede, el estado se queda solo en la PRG-RAM (zona B).
 ;   2. escribe en el motor las tres combinaciones de Opciones (N8OP +19..+22: opciones.s; si no cuadran, las de fábrica),
-;      copia la tabla de reposición del mapper a ss_tabla, y escribe el programa del gancho y la salida
+;      y escribe el programa del gancho y la salida
 ;      en la M4K, llena de $FF la copia de la paleta y activa los save states (reg 144 = 1) con el bit 3 del reg 9;
 ;   3. encadena el overlay 5 (ss_res.s), que copia el código residente y los textos a la zona de trabajo de la imagen del OS.
 ;      Vuelve a lanzar.s.
@@ -30,7 +30,7 @@
         .import arch_abrir, arch_contiguo, arch_lba, clus_a_lba
         .import dir_huecos, hc_n, hc_lba, hc_idx, lib_k, lib_ini, fat_libres, fat_fin_cadena, fat_grabar, fat_info_pista
         .import grabar_sector, leer_sector, ovl_entrada0
-        .import ss_tabla, ss_entrada
+        .import ss_entrada
 
 .macro copia4 destino, origen
         ldx     #3
@@ -52,8 +52,7 @@
         jmp     ss_preparar             ; $7010
 
 ; Mappers que se admiten y cómo se repone cada uno (tools/bios/ss_mapas.py; os/herramientas/ss_tablas.py): ss_mapas_num,
-; ss_mapas_lo/_hi y las tablas (especial, número de entradas, 3 bytes por entrada). La del juego se copia a ss_tabla, en la
-; zona de trabajo (ss_res.s), que el residente lee al cargar (programa_salida).
+; ss_mapas_lo/_hi y las tablas, que interpreta ss_prog.s al cargar (este overlay se queda en el banco 8 durante el juego).
         .include "ss_tablas.inc"
 
 ss_preparar:
@@ -128,13 +127,12 @@ ss_preparar:
         lda     #>pt_nom
         sta     sd_ptr+1
         jsr     mover_pt
-        jsr     tabla                   ; (después de mover_pt: GUARDA pisa ss_tabla)
         jsr     teclas                  ; las combinaciones al motor
         jsr     motor                   ; el programa del gancho, la salida, la copia de la paleta y el reg 144
         lda     #OVL_SS2                ; el overlay 5: el residente y los textos (vuelve a lanzar.s)
         jmp     ovl_entrada0
 
-; ---- El motor (ss_motor.v, versión 5): lee el mando en las lecturas del propio juego y solo engancha el NMI cuando hay
+; ---- El motor (ss_motor.v, versión 6): lee el mando en las lecturas del propio juego y solo engancha el NMI cuando hay
 ; acción: sin retraso en los demás fotogramas (issues #32, #34, #36). (SS_REG+15: si llegó el dato de la APU en el modo OS.
 ; Medido el 23-12-2026: las escrituras de la APU llegan a la FPGA también en la NES, con o sin el bit 3 del reg 9: lo que no
 ; llega sin el modo 00 son las lecturas de $4016. Así que en las dos consolas vale 1 y la APU se restaura.) Escribe el programa del gancho y el principio de la salida en la
@@ -168,11 +166,24 @@ motor:
 @p:     sta     SS_PAL,x
         dex
         bpl     @p
-        ldx     #63                     ; fase 4a: la copia del sonido (VRC6, VRC7) a ceros
+        ldx     #SS_COPIA_N             ; la copia del espía, a ceros
         lda     #0
-@z:     sta     SS_SND,x
+@z:     sta     SS_COPIA - 1,x
         dex
-        bpl     @z
+        bne     @z
+        lda     l_mapper                ; y, en el MMC5, los valores con que se enciende el chip (el juego puede no escribirlos)
+        cmp     #5
+        bne     :+
+        ldx     #3                      ; $5100 = 3, $5102 = 1, $5103 = 2, $5104 = 3; $5117 = $FF
+        stx     SS_COPIA + $10
+        stx     SS_COPIA + $14
+        dex
+        stx     SS_COPIA + $13
+        dex
+        stx     SS_COPIA + $12
+        lda     #$FF
+        sta     SS_COPIA + $27
+:
         ; Motor v5: lee el mando en las lecturas del propio juego en las dos consolas. En la NES el CPLD deja pasar el dato
         ; de $4016 a la FPGA con el bit 3 del reg 9 (como el v13 de fábrica con save states) y el modo 00 que el motor
         ; pide en esas lecturas (medido en la NES y la Famicom el 21-12-2026). El reg 9 vuelve a $01 al volver al OS
@@ -210,35 +221,6 @@ salida_ini:
         .org    SS_SALIDA
         sta     SS_SALE                 ; fuera del modo SS: el mapa del juego (la M4K sigue hasta el jmp); detrás, SS_LISTA
         .reloc
-
-; La tabla de reposición del mapper (l_mapper, admitido) a ss_tabla: especial, n y 3 x n bytes.
-tabla:
-        lda     l_mapper
-        ldx     #SS_MAPAS_N - 1
-@m:     cmp     ss_mapas_num,x
-        beq     @si
-        dex
-        bpl     @m
-        rts
-@si:    lda     ss_mapas_lo,x
-        sta     pp
-        lda     ss_mapas_hi,x
-        sta     pp+1
-        ldy     #1
-        lda     (pp),y
-        sta     ss_tabla+1
-        asl
-        adc     ss_tabla+1              ; 3 x n (n <= 35: sin acarreo); se copian n y las entradas
-        tax
-@tb:    lda     (pp),y
-        sta     ss_tabla,y
-        iny
-        dex
-        bpl     @tb
-        ldy     #0
-        lda     (pp),y
-        sta     ss_tabla
-        rts
 
 ; N8OP +19..+22 (opciones.s): las tres combinaciones (índices de ss_combos_tabla, distintos salvo «desactivada», con su suma +
 ; $A5) a $43F9-$43FB;
@@ -388,7 +370,14 @@ archivo:
         bcs     @n
         dex
 @n:     stx     SS_REG+17
-@ok:    lda     #1
+@ok:    lda     l_mapper                ; con la RAM grande caben la mitad de las ranuras (con una sola, ninguna: sin archivo)
+        cmp     #5
+        beq     :+
+        cmp     #254
+        bne     @si
+:       lsr     SS_REG+17
+        beq     @no
+@si:    lda     #1
         sta     SS_REG+4
 @no:    rts
 
@@ -582,3 +571,6 @@ crear_states:
 ; Al lanzar, aquí se guardan pt_nom..pt_fin (partida.s), que la búsqueda del archivo pisa (la zona de trabajo: el residente
 ; se copia después, en el overlay 5).
 GUARDA = $D580 + $0F80 - $300
+
+        .segment "SSOVL"
+        .include "ss_prog.s"

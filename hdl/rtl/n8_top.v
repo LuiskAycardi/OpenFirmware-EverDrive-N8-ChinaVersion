@@ -135,7 +135,9 @@ module n8_top (
     // $D580 (variables y código automodificable), que tocaría los registros del mapper (el serie del MMC1, el latch del MMC3).
     // Fase 3: tampoco ven, con el gancho activo, las escrituras en $4200-$43FF (la M4K del motor): el sondeo escribe $43F0 y
     // $43F4 en cada fotograma, que NINA-03/06 (79, 146), HES (113), 115 y 189 tomarían por su registro de $4100/$4120.
-    wire        ss_m4k_w = ss_cfg[0] && cpu_romsel_n && (cpu_a[14:9] == 6'b100001);
+    // El FDS (254) sí las ve: tiene ahí sus registros privados y no hay nada suyo en $4300-$43FF, lo único que escribe el
+    // programa del gancho.
+    wire        ss_m4k_w = ss_cfg[0] && cpu_romsel_n && (cpu_a[14:9] == 6'b100001) && mapper_os != 8'd254;
     wire        map_rw = cpu_rw | ss_os | ss_m4k_w;
 
     wire [18:10] os_prg_a, os_chr_a;
@@ -319,6 +321,24 @@ module n8_top (
         .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
         .ciram_a10(BUS[1]), .irq(BUS[0]), .cpu_dout(DO), .cpu_doe(DOE), .snd(SND) );
 
+    // Lo mismo, con la exportación, la pausa y el espía de los save states (fase 4b: Namco 163, FDS).
+`define N8_MAPPER_DS_SS(MOD, INST, BUS, DO, DOE, SND, SST, SWE, SI) \
+    wire [26:0] BUS; \
+    wire [7:0]  DO, DOE; \
+    wire [9:0]  SND; \
+    wire [127:0] SST; \
+    wire        SWE; \
+    wire [7:0]  SI; \
+    assign BUS[26] = 1'b0; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .chr_size(chr_size), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .cpu_dout(DO), .cpu_doe(DOE), .snd(SND), \
+        .pausa(ss_os), .sst(SST), .snd_we(SWE), .snd_i(SI) );
+
     // Lectura + chr_raw (MMC3: CHR-RAM del TQROM y protección del 115).
 `define N8_MAPPER_XD(MOD, INST, BUS, DO, DOE) \
     wire [26:0] BUS; \
@@ -355,7 +375,10 @@ module n8_top (
         .ppu_din(ppu_d), .ppu_dout(PDO), .ppu_doe(PDOE) );
 
     // MMC5 (RBF 103): lectura de registros (DO/DOE) + sonido (SND) + conducción futura del bus PPU (PDO/PDOE).
-`define N8_MAPPER_M5(MOD, INST, BUS, DO, DOE, SND, PDO, PDOE) \
+`define N8_MAPPER_M5(MOD, INST, BUS, DO, DOE, SND, PDO, PDOE, SST, SWE, SI) \
+    wire [127:0] SST; \
+    wire        SWE; \
+    wire [7:0]  SI; \
     wire [7:0] PDO, PDOE; \
     wire [26:0] BUS; \
     wire [7:0]  DO, DOE; \
@@ -367,7 +390,8 @@ module n8_top (
         .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
         .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
         .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]), \
-        .cpu_dout(DO), .cpu_doe(DOE), .snd(SND), .ppu_din(ppu_d), .ppu_dout(PDO), .ppu_doe(PDOE) );
+        .cpu_dout(DO), .cpu_doe(DOE), .snd(SND), .ppu_din(ppu_d), .ppu_dout(PDO), .ppu_doe(PDOE), \
+        .pausa(ss_os), .sst(SST), .snd_we(SWE), .snd_i(SI) );
 
     // Reparto en dos RBF (el EP2C5 no admite todos con holgura). La macro la pone el proyecto de
     // Quartus de cada RBF; sin ninguna (simulación y banco de pruebas) se incluyen los dos.
@@ -482,7 +506,7 @@ module n8_top (
     `N8_MAPPER(mapper_multi_b,     m041, bus_041)   // 41, 46, 228, 241
 `endif
 `ifdef N8_RBF_102
-    `N8_MAPPER_DS(mapper_n163, m019, bus_019, do_019, doe_019, snd_019)
+    `N8_MAPPER_DS_SS(mapper_n163, m019, bus_019, do_019, doe_019, snd_019, sst_019, swe_019, si_019)
     // fase 4, lote 1: mappers de un solo registro (mapper_latch.v)
     `N8_MAPPER_XD(mapper_latch, m400, bus_400, do_400, doe_400)
     // fase 4, lote 2: variantes del MMC3 (segunda instancia, GRUPO 1)
@@ -490,7 +514,7 @@ module n8_top (
 `endif
 `ifdef N8_RBF_103
     // MMC5 (RBF propio). PPU-data (fill/ExRAM) y split/audio: iteraciones posteriores.
-    `N8_MAPPER_M5(mapper_mmc5, m005, bus_005, do_005, doe_005, snd_005, ppudo_005, ppudoe_005)
+    `N8_MAPPER_M5(mapper_mmc5, m005, bus_005, do_005, doe_005, snd_005, ppudo_005, ppudoe_005, sst_005, swe_005, si_005)
     // Bandai FCG (16, 153, 157, 159; con las EEPROM serie), desde el 100.RBF (fase 3 de los save states)
     wire [127:0] sst_016;
     `N8_MAPPER_D_TP(mapper_bandaifcg, m016, bus_016, do_016, doe_016, sst_016)
@@ -537,7 +561,7 @@ module n8_top (
 `endif
 `ifdef N8_RBF_254
     // 254.RBF: Famicom Disk System (BIOS del usuario parcheada por el OS; docs/fds-diseno.md)
-    `N8_MAPPER_DS(mapper_fds, m254, bus_254, do_254, doe_254, snd_254)   // con el sonido del FDS (snd_fds.v)
+    `N8_MAPPER_DS_SS(mapper_fds, m254, bus_254, do_254, doe_254, snd_254, sst_254, swe_254, si_254)   // con el sonido del FDS (snd_fds.v)
 `endif
 `ifdef N8_RBF_110
     // RBF 110 de PRUEBA (fase 0 de los save states): mapper 239 = NROM + espía del mando, gancho del vector NMI y
@@ -848,20 +872,37 @@ module n8_top (
 `endif
 `ifdef N8_RBF_103
         8'd16, 8'd153: ss_map = sst_016;
+        8'd5:         ss_map = sst_005;     // fase 4b
+`endif
+`ifdef N8_RBF_102
+        8'd19:        ss_map = sst_019;     // fase 4b
+`endif
+`ifdef N8_RBF_254
+        8'd254:       ss_map = sst_254;     // fase 4b
 `endif
         default:      ss_map = 128'd0;
     endcase
-    // fase 4a: el espía de los registros de sonido de expansión (VRC6, VRC7)
+    // el espía de los registros de sonido de expansión y otros que no se exportan: ss_snd_i = su sitio en la copia
+    // ($4200 + ss_snd_i, $30-$BF). VRC6 y VRC7 (fase 4a), en $4240 + su índice de 6 bits.
     reg        ss_snd_we;
-    reg  [5:0] ss_snd_i;
+    reg  [7:0] ss_snd_i;
     always @(*) begin
-        ss_snd_we = 1'b0; ss_snd_i = 6'd0;
+        ss_snd_we = 1'b0; ss_snd_i = 8'd0;
         case (mapper_id)
 `ifdef N8_RBF_101
-            8'd24, 8'd26: begin ss_snd_we = swe_024; ss_snd_i = si_024; end
+            8'd24, 8'd26: begin ss_snd_we = swe_024; ss_snd_i = {2'b01, si_024}; end
 `endif
 `ifdef N8_RBF_106
-            8'd85:        begin ss_snd_we = swe_085; ss_snd_i = si_085; end
+            8'd85:        begin ss_snd_we = swe_085; ss_snd_i = {2'b01, si_085}; end
+`endif
+`ifdef N8_RBF_102
+            8'd19:        begin ss_snd_we = swe_019; ss_snd_i = si_019; end
+`endif
+`ifdef N8_RBF_103
+            8'd5:         begin ss_snd_we = swe_005; ss_snd_i = si_005; end
+`endif
+`ifdef N8_RBF_254
+            8'd254:       begin ss_snd_we = swe_254; ss_snd_i = si_254; end
 `endif
             default: ;
         endcase

@@ -49,7 +49,11 @@ module mapper_mmc5 (
     output wire        chr_raw,
     output wire [7:0]  cpu_dout,       // $5205/$5206 (producto), $5204 (estado IRQ), $5C00-$5FFF (ExRAM, futuro)
     output wire [7:0]  cpu_doe,
-    output wire [9:0]  snd             // audio (futuro): nivel 0-1023; de momento 0
+    output wire [9:0]  snd,            // audio (snd_mmc5.v): nivel 0-1023
+    input  wire        pausa,         // modo SS de los save states: sonido quieto y la PPU no escribe la ExRAM
+    output wire [127:0] sst,          // save states (ss_motor.v, tools/bios/ss_mapas.py): los registros tal como el OS los repone
+    output wire        snd_we,         // el espía: esta escritura va a la copia, $4200 + snd_i (ss_motor.v)
+    output wire [7:0]  snd_i
 );
 
     wire audio_irq, split_active;
@@ -316,7 +320,8 @@ module mapper_mmc5 (
     wire [9:0] split_attr={4'b1111,split_tile[9:7],split_tile[4:2]};
     wire [9:0] ex_ppu_addr=split_active ? (attr_fetch ? split_attr : split_tile) :
                           extended ? (nt_tile ? ppu_a[9:0] : nt_offset) : ppu_a[9:0];
-    wire ex_ppu_write=!ppu_wr_n && ppu_a[13] && nt_field==2 && !exram_mode[1];
+    // en el modo SS no: el OS escribe ahí las nametables de la CIRAM (el menú, la restauración)
+    wire ex_ppu_write=!pausa && !ppu_wr_n && ppu_a[13] && nt_field==2 && !exram_mode[1];
     mmc5_exram exram(.clk(clk),.we_a(cpu_ex_write),.addr_a(cpu_a[9:0]),.d_a(ex_cpu_data),.q_a(ex_cpu_q),
                     .we_b(ex_ppu_write),.addr_b(ex_ppu_addr),.d_b(ppu_din),.q_b(ex_ppu_q));
     wire [1:0] split_palette=(ex_ppu_q >> {split_tile[6],split_tile[1],1'b0});
@@ -330,13 +335,26 @@ module mapper_mmc5 (
     assign ppu_doe=nt_internal && !ppu_rd_n ? 8'hff : 8'h00;
 
     wire [15:0] prod = mul_a * mul_b;
-    wire [7:0] audio_do,audio_oe;
+    wire [7:0] audio_do,audio_oe,ss_pcm;
+    wire [1:0] ss_suena;
     snd_mmc5 sound(.cpu_a(cpu_a),.cpu_d(cpu_d),.romsel_n(romsel_n),.cpu_rw(cpu_rw),
-                   .m2(m2),.rst(rst),.snd(snd),.cpu_dout(audio_do),.cpu_doe(audio_oe),.irq(audio_irq));
+                   .m2(m2),.rst(rst),.snd(snd),.cpu_dout(audio_do),.cpu_doe(audio_oe),.irq(audio_irq),.pausa(pausa),.ss_pcm(ss_pcm),.ss_suena(ss_suena));
     assign cpu_dout=audio_oe!=0 ? audio_do : cpu_ex_sel ? ex_cpu_q :
                    ra==12'h205 ? prod[7:0] : ra==12'h206 ? prod[15:8] :
                    ra==12'h204 ? {irq_pend,in_frame,6'd0} : 8'd0;
     assign cpu_doe=audio_oe | ((reg_sel && cpu_rw) ?
                    ((ra==12'h205 || ra==12'h206) ? 8'hff :
                     ra==12'h204 ? 8'hc0 : cpu_ex_sel && exram_mode[1] ? 8'hff : 8'd0) : 8'd0);
+
+    // ------------------------------------------------------------ save states (ss_motor.v)
+    // Los registros van por el espía (el último valor escrito): $51xx a $4240 + A5-A0, $50xx a $4280 + A4-A0 y $52xx a
+    // $42A0 + A2-A0. Se exporta lo que el último valor escrito no dice: los bits 9-8 con que quedó cada banco CHR ($5130),
+    // qué juego de bancos CHR se escribió el último, el nivel del PCM y si cada pulso sigue sonando.
+    assign sst = {88'd0, ss_pcm, 5'd0, ss_suena, last_bg,
+                  chr_b_set[3][9:8], chr_b_set[2][9:8], chr_b_set[1][9:8], chr_b_set[0][9:8],
+                  chr_a_set[7][9:8], chr_a_set[6][9:8], chr_a_set[5][9:8], chr_a_set[4][9:8],
+                  chr_a_set[3][9:8], chr_a_set[2][9:8], chr_a_set[1][9:8], chr_a_set[0][9:8]};
+    wire ss_51 = ra[11:6]==6'b000100, ss_50 = ra[11:5]==7'd0, ss_52 = ra[11:3]==9'b001000000;
+    assign snd_we = reg_wr && (ss_51 || ss_50 || ss_52);
+    assign snd_i  = ss_51 ? {2'b01, ra[5:0]} : ss_50 ? {3'b100, ra[4:0]} : {5'b10100, ra[2:0]};
 endmodule

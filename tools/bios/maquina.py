@@ -11,7 +11,7 @@ Componentes (todos propios, GPL-3.0-or-later; ver docs/bios-n8-clon.md):
   (del pulso del reg 6 a $4402 = 3) no hay nada en $8000-$FFFF. Con el reg 131 distinto de $FF, modo juego: la
   PRG en $8000-$FFFF con la máscara del reg 132 (modelo NROM, para probar el lanzador del OS).
 - SD en modo SPI (SDHC o SDSC) sobre una imagen de disco.
-- Motor de los save states (como hdl/rtl/ss_motor.v v5, reg 144 bit 0): lee el mando en las lecturas del juego y engancha
+- Motor de los save states (como hdl/rtl/ss_motor.v v6, reg 144 bit 0): lee el mando en las lecturas del juego y engancha
   el NMI solo con una acción (el programa del gancho en la M4K, $4200-$43FF), aplazamiento si el juego está leyendo el
   mando, la acción con Abajo+Start / Arriba+Start (segunda lectura), modo SS
   (mapa de la CPU del OS en mitad del juego, regs 128-130), espías de la PPU (t, x, w, $2000, $2001) y de la APU, y el
@@ -273,9 +273,9 @@ class Maquina:
         self.map_ultimo = v
         self.map_escrituras.append((a, v))
         if self.mapa is not None:
-            r = self.mapa.espia(a, v)                        # fase 4a: el espía de sonido copia en la M4K ($4240 + índice)
+            r = self.mapa.espia(a, v)                        # el espía copia en la M4K ($4200 + lo)
             if r is not None and self.ss_on() and self.ss_juego():
-                self.m4k[0x40 + r[0]] = r[1]
+                self.m4k[r[0]] = r[1]
             self.mapa.escribir(a, v)
 
     def mapper_exportar(self):
@@ -323,7 +323,7 @@ class Maquina:
                 return self.mapper_exportar()[r & 7]
             return [self.ss_t & 0xFF, self.ss_t >> 8, (0x80 if self.ss_w else 0) | self.ss_x, self.ss_r2000, self.ss_r2001,
                     0x60 | (self.fpga.get(144, 0) & 1) << 4 | int(self.ss_armado()) << 3 | self.ss_est << 1 | int(self.ss_os),
-                    0x05, 0xA5][r]
+                    0x06, 0xA5][r]
         return self.m4k[i]
 
     def ss_escribir(self, a, v):
@@ -402,6 +402,11 @@ class Maquina:
             return a >> 8
         if a < 0x4020:
             return 0x40
+        if a < 0x6000 and self.mapa is not None and not self.ss_os and not 0x4400 <= a < 0x4600:
+            v = self.mapa.leer(a)                            # lo que conduce el chip (N163: la RAM interna; MMC5: la ExRAM)
+            if v is not None:
+                self.map_escrituras.append((a, None))
+                return v
         if 0x4400 <= a <= 0x45FF:
             v = self._io_rd(a)
             if len(self.accesos) < self.max_accesos:
@@ -496,7 +501,7 @@ class Maquina:
                 self._ppu_inc()
             return
         if (0x4020 <= a < 0x8000 and self.mapper != 0xFF and not self.ss_os and not self.configurando
-                and not (0x4200 <= a < 0x4400 and self.fpga.get(144, 0) & 1)    # con el gancho: la M4K (n8_top.v)
+                and not (0x4200 <= a < 0x4400 and self.fpga.get(144, 0) & 1 and self.mapper != 254)   # la M4K (n8_top.v)
                 and not (a < 0x4200 and self.NES_APU_CIEGA)):                    # NES: el dato de $4000-$41FF no llega
             self.mapper_escribir(a, v)                       # registros del mapper en $4020-$7FFF (fase 3)
         if a < 0x4018 and (self.ss_juego() or self.mapper == 0xFF) and not self.NES_APU_CIEGA:
@@ -509,7 +514,7 @@ class Maquina:
             self.ss_pend = True                              # (sin mirar el dato: en el N8 de NES no llega)
             self.ss_n16 = self.ss_n17 = 0
         if 0x4200 <= a < 0x4400:
-            if self.mapper == 0xFF or self.ss_os or self.ss_est == 2:
+            if self.mapper == 0xFF or self.ss_os or (self.ss_est == 2 and a >= 0x4300):   # (v6: el gancho, solo $43xx)
                 self.ss_escribir(a, v)
             return
         if a == 0x4016:

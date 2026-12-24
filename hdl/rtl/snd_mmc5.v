@@ -16,7 +16,10 @@ module snd_mmc5 (
  input wire romsel_n, cpu_rw, m2, rst,
  output wire [9:0] snd,
  output reg [7:0] cpu_dout, cpu_doe,
- output wire irq
+ output wire irq,
+ input wire pausa,          // modo SS de los save states: todo quieto (tampoco ve lecturas de $8000-$BFFF)
+ output wire [7:0] ss_pcm,  // save states: el nivel del PCM y si cada pulso sigue sonando (contador de longitud)
+ output wire [1:0] ss_suena
 );
  reg [7:0] control[0:1], length[0:1];
  reg [10:0] period[0:1];
@@ -29,6 +32,8 @@ module snd_mmc5 (
  reg [7:0] pcm;
  wire frame_tick = frame_count == 13'd7423;
  assign irq = pcm_irq_enable && pcm_trip;
+ assign ss_pcm = pcm;
+ assign ss_suena = {length[1]!=0, length[0]!=0};
  function [7:0] length_value;
  input [4:0] index;
  begin
@@ -80,7 +85,7 @@ module snd_mmc5 (
  control[ch]<=0; length[ch]<=0; period[ch]<=0; timer[ch]<=0;
  phase[ch]<=0; decay[ch]<=0; env_div[ch]<=0;
  end
- end else begin
+ end else if(!pausa) begin
  frame_count<=frame_tick ? 13'd0 : frame_count+13'd1;
  for(ch=0;ch<2;ch=ch+1) begin
  // 2*(period+1) CPU cycles per duty step; no low-period muting.

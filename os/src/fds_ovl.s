@@ -29,11 +29,13 @@
         .include "os.inc"
 
         .import tipo_arranque, pt_err, fds_caras, fds_desp, r_ini, l_ent, abrir_edfc
+        .import ovl_entrada0
         .import dir_buscar, arch_abrir, arch_leer, arch_avanzar, arch_reabrir, arch_ini, arch_lba, sector
         .import fat_error, leer_sector, ent_clus, sd_escribir_sector, sd_error, arch_tam
         .import tramo_ini, tramo_sig, tr_lba, tr_n, tr_fin, fat_desp, sd_multi_ini, sd_parar, sd_base
         .importzp sd_lba, sd_ptr, dir_ent, nombre, clus, E_FIN, E_DATOS
 
+OPC_SS    = $6131               ; N8OP +17: save states (gg.s, ss.s)
 REG_PRG   = 128                 ; banco de 2 KiB de la SRAM PRG en $4800-$4FFF
 VENTANA   = $4800
 MARCA     = $6180
@@ -309,7 +311,26 @@ fds_cargar:
         sta     MARCA,x
         dex
         bpl     @m
-        clc
+        ; con «Save states» en Sí, su overlay encima de este (como gg.s: gg_lanzar); vuelve a lanzar.s. Un fallo no impide lanzar
+        lda     OPC_SS
+        cmp     #2
+        bcs     @no
+        tax
+        adc     #$A5                    ; (acarreo = 0)
+        cmp     OPC_SS + 1
+        bne     @no
+        txa
+        beq     @no
+        ldx     #4                      ; desde el búfer del banco 8: el overlay que se carga pisa este
+:       lda     @vuelve,x
+        sta     BUF,x
+        dex
+        bpl     :-
+        lda     #OVL_SS
+        jmp     BUF
+@vuelve:
+        jsr     ovl_entrada0
+@no:    clc
         rts
 
 ; ------------------------------------------------------------------------------------------------ guardar

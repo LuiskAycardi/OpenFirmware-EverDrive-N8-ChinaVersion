@@ -147,7 +147,8 @@ module mapper_nsf #(parameter VRC7 = 0, parameter FDS = 0) (
     // como en mapper_fds.v, pero sin $4023: escrituras en $4040-$40FF
     wire [5:0] lee_fds;
     snd_fds sfd (.m2(m2), .rst(rst), .wr(!cpu_rw && romsel_n && cpu_a[14:8] == 7'h40 && cpu_a[7:6] != 2'b00),
-                 .a(cpu_a[7:0]), .d(cpu_d), .out(s_fds), .lee(lee_fds), .gan(gan_fds));
+                 .a(cpu_a[7:0]), .d(cpu_d), .out(s_fds), .lee(lee_fds), .gan(gan_fds), .pausa(1'b0),
+                 .ss_v_gan(), .ss_m_gan(), .ss_m_pos(), .ss_cont(), .ss_onda(), .ss_tabla());
     end else if (!VRC7) begin : exp
     assign s_fds = 6'd0; assign gan_fds = 6'd0;
     snd_vrc6 sv6 (.m2(m2), .rst(rst), .wr(e_vrc6 && rom_wr), .page(cpu_a[14:12]), .r(cpu_a[1:0]), .d(cpu_d),
@@ -157,7 +158,8 @@ module mapper_nsf #(parameter VRC7 = 0, parameter FDS = 0) (
                 .d(cpu_d), .out(s_5b));
     wire irq_mmc5;
     snd_mmc5 sm5 (.cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw || !e_mmc5), .m2(m2),
-                  .rst(rst || !e_mmc5), .snd(s_mmc5), .cpu_dout(do_mmc5), .cpu_doe(doe_mmc5), .irq(irq_mmc5));
+                  .rst(rst || !e_mmc5), .snd(s_mmc5), .cpu_dout(do_mmc5), .cpu_doe(doe_mmc5), .irq(irq_mmc5),
+                  .pausa(1'b0), .ss_pcm(), .ss_suena());
     snd_n163 sn1 (.clk(clk), .m2(m2), .rst(rst), .en(e_n163), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n),
                   .cpu_rw(cpu_rw), .snd(s_n163), .cpu_dout(do_n163), .cpu_doe(doe_n163), .act(act_n163), .niv(niv_n163));
     assign s_fm = 10'd512; assign act_fm = 6'd0; assign niv_fm = 12'd0;

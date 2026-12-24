@@ -150,6 +150,20 @@ module tb_ss_motor;
 
     integer i;
     integer cambios;
+    reg [15:0] n_ant;
+    reg [31:0] n_onda;
+    // una escritura de la PPU (con M2 en marcha), con su dato en el bus
+    reg [7:0] ppu_dd; reg ppu_dw = 1'b0;
+    assign ppu_d = ppu_dw ? ppu_dd : 8'hzz;
+    task ppu_write(input [13:0] a, input [7:0] d);
+        begin
+            ppu_a = a; ppu_dd = d; ppu_dw = 1'b1; ppu_wr_n = 1'b0;
+            cpu_read(16'h0000);
+            ppu_wr_n = 1'b1;
+            cpu_read(16'h0000);
+            ppu_dw = 1'b0;
+        end
+    endtask
     reg [9:0] prev_lv;
     initial begin
         $dumpfile("tb_ss_motor.vcd");
@@ -164,7 +178,7 @@ module tb_ss_motor;
         leer_esperar(16'h4202, 8'h43, "OS: M4K $4202");
         leer_esperar(16'h43BF, 8'h5C, "OS: M4K $43BF");
         leer_esperar(16'h43E7, 8'hA5, "OS: firma del motor $43E7");
-        leer_esperar(16'h43E6, 8'h05, "OS: versión del motor (5)");
+        leer_esperar(16'h43E6, 8'h06, "OS: versión del motor (6)");
         // en el modo OS no hay gancho
         cpu_read(16'hFFFA);
         check(last_cpu_d === 8'hzz, "OS: $FFFA sin gancho");
@@ -657,6 +671,98 @@ module tb_ss_motor;
         leer_esperar(16'h427A, 8'h00, "4a VRC7: y no a $427A");
         leer_esperar(16'h4245, 8'h00, "4a VRC7: índice $45 no se copia (ni en $4205)");
         leer(16'h4205); check(v !== 8'h11, "4a VRC7: nada fuera de $4240-$427F");
+
+        // ================================================= fase 4b
+        // ---- el programa previo: del modo SS se sale ($43F6), el mapper ve lo que se escribe, y se vuelve a entrar ($43F5)
+        arrancar(8'd24, 8'h00, 8'd1);
+        cpu_write(16'h8000, 8'h05);
+        gancho;
+        cpu_write(16'h43F5, 8'h01);
+        cpu_write(16'h8000, 8'h0A);                                         // en el modo SS el mapper no ve nada
+        leer_esperar(16'h43E8, 8'h05, "4b previo: en el modo SS el mapper no ve la escritura");
+        for (i = 0; i < 3; i = i + 1) begin                                 // (las veces que haga falta)
+            cpu_write(16'h43F6, 8'h00);
+            check(dut.ss_os === 1'b0, "4b previo: sale del modo SS");
+            cpu_write(16'h8000, 8'h0B + i);
+            cpu_write(16'h9000, 8'h77);                                     // (el espía no copia: no es el juego)
+            cpu_write(16'h43F5, 8'h00);
+            check(dut.ss_os === 1'b1, "4b previo: vuelve a entrar en el modo SS");
+            leer_esperar(16'h43E8, 8'h0B + i, "4b previo: el mapper vio la escritura");
+        end
+        cpu_write(16'h4240, 8'h12);
+        cpu_write(16'h43F6, 8'h00);
+        cpu_write(16'h9000, 8'h78);
+        // ---- en el gancho, fuera del modo SS, la CPU solo escribe la mitad alta de la M4K (la baja tiene la copia y el programa)
+        cpu_write(16'h4241, 8'hEE); cpu_write(16'h43C1, 8'hC1);
+        leer_esperar(16'h43C1, 8'hC1, "4b: en el gancho se escribe $43xx");
+        cpu_read(16'h4241); check(last_cpu_d !== 8'hEE, "4b: en el gancho no se escribe $42xx");
+        leer_esperar(16'h4240, 8'h12, "4b: en el gancho el espía no copia");
+        salida;
+        cpu_write(16'h9000, 8'h79);
+        back_to_menu;
+        leer_esperar(16'h4240, 8'h79, "4b: tras la salida el espía copia otra vez");
+        // ---- los límites de la copia de 144 bytes
+        for (i = 0; i < 144; i = i + 1) cpu_write(16'h4230 + i, 8'h00);
+        arrancar(8'd19, 8'h00, 8'd1);
+        cpu_write(16'hC000, 8'hE1); cpu_write(16'hF800, 8'h7F); cpu_write(16'h4800, 8'h5B);
+        cpu_write(16'h5000, 8'h00); cpu_write(16'h5800, 8'h90);             // la IRQ contando desde $1000
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        check(dut.m019.cnt > 16'h9010, "4b N163: el contador de IRQ cuenta en el juego");
+        gancho;
+        cpu_write(16'h43F5, 8'h01);
+        n_ant = dut.m019.cnt;
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        check(dut.m019.cnt === n_ant, "4b N163: en el modo SS el contador de IRQ no se mueve");
+        cpu_write(16'h43F6, 8'h00);
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        check(dut.m019.cnt !== n_ant, "4b N163: al salir sigue");
+        salida;
+        back_to_menu;
+        leer_esperar(16'h4230, 8'hE1, "4b N163: $C000 en $4230");
+        leer_esperar(16'h42BF, 8'h5B, "4b N163: la posición $7F en $42BF");
+        // ---- MMC5: en el modo SS las escrituras de la PPU del OS no llegan a la ExRAM
+        arrancar(8'd5, 8'h00, 8'd1);
+        cpu_write(16'h5104, 8'h02); cpu_write(16'h5C10, 8'h3C);
+        cpu_write(16'h5104, 8'h00); cpu_write(16'h5105, 8'hAA);             // las cuatro nametables, la ExRAM
+        cpu_write(16'h5002, 8'hF1); cpu_write(16'h5003, 8'h03);             // un periodo largo
+        cpu_write(16'h5120, 8'h01); cpu_write(16'h5128, 8'h02);             // el último juego CHR, el B
+        ppu_write(14'h2011, 8'h4D);
+        check(dut.m005.exram.ram[10'h011] === 8'h4D, "4b MMC5: en el juego la PPU escribe la ExRAM");
+        gancho;
+        cpu_write(16'h43F5, 8'h01);
+        ppu_write(14'h2010, 8'h99);
+        check(dut.m005.exram.ram[10'h010] === 8'h3C, "4b MMC5: en el modo SS la PPU no escribe la ExRAM");
+        n_ant = dut.m005.sound.timer[0];
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        check(dut.m005.sound.timer[0] === n_ant[11:0], "4b MMC5: en el modo SS el sonido no se mueve");
+        leer_esperar(16'h43EB, 8'h01, "4b MMC5: el último juego CHR escrito es el B");
+        cpu_write(16'h43F6, 8'h00);
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        check(dut.m005.sound.timer[0] !== n_ant[11:0], "4b MMC5: al salir sigue");
+        cpu_write(16'h43F6, 8'h00);
+        salida;
+        back_to_menu;
+        // ---- FDS: el juego ve $42xx (la ventana de la FPGA) y el temporizador se para en el modo SS
+        arrancar(8'd254, 8'h00, 8'd1);
+        cpu_write(16'h4213, 8'h34); cpu_write(16'h4214, 8'h12); cpu_write(16'h4023, 8'h03);
+        cpu_write(16'h4020, 8'h00); cpu_write(16'h4021, 8'h40); cpu_write(16'h4022, 8'h03);
+        cpu_write(16'h4082, 8'hFF); cpu_write(16'h4083, 8'h0F);             // la onda, corriendo
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        gancho;
+        leer_esperar(16'h43ED, 8'h34, "4b FDS: $4213 llega al mapper con los save states");
+        leer_esperar(16'h43EE, 8'h12, "4b FDS: $4214 llega al mapper");
+        cpu_write(16'h43F5, 8'h01);
+        leer(16'h43EA); n_ant = {8'd0, v};
+        n_onda = dut.m254.sonido.o_acc;
+        check(v !== 8'h00, "4b FDS: el temporizador cuenta en el juego");
+        for (i = 0; i < 40; i = i + 1) cpu_read(16'h0000);
+        leer_esperar(16'h43EA, n_ant[7:0], "4b FDS: en el modo SS el temporizador no se mueve");
+        check(dut.m254.sonido.o_acc === n_onda, "4b FDS: en el modo SS el sonido no se mueve");
+        cpu_write(16'h43F6, 8'h00);
+        for (i = 0; i < 7; i = i + 1) cpu_read(16'h0000);
+        check(dut.m254.sonido.o_acc !== n_onda, "4b FDS: al salir sigue");
+        salida;
+        back_to_menu;
 
         if (errors == 0) $display("tb_ss_motor: OK");
         else $display("tb_ss_motor: %0d FALLARON", errors);

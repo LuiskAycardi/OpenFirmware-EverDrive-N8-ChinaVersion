@@ -60,6 +60,9 @@ def muta(n):
             d = d.left if isinstance(d, ast.BinOp) else d.value
         if isinstance(d, ast.Name):
             r.add(d.id)
+    if isinstance(n, ast.FunctionDef):     # sus parámetros y variables locales no son los globales del mismo nombre
+        c = next(k for k in compile(ast.Module([n], []), 'x', 'exec').co_consts if isinstance(k, types.CodeType) and k.co_name == n.name)
+        r -= set(c.co_varnames) | set(c.co_cellvars)
     return r
 
 
@@ -89,8 +92,9 @@ def necesita(ids):
                 maquina = True
             for j in [d] + [j for j in range(d + 1, i) if x in sent[j][4]]:
                 if j not in ids and sent[j][0] >= primera:
-                    if x in sent[j][4] and j != d and sent[j][0] != sent[d][0]:
-                        continue               # un cambio que hace otra sección para sus pruebas
+                    if j != d and sent[j][0] != sent[d][0] and (x == 'm' or any(
+                            isinstance(y, ast.Name) and y.id == 'comprobar' for y in ast.walk(sent[j][1]))):
+                        continue               # las pruebas de otra sección (lo demás, como MAPROUT.BIN, sí hace falta)
                     ids.add(j)
                     pend.append(j)
     return ids, maquina
@@ -120,6 +124,7 @@ def correr(t):
     g, k, n = t
     ids, _ = necesita([i for i, e in enumerate(sent) if e[0] in g])
     ids |= {i for i, e in enumerate(sent) if e[0] < primera} | set(final)
+    ids |= {i for i, e in enumerate(sent) if e[0] <= g[-1] and ast.unparse(e[1]).startswith('sys.path.insert(')}
     nombre = f's{g[0]:02d}' + (f'_{k}' if n > 1 else '')
     d = trabajo / nombre
     d.mkdir(parents=True, exist_ok=True)

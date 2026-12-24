@@ -60,6 +60,19 @@ _VRC6 = [((p << 12) | lo, None) for p in range(8, 16) for lo in (0, 1, 2, 3)]
 _VRC7 = [((p << 12) | lo, None) for p in range(8, 16) for lo in (0, 8, 0x10, 0x18, 0x20, 0x28)]
 _VRC7 += [(0x9010, 0x7F)] * 8 + [(0x9030, None)] * 8 + [(0xE000, 0x83)] * 3 + [(0xE000, 0xC3), (0x9010, 0x3F), (0x9038, None)]
 DIRS.update({24: _VRC6, 26: _VRC6, 85: _VRC7})
+# fase 4b. Un tercer elemento: bits que siempre van a 1 (lo que el modelo no simula se deja quieto: las envolventes del FDS
+# fijas, su modulador parado, los pulsos del MMC5 sin contador de longitud y su PCM sin leer de la ROM)
+DIRS[19] = ([(0x4800, None)] * 12 + [(0x5000, None), (0x5800, None), (0xF800, None), (0xF800, None, 0x80)] +
+            [(0x8000 + 0x800 * i, None) for i in range(15)])
+DIRS[5] = ([(0x5100 + i, None) for i in list(range(8)) + list(range(0x13, 0x18))] + [(0x5120 + i, None) for i in range(12)] * 2 +
+           [(0x5130, None)] * 5 + [(0x5200 + i, None) for i in range(7)] +
+           [(0x5000, None, 0x20), (0x5004, None, 0x20), (0x5002, None), (0x5006, None), (0x5003, None), (0x5007, None),
+            (0x5010, 0x80), (0x5011, None, 1), (0x5011, None), (0x5015, None)])
+DIRS[254] = ([(0x4040 + i, None) for i in range(0, 64, 3)] + [(0x4089, None), (0x4089, None, 0x80), (0x4089, None, 0x80)] +
+             [(0x4088, None)] * 10 + [(0x4080, None, 0x80), (0x4082, None), (0x4083, None), (0x4084, None, 0x80), (0x4085, None),
+             (0x4086, None), (0x4087, None, 0x80), (0x4087, None, 0x80), (0x408A, None), (0x4020, None), (0x4021, None),
+             (0x4022, None), (0x4023, None, 2), (0x4023, None, 3), (0x4025, None), (0x4210, None), (0x4212, None),
+             (0x4213, None), (0x4214, None), (0x4215, None), (0x4216, None), (0x4219, None)])
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -72,10 +85,46 @@ CONFIG = {34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 
+def internos(m, mod, snd):
+    """Lo que no se exporta: (expresión del HDL, valor) según el modelo y la copia, para ver que también se repone."""
+    s = lambda lo: snd[lo - ss_mapas.COPIA]
+    r = []
+    if m == 19:
+        r = [('m019.nt%d' % i, mod.nt[i]) for i in range(4)]
+        # la RAM interna, menos las fases de los canales (las mueve el propio chip) si hay sonido
+        fases = {0x40 + 8 * c + k for c in range(8) for k in (1, 3, 5)}
+        r += [('m019.aram.ram[%d]' % i, s(0x40 + i)) for i in range(128) if i not in fases]
+    elif m == 5:
+        g = lambda a, k=0xFF: mod.reg.get(a, 0) & k
+        r = [('m005.prg_mode', g(0x5100, 3)), ('m005.chr_mode', g(0x5101, 3)), ('m005.ram_prot1', g(0x5102, 3)),
+             ('m005.ram_prot2', g(0x5103, 3)), ('m005.exram_mode', g(0x5104, 3)), ('m005.nt_map', g(0x5105)),
+             ('m005.fill_tile', g(0x5106)), ('m005.fill_color', g(0x5107, 3)), ('m005.chr_hi', mod.chr_hi),
+             ('m005.split_ctrl', g(0x5200)), ('m005.split_scroll', g(0x5201)), ('m005.split_bank', g(0x5202)),
+             ('m005.irq_line', g(0x5203)), ('m005.irq_en', g(0x5204) >> 7), ('m005.mul_a', g(0x5205)), ('m005.mul_b', g(0x5206))]
+        r += [('m005.prg_bank[%d]' % i, g(0x5113 + i)) for i in range(5)]
+        r += [('m005.chr_%s_set[%d]' % ('ab'[i >> 3], i & 7), mod.hi[i] << 8 | mod.chr[i]) for i in range(12)]
+        for i in (0, 1):
+            r += [('m005.sound.control[%d]' % i, g(0x5000 + 4 * i))]
+            r += [('m005.sound.period[%d][7:0]' % i, g(0x5002 + 4 * i))]
+        r += [('m005.sound.enabled', mod.enabled), ('m005.sound.pcm_irq_enable', g(0x5010) >> 7)]
+    elif m == 254:
+        r = [('m254.sonido.onda[%d]' % i, s(0x40 + i) & 63) for i in range(64)]
+        # (la pareja p son los pasos 2p y 2p + 1 si el paso es par: en estos vectores lo es siempre)
+        r += [('m254.sonido.tmod[%d]' % i, s(0x80 + (i >> 1)) & 7) for i in range(64)]
+        c = lambda a: s(0xA0 + a)
+        r += [('m254.sonido.frec', c(2) | (c(3) & 15) << 8), ('m254.sonido.onda_parada', c(3) >> 7),
+              ('m254.sonido.env_parada', c(3) >> 6 & 1), ('m254.sonido.m_frec', c(6) | (c(7) & 15) << 8),
+              ('m254.sonido.m_parado', c(7) >> 7), ('m254.sonido.mvol', c(9) & 3), ('m254.sonido.escribe_onda', c(9) >> 7),
+              ('m254.sonido.general', c(10)), ('m254.sonido.v_vel', c(0) & 63), ('m254.sonido.v_off', c(0) >> 7),
+              ('m254.sonido.v_sube', c(0) >> 6 & 1), ('m254.sonido.m_vel', c(4) & 63), ('m254.sonido.m_off', c(4) >> 7),
+              ('m254.sonido.m_sube', c(4) >> 6 & 1)]
+    return r
+
+
 def main():
     rnd = random.Random(0x5353)
     out = ['// Generado por hdl/tools/gen_ss_mapas.py desde tools/bios/ss_mapas.py: no editar.']
-    snd = [0] * 64                      # la copia del sonido en la M4K del motor (empieza a ceros y sigue entre mappers)
+    bloque = 0
     for m in sorted(ss_mapas.ADMITIDOS):
         if m == 0:
             continue
@@ -83,24 +132,35 @@ def main():
         for cfg, r133, sub in CONFIG.get(m, [(0x01, 0x00, 0)]):
             nombre = 'm%d c%02X' % (m, cfg | (r133 & 0x80))
             mod = ss_mapas.modelo(m, cfg | (r133 & 0x80), sub)
+            con_copia = type(mod).espia is not ss_mapas.Mapa.espia
+            snd = ss_mapas.copia_vacia(m)                 # la copia del espía, que el OS prepara al lanzar
+
+            def poner_copia(c):
+                for i, b in enumerate(c):
+                    out.append('        cpu_write(16\'h%04X, 8\'h%02X);' % (0x4200 + ss_mapas.COPIA + i, b))
+            # (cada bloque es independiente: +partes=N +parte=K corre 1 de cada N, para repartirlo entre procesos)
+            out.append('        if (partes < 2 || %d %% partes == parte) begin' % bloque)
+            bloque += 1
+            if con_copia:
+                poner_copia(snd)                          # (en el modo OS)
             out.append('        arrancar(8\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
 
             def esc(a, v):                                # una escritura del juego: el espía de sonido y el mapper
                 r = mod.espia(a, v)
                 if r is not None:
-                    snd[r[0]] = r[1]
+                    snd[r[0] - ss_mapas.COPIA] = r[1]
                 mod.escribir(a, v)
                 out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
 
             def escribir(n):
                 for _ in range(n):
-                    a, k = rnd.choice(DIRS[m])
+                    a, k, *mas = rnd.choice(DIRS[m])
                     if a == 'P':
                         mod.ppu_leer(k)
                         out.append('        ppu_leer(14\'h%04X);' % k)
                         continue
                     v = rnd.randrange(256) if k is None else rnd.randrange(256) & k
-                    esc(a, v)
+                    esc(a, v | (mas[0] if mas else 0))
 
             def comprobar(esperado, que):
                 out.append('        gancho;')
@@ -110,26 +170,54 @@ def main():
                         continue
                     a = 0x43E8 + i if i < 8 else 0x43D8 + i - 8
                     out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s byte %d");' % (a, b, nombre, que, i))
-                if type(mod).espia is not ss_mapas.Mapa.espia:     # con sonido: la copia del espía, $4240-$427F
+                if con_copia:                                  # la copia del espía, $4230-$42BF
                     for i, b in enumerate(snd):
-                        out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s copia %d");' % (0x4240 + i, b, nombre, que, i))
+                        out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s copia %d");' % (0x4230 + i, b, nombre, que, i))
+                for x, b in internos(m, mod, snd):
+                    out.append('        check(dut.%s === %d, "%s %s %s");' % (x, b, nombre, que, x.split('.', 1)[1]))
                 out.append('        fuera;')
 
+            if m == 19:                                   # (los juegos escriben las cuatro al empezar: una vez escrita, el chip
+                for i in range(4):                        # no vuelve a seguir la cabecera)
+                    esc(0xC000 + 0x800 * i, rnd.randrange(256))
             escribir(60)
             guardado = mod.exportar()
             snd_guardado = list(snd)
             comprobar(guardado, 'exporta')
             escribir(40)                                  # lo que hay al cargar
-            for a, v in ss_mapas.reponer(m, guardado, snd_guardado):
-                esc(a, v)
+            # como el OS: en el gancho, la copia a la M4K en el modo SS; los programas previos salen de él ($43F6), escriben y
+            # vuelven a entrar ($43F5); al final, el programa de salida. El espía no ve nada de esto.
+            snd[:] = snd_guardado
+            out.append('        gancho; cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: entra en el modo SS");' % nombre)
+            if con_copia:
+                poner_copia(snd)
+
+            def repone(lista):
+                for a, v in lista:
+                    if v is None:
+                        mod.leer(a)
+                        out.append('        cpu_read(16\'h%04X);' % a)
+                    else:
+                        mod.escribir(a, v)
+                        out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))   # (el lda # de en medio)
+            pv = ss_mapas.escrituras_previas(m, guardado, snd, ahora=mod.exportar())
+            for i in range(0, len(pv), 30):               # (en trozos, como los programas de la M4K)
+                out.append('        cpu_write(16\'h43F6, 8\'h00); check(dut.ss_os === 1\'b0, "%s: previo, fuera del modo SS");' % nombre)
+                repone(pv[i:i + 30])
+                out.append('        cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: previo, otra vez dentro");' % nombre)
+                out.append('        cpu_write(16\'h8000, 8\'h5A); cpu_write(16\'h5104, 8\'h5A); cpu_write(16\'h4089, 8\'h5A);'
+                           '   // en el modo SS el mapper no ve nada')
+            out.append('        cpu_write(16\'h43F6, 8\'h00);')
+            repone(ss_mapas.escrituras(m, guardado, snd) + ss_mapas.escrituras_especial(m, guardado))
+            out.append('        salida;')
             for a in ss_mapas.lecturas_ppu(m, guardado):
                 mod.ppu_leer(a)
                 out.append('        ppu_leer(14\'h%04X);' % a)
             assert ss_mapas.comparables(m, mod.exportar()) == ss_mapas.comparables(m, guardado), \
                 'el modelo del mapper %d no se repone con su tabla' % m
-            assert snd == snd_guardado, 'la copia del sonido del mapper %d no se repone' % m
             comprobar(guardado, 'repuesto')
             out.append('        back_to_menu;')
+            out.append('        end')
     open(sys.argv[1], 'w').write('\n'.join(out) + '\n')
 
 

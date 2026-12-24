@@ -91,7 +91,11 @@ module mapper_fds (
     output wire        irq,
     output wire [7:0]  cpu_dout,
     output wire [7:0]  cpu_doe,
-    output wire [9:0]  snd
+    output wire [9:0]  snd,
+    input  wire        pausa,         // modo SS de los save states: todo quieto (temporizador, disco fuera, sonido)
+    output wire [127:0] sst,          // save states (ss_motor.v, tools/bios/ss_mapas.py): los registros tal como el OS los repone
+    output wire        snd_we,         // el espía: esta escritura va a la copia, $4200 + snd_i (ss_motor.v)
+    output wire [7:0]  snd_i
 );
 
     // ---------------------------------------------------------------- registros
@@ -134,7 +138,7 @@ module mapper_fds (
             disco_en <= 1; sonido_en <= 1; mir_h <= 0; ventana_en <= 0; cabeza <= 0; apoyo <= 0; boton <= 0;
             cara <= 0; pre <= 0; sin_boton <= 0; visto <= 0; pad_b <= 0; pad_i <= 0; n_caras <= 3'd1; espera <= 8'd77; hueco <= 7'd100;
             fuera_cta <= 0; lecturas <= 0; fuera <= 0;
-        end else begin
+        end else if (!pausa) begin
             // disco fuera (ver la cabecera): un paso por fotograma y las lecturas de $4230
             if (pre == `FDS_FOTOGRAMA - 1) begin
                 pre <= 0;
@@ -241,9 +245,12 @@ module mapper_fds (
     assign prg_wr     = !cpu_rw && m2 && (ram_6 || ram_hi || ventana);   // con prg_rom_en (ventana): SRAM PRG
 
     // ---------------------------------------------------------------- sonido
-    wire [5:0] snd_nivel, snd_lee;
+    wire [5:0] snd_nivel, snd_lee, s_vg, s_mg, s_mp;
+    wire [6:0] s_ct;
+    wire       s_onda, s_tabla;
     snd_fds sonido (.m2(m2), .rst(rst), .wr(!cpu_rw && io && sonido_en && cpu_a[7:6] != 2'b00), .a(cpu_a[7:0]),
-                    .d(cpu_d), .out(snd_nivel), .lee(snd_lee));
+                    .d(cpu_d), .out(snd_nivel), .lee(snd_lee), .gan(), .pausa(pausa),
+                    .ss_v_gan(s_vg), .ss_m_gan(s_mg), .ss_m_pos(s_mp), .ss_cont(s_ct), .ss_onda(s_onda), .ss_tabla(s_tabla));
     assign snd = {snd_nivel, 4'b0000};
 
     // ---------------------------------------------------------------- lecturas que conduce la FPGA
@@ -284,5 +291,16 @@ module mapper_fds (
     assign ciram_en  = ppu_a[13];
     assign ciram_a10 = mir_h ? ppu_a[11] : ppu_a[10];
     assign irq       = t_irq;
+
+    // ---------------------------------------------------------------- save states (ss_motor.v)
+    // Con la IRQ pendiente, la cuenta sale a 0 y el temporizador activo: al reponerlos la IRQ vuelve a saltar.
+    assign sst = {24'd0, 2'd0, s_mp, 1'b0, s_ct, 2'b10, s_mg, 2'b10, s_vg, 1'b0, n_caras, 1'b0, cara, apoyo, cabeza,
+                  2'd0, ventana_en, mir_h, sonido_en, disco_en, t_act | t_irq, t_rep, t_irq ? 16'd0 : cuenta, recarga};
+    // (Las dos ganancias salen con D7 = 1: así se escriben en $4080/$4084 para fijarlas.)
+    // el espía: la onda a $4240 + paso, la tabla del modulador a $4280 + paso / 2 y $4080-$408A a $42A0 + A3-A0
+    wire   s_reg  = cpu_a[7:4] == 4'h8 && cpu_a[3:0] <= 4'hA;
+    wire   s_88   = cpu_a[3:0] == 4'h8;
+    assign snd_we = !cpu_rw && io && sonido_en && (cpu_a[7:6] == 2'b01 ? s_onda : s_reg && (!s_88 || s_tabla));
+    assign snd_i  = cpu_a[7:6] == 2'b01 ? {2'b01, cpu_a[5:0]} : s_88 ? {3'b100, s_mp[5:1]} : {4'b1010, cpu_a[3:0]};
 
 endmodule

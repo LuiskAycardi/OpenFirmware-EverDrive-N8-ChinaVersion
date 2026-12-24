@@ -19,7 +19,8 @@ module tb;
   mapper_fds ref (.cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw), .m2(m2), .ppu_a(ppu_a),
     .ppu_rd_n(1'b1), .ppu_wr_n(1'b1), .cfg(8'h80), .rst(rst), .clk(clk), .map_id(8'd254), .chr_size(6'd0),
     .prg_a(r_prg_a), .prg_rom_en(r_x0), .prg_ram_en(r_x1), .prg_wr(r_x2), .chr_a(r_chr_a), .chr_en(r_x3),
-    .chr_wr(r_x4), .ciram_en(r_x5), .ciram_a10(r_x6), .irq(r_irq), .cpu_dout(r_dout), .cpu_doe(r_doe), .snd(r_snd));
+    .chr_wr(r_x4), .ciram_en(r_x5), .ciram_a10(r_x6), .irq(r_irq), .cpu_dout(r_dout), .cpu_doe(r_doe), .snd(r_snd),
+    .pausa(1'b0), .sst(), .snd_we(), .snd_i());
   integer distintas = 0, muestras = 0, no_cero = 0;
   reg comparar = 0;
   // se mira medio ns después del flanco: el FDS cambia con M2 y, si su flanco cae justo en el de clk, el orden de

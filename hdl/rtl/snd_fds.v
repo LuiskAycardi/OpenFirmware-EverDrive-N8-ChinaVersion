@@ -31,7 +31,11 @@ module snd_fds (
     input  wire [7:0] d,
     output reg  [5:0] out,
     output wire [5:0] lee,         // lo que se lee en a: $4040-$407F (onda), $4090 y $4092 (ganancias)
-    output wire [5:0] gan          // ganancia del volumen (0 con la onda parada): para las barras del reproductor NSF
+    output wire [5:0] gan,         // ganancia del volumen (0 con la onda parada): para las barras del reproductor NSF
+    input  wire       pausa,       // modo SS de los save states: todo quieto
+    output reg  [5:0] ss_v_gan, ss_m_gan, ss_m_pos,   // save states: las ganancias, el paso de la tabla del modulador y su
+    output reg  [6:0] ss_cont,                        // contador
+    output reg        ss_onda, ss_tabla               // se puede escribir la onda / la tabla del modulador
 );
 
     reg [5:0]  onda [0:63];
@@ -126,7 +130,7 @@ module snd_fds (
             v_t = 0; m_t = 0; frec = 0; m_frec = 0; cont = 0; m_parado = 0; env_parada = 0;
             onda_parada = 0; escribe_onda = 0; m_pos = 0; o_pos = 0; m_acc = 0; o_acc = 0; mvol = 0;
             general = 8'hE8; out = 0;
-        end else begin
+        end else if (!pausa) begin
             // 1) la escritura del ciclo
             if (wr) begin
                 if (a[7:6] == 2'b01) begin
@@ -200,6 +204,10 @@ module snd_fds (
                 if (suma_o[16]) o_pos = o_pos + 6'd1;
             end
         end
+        // copias sin bloqueo (los mismos registros en la FPGA): quien las lee en esta bajada ve el valor de antes
+        ss_v_gan <= v_gan; ss_m_gan <= m_gan; ss_m_pos <= m_pos; ss_cont <= cont;
+        ss_onda <= escribe_onda; ss_tabla <= m_parado;
     end
+    initial begin ss_v_gan = 0; ss_m_gan = 0; ss_m_pos = 0; ss_cont = 0; ss_onda = 0; ss_tabla = 0; end
 
 endmodule

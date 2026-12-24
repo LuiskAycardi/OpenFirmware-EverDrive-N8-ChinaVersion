@@ -27,9 +27,10 @@
 ;   base   $6000 cabecera (sector 0): +0 "N8ST", +4 versión (2), +5 mapper, +6 byte 8 NES 2.0, +7 cfg (reg 134), +8 CHR de
 ;                8 KiB (0 = CHR-RAM), +9 PRG de 16 KiB, +10 sesión, +11 1 = la APU espiada vale, +16 A, +17 X, +18 Y, +19 S,
 ;                +20/+21 t de la PPU, +22 w (bit 7) y x, +23 $2000, +24 $2001, +32 paleta (32), +64 APU $4000-$401F (32,
-;                espiada), +96 registros del mapper (16), +128 la copia del sonido de expansión (64: VRC6 y VRC7;
-;                $4240-$427F de la M4K)
+;                espiada), +96 registros del mapper (16), +112 la copia del espía (144: $4230-$42BF de la M4K;
+;                VRC6, VRC7, N163, MMC5 y FDS)
 ;          $6100 OAM (256)   $6200 RAM de la consola (2 KiB)   $6A00 nametables (2 KiB, las dos páginas de la CIRAM)
+;          $7200 ExRAM del MMC5 (1 KiB)
 ;   base+1 CHR-RAM (8 KiB)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
 
         .setcpu "6502"
@@ -38,6 +39,7 @@
 
         .import sd_iniciar, sd_leer_sector, sd_escribir_sector
         .importzp sd_lba, sd_ptr, pp
+        .import ovl_cargar, prog_poner, prog_exram
         .import idioma_cargado, opc_bits, temas
         .import __SSRES_LOAD__, __SSRES_RUN__, __SSRES_SIZE__
 
@@ -47,6 +49,7 @@ REGS_TAM  = 96
 OAMB      = $6100
 RAMB      = $6200
 NTB       = $6A00
+EXB       = $7200               ; la ExRAM del MMC5 (1 KiB)
 VAL       = $7E00               ; banco 9 (sector 15 de A, sin uso): el sector 0 de una ranura, para comprobarlo
 ESPERA    = 42                  ; fotogramas con el mensaje (~0,7 s)
 NT0       = $2000
@@ -142,7 +145,9 @@ instalar:
         bne     @tm
         ; la copia de la zona B no vale (es de otro lanzamiento): desde el residente (el overlay corre en el banco 8)
         jsr     r_invalidar
-        rts                             ; (el programa del gancho, la salida y el reg 144 los pone ss.s, overlay 4)
+        ; otra vez el overlay 4 en el banco 8: ahí se quedan durante el juego los programas de reposición (ss_prog.s). Si no se
+        ; puede leer, este lanzamiento va sin save states.
+        jmp     r_programas             ; (el programa del gancho, la salida y el reg 144 los pone ss.s, overlay 4)
 
 txt_lo: .byte   <ss_txt_en, <ss_txt_es, <ss_txt_pt
 txt_hi: .byte   >ss_txt_en, >ss_txt_es, >ss_txt_pt
@@ -156,6 +161,25 @@ r_invalidar:
         sta     HDR
         banco   8
         rts
+
+r_programas:                            ; (en el residente: pisa el overlay 5, desde donde se llama)
+        lda     #OVL_SS
+        jsr     ovl_cargar
+        bcc     :+
+        lda     #144
+        sta     REG_SEL
+        lda     #0
+        sta     REG_DAT
+        sta     REG_SEL
+:       rts
+
+; Z = 1: mapper con la RAM grande (MMC5 y FDS): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás.
+es_grande:
+        lda     r_reg+9
+        cmp     #5
+        beq     :+
+        cmp     #254
+:       rts
 
 ; ---- entrada desde el programa del gancho: modo SS, la pila del juego con el NMI dentro, X e Y en la M4K, A en $43F0
 ss_entrada:
@@ -203,8 +227,10 @@ ss_entrada:
         ldx     #$FF                    ; desde aquí la RAM de la consola es nuestra
         txs
         jsr     leer_reg
+        lda     SS_ACCION               ; (antes de capturar: el programa que saca la ExRAM del MMC5 sale del modo SS y la borra)
+        sta     msg
         jsr     capturar
-        lda     SS_ACCION
+        lda     msg
         cmp     #2
         beq     @cargar
         bcs     @menu
@@ -264,11 +290,11 @@ capturar:
         sta     H_REGS+48,x
         dex
         bpl     @apu
-        ldx     #63                     ; fase 4a: la copia del sonido (la FPGA la llena con las escrituras del juego)
-@snd:   lda     SS_SND,x
-        sta     HDR+128,x
+        ldx     #SS_COPIA_N             ; la copia del espía (la FPGA la llena con las escrituras del juego)
+@snd:   lda     SS_COPIA - 1,x
+        sta     HDR+112 - 1,x
         dex
-        bpl     @snd
+        bne     @snd
         ldx     #7
 @map:   lda     SS_MAP,x
         sta     H_REGS+80,x
@@ -312,6 +338,24 @@ capturar:
         ldy     #32
         jsr     vram_leer
 @sin_chr:
+        lda     r_reg+9                 ; MMC5: la ExRAM, por la RAM de la consola (ya copiada), a los sectores 9 y 10
+        cmp     #5
+        bne     @sin_ex
+        banco   8
+        jsr     prog_exram
+        banco   B_A
+        ldx     #0
+@ex:    lda     $0300,x
+        sta     EXB,x
+        lda     $0400,x
+        sta     EXB+$100,x
+        lda     $0500,x
+        sta     EXB+$200,x
+        lda     $0600,x
+        sta     EXB+$300,x
+        inx
+        bne     @ex
+@sin_ex:
         banco   B_A
         ldx     #3
 @f:     lda     firma_bloque,x
@@ -325,7 +369,11 @@ guardar:
         lda     r_reg+16
         sta     msg_n
         lda     r_reg+4                 ; ¿hay archivo?
-        beq     @solo_ram
+        bne     :+
+        jsr     es_grande               ; (la RAM grande no cabe en la zona B)
+        beq     @err
+        bne     @solo_ram
+:
         lda     #B_A
         sta     area
         jsr     sd_iniciar
@@ -338,8 +386,15 @@ guardar:
         ldx     s_i
         inx
         cpx     #SECTORES
+        bne     :+
+        jsr     es_grande               ; detrás, los bancos 1-3 (sector 48 = 3 x 16: banco 3 + $FE = 1)
+        bne     @hecho
+        ldx     #$FE
+        stx     area
+        ldx     #SECTORES
+:       cpx     #SECT_GRANDE
         bne     @e
-        lda     #ST_GUARDADO
+@hecho: lda     #ST_GUARDADO
         bne     @msg
 @err:   lda     #ST_ERROR_SD
         ldx     #$FF
@@ -374,8 +429,11 @@ cargar:
         lda     #B_A
         sta     area_rest
         lda     r_reg+4
-        beq     @sin_archivo
-        jsr     sd_iniciar
+        bne     :+
+        jsr     es_grande
+        beq     @err
+        bne     @sin_archivo
+:       jsr     sd_iniciar
         bcs     @err
         lda     #B_B
         sta     area
@@ -395,6 +453,15 @@ cargar:
         inx
         cpx     #SECTORES
         bne     @l
+        jsr     es_grande               ; los bancos 1-3: primero, todos al 4 (que no se usa), para ver que se leen; luego, a su sitio
+        bne     @cargado
+        lda     #4
+        jsr     leer_bancos
+        bcs     @err
+        lda     #0
+        jsr     leer_bancos
+        bcs     @err
+@cargado:
         lda     #ST_CARGADO
 @bien:  ldx     #B_B
         stx     area_rest
@@ -426,6 +493,26 @@ cargar:
 @nada:  lda     #ST_NADA_RAM
         sta     msg
         rts
+
+; Los sectores 48-95 de la ranura a los bancos 1-3 (A = 0) o todos al banco A. Acarreo = 1: error.
+leer_bancos:
+        sta     m_i
+        lda     #$FE
+        sta     area
+        ldx     #SECTORES
+@l:     stx     s_i
+        jsr     sector_ptr
+        lda     m_i
+        beq     :+
+        banco_a
+:       jsr     sd_leer_sector
+        bcs     @r
+        ldx     s_i
+        inx
+        cpx     #SECT_GRANDE
+        bcc     @l
+        clc
+@r:     rts
 
 ; A = banco de una cabecera en $6000 (VAL con A = $80 + 9: en $7E00 del banco 9). Acarreo = 0 si es un bloque de la versión 2
 ; de este juego (firma, mapper, byte 8, cfg, CHR y PRG). Deja la ventana en ese banco.
@@ -483,6 +570,12 @@ sector_ptr:
         sta     s_t
         asl                             ; x 32
         adc     s_t                     ; x 48 (acarreo = 0: como mucho 3 x 48 = 144)
+        sta     s_t
+        jsr     es_grande
+        bne     :+
+        asl     s_t                     ; x 96 (como mucho, la ranura 1)
+:       lda     s_t
+        clc
         adc     s_x
         sta     s_t                     ; (hasta 144 + 47 = 191: un byte)
         clc
@@ -1074,11 +1167,11 @@ restaurar:
         jsr     copiar
         lda     area_rest
         banco_a
-        ldx     #63                     ; fase 4a: la copia del sonido a la M4K (para el VRC7 y para el siguiente guardado)
-@snd:   lda     HDR+128,x
-        sta     SS_SND,x
+        ldx     #SS_COPIA_N             ; la copia del espía a la M4K (para ss_prog.s y para el siguiente guardado)
+@snd:   lda     HDR+112 - 1,x
+        sta     SS_COPIA - 1,x
         dex
-        bpl     @snd
+        bne     @snd
         ; la paleta
         lda     #$3F
         sta     PPUADDR
@@ -1129,8 +1222,26 @@ restaurar:
         lda     #$0F
         sta     APU_EST
 @con_apu:
-        jsr     programa_salida
-        lda     ss_tabla                ; MMC2/MMC4 (especial 3): las lecturas de la PPU del modo SS movieron los latches;
+        lda     r_reg+9                 ; MMC5: la ExRAM guardada, a la RAM de la consola (de ahí la coge el programa previo)
+        cmp     #5
+        bne     @sin_ex
+        ldx     #0
+@ex:    lda     EXB,x
+        sta     $0300,x
+        lda     EXB+$100,x
+        sta     $0400,x
+        lda     EXB+$200,x
+        sta     $0500,x
+        lda     EXB+$300,x
+        sta     $0600,x
+        inx
+        bne     @ex
+@sin_ex:
+        banco   8                       ; el mapper (ss_prog.s, en el banco 8)
+        jsr     prog_poner
+        lda     area_rest
+        banco_a
+        lda     ss_especial             ; MMC2/MMC4 (especial 3): las lecturas de la PPU del modo SS movieron los latches;
         cmp     #3                      ; se dejan como estaban leyendo $0FD8/$0FE8 y $1FD8/$1FE8 (antes del scroll)
         bne     @sin_l
         bit     PPUSTATUS
@@ -1235,250 +1346,6 @@ latch:  stx     PPUADDR
         lda     PPUDATA                 ; (la PPU lee esa dirección: el latch la ve)
         rts
 
-; El programa de salida en la M4K desde SS_LISTA: las escrituras del mapper (solo al restaurar la zona B: con la A el mapper no
-; ha visto nada) y el final (Y, X, A y jmp ($FFFA)). Escribe A, X e Y en $43F0-$43F2.
-programa_salida:
-        lda     #<SS_LISTA
-        sta     pp
-        lda     #>SS_LISTA
-        sta     pp+1
-        lda     area_rest
-        cmp     #B_B
-        beq     :+
-        jmp     @fin
-:       lda     ss_tabla                ; especial 4 (VRC7): antes de la tabla, la tabla FM
-        cmp     #4
-        bne     :+
-        jsr     esp_vrc7
-:       ; la tabla del mapper (ss.s la copió a ss_tabla al lanzar; ver tools/bios/ss_mapas.py): por entrada dirección alta,
-        ; baja y origen ($00-$0F byte i, $10-$1F su nibble alto, $40-$7F constante, $80-$8F byte i | dirección baja, en
-        ; dirección alta:00, $C0-$FF byte i de la copia del sonido: +128 del bloque); dirección alta $00 = condición: si (byte del origen & la baja) = 0, salta la entrada siguiente
-        ldx     #0
-        lda     ss_tabla+1
-        sta     m_nuevo
-        beq     @esp
-@e:     lda     ss_tabla+2,x
-        bne     @w
-        ldy     ss_tabla+4,x            ; condición
-        lda     obj+80,y
-        and     ss_tabla+3,x
-        bne     @sig
-        inx                             ; falsa: la siguiente no
-        inx
-        inx
-        dec     m_nuevo
-        beq     @esp
-        bne     @sig
-@w:     sta     e_hi
-        lda     ss_tabla+3,x
-        sta     e_lo
-        lda     ss_tabla+4,x
-        bmi     @hi
-        cmp     #$40
-        bcs     @k
-        and     #$1F
-        cmp     #$10
-        and     #$0F
-        tay
-        lda     obj+80,y
-        bcc     @wr
-        lsr
-        lsr
-        lsr
-        lsr
-        bpl     @wr                     ; (siempre)
-@k:     and     #$3F
-        bpl     @wr                     ; (siempre)
-@hi:    cmp     #$C0
-        bcc     @or
-        and     #$3F                    ; fase 4a: el byte i de la copia del sonido (la ventana está en area_rest)
-        tay
-        lda     HDR+128,y
-        bcs     @wr                     ; (siempre)
-@or:    and     #$0F
-        tay
-        lda     obj+80,y
-        ora     e_lo
-        ldy     #0
-        sty     e_lo
-@wr:    jsr     escritura               ; (no toca X)
-@sig:   inx
-        inx
-        inx
-        dec     m_nuevo
-        bne     @e
-@esp:   lda     ss_tabla                ; lo especial: 1 MMC1 (el serie), 2 MMC3
-        cmp     #1
-        beq     @mmc1
-        cmp     #2
-        bne     :+
-        jmp     @mmc3
-:       jmp     @fin
-@mmc1:  lda     #$80                    ; reinicia el serie
-        sta     e_hi
-        lda     #0
-        sta     e_lo
-        lda     #$80
-        jsr     escritura
-        ldx     #0                      ; control, CHR 0, CHR 1, PRG: cinco bits a $8000, $A000, $C000, $E000
-@m1:    stx     m_i
-        lda     mmc1_dir,x
-        sta     e_hi
-        lda     obj+80,x
-        sta     m_pad
-        ldy     #5
-@m1b:   sty     m_nuevo
-        lda     m_pad
-        and     #1
-        jsr     escritura
-        lsr     m_pad
-        ldy     m_nuevo
-        dey
-        bne     @m1b
-        ldx     m_i
-        inx
-        cpx     #4
-        bne     @m1
-        lda     #$80                    ; los bits que ya tenía el serie: en shift[4 : 5 - cuenta], el primero el más bajo
-        sta     e_hi
-        lda     obj+80+5
-        and     #7
-        beq     @m1x
-        cmp     #5
-        bcs     @m1x
-        sta     m_nuevo                 ; cuenta
-        lda     obj+80+4
-        ldx     #5                      ; desplazar a la derecha 5 - cuenta
-@d:     cpx     m_nuevo
-        beq     @d2
-        lsr
-        dex
-        bne     @d
-@d2:    sta     m_pad
-@m1c:   lda     m_pad
-        and     #1
-        jsr     escritura
-        lsr     m_pad
-        dec     m_nuevo
-        bne     @m1c
-@m1x:   jmp     @fin
-@mmc3:  ldx     #0                      ; R0-R7: $8000 = (lo que había) & $E0 | i, $8001 = Ri
-@m3:    stx     m_i
-        lda     #$80
-        sta     e_hi
-        lda     #0
-        sta     e_lo
-        lda     obj+88
-        and     #$E0
-        ora     m_i
-        jsr     escritura
-        inc     e_lo
-        ldx     m_i
-        lda     obj+80,x
-        jsr     escritura
-        ldx     m_i
-        inx
-        cpx     #8
-        bne     @m3
-        ldx     #0                      ; $8000, $A000, $A001, $C000 (latch), $C001 (recarga), $E000/$E001
-@m3b:   stx     m_i
-        lda     mmc3_hi,x
-        sta     e_hi
-        lda     mmc3_lo,x
-        sta     e_lo
-        ldy     mmc3_src,x
-        lda     obj+80,y
-        jsr     escritura
-        ldx     m_i
-        inx
-        cpx     #5
-        bne     @m3b
-        lda     #$E0
-        sta     e_hi
-        lda     obj+92
-        and     #1
-        sta     e_lo
-        jsr     escritura
-@fin:   ldy     #0                      ; el final
-@t:     lda     salida_fin,y
-        sta     (pp),y
-        iny
-        cpy     #salida_fin_n
-        bne     @t
-        ldx     #2
-@axy:   lda     obj,x
-        sta     SS_A,x
-        dex
-        bpl     @axy
-        rts
-
-; Especial 4 (VRC7), antes de la tabla: $E000 = 0 (quita el silencio: con D6 el chip ignora el puerto FM), la tabla FM entera
-; ($9010 = i, $9030 = M4K[$4240 + i], i = 0-$3F) y el índice FM de lo guardado. Después, la tabla repone $E000 y lo demás.
-esp_vrc7:
-        lda     #$E0
-        sta     e_hi
-        lda     #0
-        sta     e_lo
-        jsr     escritura
-        ldy     #vrc7_fm_n - 1
-@c:     lda     vrc7_fm,y
-        sta     (pp),y
-        dey
-        bpl     @c
-        lda     pp
-        clc
-        adc     #vrc7_fm_n
-        sta     pp
-        lda     #$90
-        sta     e_hi
-        lda     #$10
-        sta     e_lo
-        lda     obj+80+15
-        jmp     escritura
-
-; Solo los 26 registros que existen ($00-$07, $10-$15, $20-$25, $30-$35): $x9-$xF son espejos de $x0-$x6 en el chip (como
-; emu2413/Mesen2 y nuestro vrc7_fm.v) y escribir ahí los ceros de la copia pisaba $30-$35 con instrumento 0 y volumen 0 (el
-; máximo): el audio saturaba al cargar (Lagrange Point en la Famicom, 23-12-2026). $08-$0F tampoco ($0F es el registro de prueba).
-vrc7_fm:        ; ldx #0 / @l: txa / and #$0F / cmp #6 / bcc @s / cpx #8 / bcs @n / @s: stx $9010 / lda $4240,x / sta $9030
-                ; @n: inx / cpx #$40 / bne @l
-        .byte   $A2, $00, $8A, $29, $0F, $C9, $06, $90, $04, $E0, $08, $B0, $09
-        .byte   $8E, $10, $90, $BD, $40, $42, $8D, $30, $90, $E8, $E0, $40, $D0, $E7
-vrc7_fm_n = * - vrc7_fm
-
-mmc1_dir: .byte $80, $A0, $C0, $E0
-mmc3_hi:  .byte $80, $A0, $A0, $C0, $C0
-mmc3_lo:  .byte $00, $00, $01, $00, $01
-mmc3_src: .byte 8, 9, 10, 11, 11
-
-; «lda #A / sta e_hi:e_lo» en (pp), que avanza.
-escritura:
-        ldy     #1
-        sta     (pp),y
-        dey
-        lda     #$A9                    ; lda #
-        sta     (pp),y
-        ldy     #2
-        lda     #$8D                    ; sta abs
-        sta     (pp),y
-        iny
-        lda     e_lo
-        sta     (pp),y
-        iny
-        lda     e_hi
-        sta     (pp),y
-        lda     pp
-        clc
-        adc     #5
-        sta     pp
-        rts
-
-salida_fin:
-        ldy     SS_Y
-        ldx     SS_X
-        lda     SS_A
-        jmp     ($FFFA)
-salida_fin_n = * - salida_fin
-
 firma_bloque: .byte "N8ST"
 
         .segment "SSBSS"
@@ -1514,7 +1381,6 @@ m_nuevo:    .res 1
 m_ocup:     .res 4
 tema:       .res 4              ; fondo, texto, fila elegida, línea de información (el tema del OS)
 espera:     .res 1              ; soltar: fotogramas que quedan
-ss_tabla:   .res 2 + 3 * 35     ; la tabla de reposición del mapper (ss.s la escribe al lanzar): la última, fuera de lo que
-                                ; `instalar` copia en páginas enteras desde SSRES
-        .export ss_tabla
-        .assert ss_tabla >= __SSRES_RUN__ + ((__SSRES_SIZE__ + 255) & $FF00), lderror, "ss_tabla dentro de la copia del residente"
+e_modo:     .res 1              ; ss_prog.s: 0 los previos, 1 la salida
+ss_especial: .res 1             ; lo especial del mapper (ss_mapas.py)
+        .export obj, r_reg, area_rest, m_i, m_pad, m_nuevo, e_lo, e_hi, e_modo, ss_especial

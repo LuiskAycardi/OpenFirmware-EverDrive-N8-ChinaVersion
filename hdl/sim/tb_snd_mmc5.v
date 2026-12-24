@@ -2,7 +2,7 @@
 module tb_snd_mmc5;
 reg [14:0] cpu_a=0;reg [7:0] cpu_d=0;reg romsel_n=1,cpu_rw=1,m2=0,rst=1;
 wire [9:0] snd;wire [7:0] cpu_dout,cpu_doe;wire irq;
-snd_mmc5 dut(cpu_a,cpu_d,romsel_n,cpu_rw,m2,rst,snd,cpu_dout,cpu_doe,irq);
+snd_mmc5 dut(cpu_a,cpu_d,romsel_n,cpu_rw,m2,rst,snd,cpu_dout,cpu_doe,irq,1'b0,,);
 task cycle;begin m2=0;#280;m2=1;#280;m2=0;#1;end endtask
 task wr(input[14:0] a,input[7:0] d);begin cpu_a=a;cpu_d=d;romsel_n=1;cpu_rw=0;cycle;cpu_rw=1;cpu_a=0;end endtask
 task check(input condition,input[8*70-1:0] msg);begin if(!condition)$fatal(1,"%s",msg);end endtask

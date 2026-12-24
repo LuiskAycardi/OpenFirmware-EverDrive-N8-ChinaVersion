@@ -61,7 +61,11 @@ module mapper_n163 (
     output wire        irq,
     output wire [7:0]  cpu_dout,
     output wire [7:0]  cpu_doe,
-    output wire [9:0]  snd
+    output wire [9:0]  snd,
+    input  wire        pausa,         // modo SS de los save states: contador de IRQ y sonido quietos
+    output wire [127:0] sst,          // save states (ss_motor.v, tools/bios/ss_mapas.py): los registros tal como el OS los repone
+    output wire        snd_we,         // el espía: esta escritura va a la copia, $4200 + snd_i (ss_motor.v)
+    output wire [7:0]  snd_i
 );
 
     // ================================================================ registros (dominio M2)
@@ -133,11 +137,11 @@ module mapper_n163 (
                 endcase
             end
             // 2) pulso (inicio del ciclo siguiente)
-            if (t_cnt[15] && t_cnt[14:0] != 15'h7FFF) begin
+            if (!pausa && t_cnt[15] && t_cnt[14:0] != 15'h7FFF) begin
                 t_cnt = t_cnt + 16'd1;
                 if (t_cnt[14:0] == 15'h7FFF) t_pend = 1'b1;
             end
-            if (!snd_off) begin
+            if (!snd_off && !pausa) begin
                 if (upd_div == 4'd14) begin upd_div <= 4'd0; upd_tgl <= ~upd_tgl; end
                 else upd_div <= upd_div + 4'd1;
             end
@@ -145,6 +149,16 @@ module mapper_n163 (
         end
     end
     assign irq = irq_pend;
+
+    // ================================================================ save states (ss_motor.v)
+    // Con la IRQ pendiente el contador sale un paso antes ($xFFE): al reponerlo, la IRQ vuelve a saltar.
+    assign sst = {chr7, chr6, chr5, chr4, chr3, chr2, chr1, chr0,
+                  4'd0, nt_set, cnt[15:8], cnt[7:1], cnt[0] & ~irq_pend, autoinc, ram_pos, wp,
+                  2'd0, p2, hi_nt_off, lo_nt_off, p1, 1'b0, snd_off, p0};
+    // la RAM interna ($4800) a $4240 + posición y los registros de las nametables a $4230-$4233
+    wire   w_nt   = rom_wr && cpu_a[14:13] == 2'b10;
+    assign snd_we = w4800 || w_nt;
+    assign snd_i  = w4800 ? {ram_pos[6], ~ram_pos[6], ram_pos[5:0]} : {6'b001100, cpu_a[12], half};
 
     // ================================================================ RAM interna (doble puerto, clk)
     // puerto A: CPU (escrituras de $4800 y lectura continua de la posición actual); puerto B: motor de sonido

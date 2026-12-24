@@ -40,8 +40,12 @@
 //    página de la última DMA de la OAM ($4014) en $43FC y bit 7 de $43FD = vista: el OS saca la OAM de la RAM en vez de
 //    leer $2004, que antes de la PPU G no vale.
 // 9. Fase 4a: copia de los registros de sonido de expansión que no se pueden leer (VRC6, VRC7): el mapper avisa con
-//    snd_we/snd_i en cada escritura que su chip acepta y aquí se guarda el dato en $4240 + índice (64 bytes). Es solo
-//    escuchar el bus, como los demás espías: la FPGA no conduce nada ni toca el NMI.
+//    snd_we/snd_i en cada escritura que su chip acepta y aquí se guarda el dato en $4200 + snd_i. Es solo escuchar el bus,
+//    como los demás espías: la FPGA no conduce nada ni toca el NMI. Fase 4b: la copia son 144 bytes, $4230-$42BF (Namco
+//    163, MMC5 y FDS, con sus registros que no se exportan; VRC6 y VRC7, en $4240-$427F).
+// 10. Fase 4b: el programa previo. Un programa de la M4K puede salir del modo SS ($43F6), escribir en el mapper y volver a
+//    entrar ($43F5): est sigue en SONDEO. En el gancho, fuera del modo SS, solo se puede escribir $4300-$43FF (el FDS tiene
+//    registros en $42xx).
 //
 // Mapa de $4200-$43FF (la M4K, 512 bytes; la CPU la lee en el gancho, en el modo SS y en el modo OS):
 //   $4200-$43BF  RAM: programas del gancho y de salida y lo que el OS quiera (escritura en el modo OS, en el gancho y
@@ -49,8 +53,9 @@
 //   $43C0-$43DF  la APU espiada ($4000-$401F; solo valen $4000-$4017)
 //   $43E0 t[7:0]  $43E1 t[14:8]  $43E2 bit 7 = w, bits 2-0 = x  $43E3 $2000  $43E4 $2001
 //   $43E5 estado: bit 0 = modo SS, bits 2-1 = est, bit 3 = gancho armado, bit 4 = reg 144 bit 0
-//   $43E6 versión del motor (5)  $43E7 $A5   $43E8-$43EF y $43D8-$43DF registros del mapper
-//   $4240-$427F los registros de sonido de expansión (copia, fase 4a: el OS la llena de ceros al lanzar)
+//   $43E6 versión del motor (6)  $43E7 $A5   $43E8-$43EF y $43D8-$43DF registros del mapper
+//   $4230-$42BF los registros de sonido de expansión y otros del mapper (copia: el OS le pone los valores de encendido al
+//   lanzar)
 //   $42E0-$42FF la paleta del juego (copia: el OS la llena de $FF al lanzar)   $43FC página de la DMA de la OAM, $43FD bit 7
 //   = la DMA se vio   $43E5 bits 6-5 = 11 (el espía, siempre desde la v5)
 //   $43F8 acción (0, 1 guardar, 2 cargar, 3 menú)
@@ -70,7 +75,7 @@ module ss_motor (
     input  wire [7:0]  ss_cfg,      // reg 144: bit 0 = save states activos (bit 1: sin uso desde la v5)
     input  wire [127:0] map_exp,    // registros del mapper: byte i = $43E8 + i (8-15: $43D8 + i - 8)
     input  wire        snd_we,      // fase 4a: el mapper escribe un registro de sonido en este ciclo (válido al bajar M2)
-    input  wire [5:0]  snd_i,       //   su índice ($4240 + índice); el dato es cpu_d
+    input  wire [7:0]  snd_i,       //   su sitio en la copia ($4200 + snd_i; $30-$BF); el dato es cpu_d
 
     output reg         ss_os,       // modo SS: mapa de la CPU del OS y CPLD en 11
     output wire [7:0]  dout,
@@ -243,7 +248,7 @@ module ss_motor (
 
     // ------------------------------------------------------------ M4K (512 x 8, en el dominio de clk)
     // La escritura se toma en la bajada de M2 (dirección y dato) y se hace en la M4K 2-3 ciclos de clk después.
-    wire we_cpu = a_m4k && wr && (os_mode || ss_os || est == SONDEO || (est == VECTOR && vhi));
+    wire we_cpu = a_m4k && wr && (os_mode || ss_os || (cpu_a[8] && (est == SONDEO || (est == VECTOR && vhi))));
     wire we_apu = (juego || os_mode) && a_apu && wr;
     // la copia de la paleta: $3F10/$3F14/$3F18/$3F1C son $3F00/$3F04/$3F08/$3F0C (como en la PPU)
     wire we_pal = juego && a_ppu && wr && cpu_a[2:0] == 3'd7 && v[13:8] == 6'h3F;
@@ -254,7 +259,7 @@ module ss_motor (
     reg        wq_t;
     initial begin wq_a = 9'd0; wq_d = 8'd0; wq_t = 1'b0; end
     always @(negedge m2) if (we_cpu || we_apu || we_pal || we_snd) begin
-        wq_a <= we_apu ? {4'b1110, cpu_a[4:0]} : we_pal ? {4'b0111, pal_i} : we_snd ? {3'b001, snd_i} : cpu_a[8:0];
+        wq_a <= we_apu ? {4'b1110, cpu_a[4:0]} : we_pal ? {4'b0111, pal_i} : we_snd ? {1'b0, snd_i} : cpu_a[8:0];
         wq_d <= cpu_d;
         wq_t <= !wq_t;
     end
@@ -283,7 +288,7 @@ module ss_motor (
             4'h3: reg_q = r2000;
             4'h4: reg_q = r2001;
             4'h5: reg_q = {3'b011, ss_cfg[0], armado, est, ss_os};     // (bits 6-5: el espía siempre, desde la v5)
-            4'h6: reg_q = 8'h05;
+            4'h6: reg_q = 8'h06;
             4'h7: reg_q = 8'hA5;
             default: reg_q = map_exp[{cpu_a[2:0], 3'b000} +: 8];
         endcase

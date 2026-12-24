@@ -452,15 +452,19 @@ for n in (FASE3 + ['79n'])[k_::n_]:
     m.correr(3000)
     def azar(k):
         for _ in range(k):
-            a_, msk = rnd.choice(gen_ss_mapas.DIRS[n])
+            a_, msk, *mas = rnd.choice(gen_ss_mapas.DIRS[n])
             if a_ == 'P':                       # una lectura de la PPU (los latches del MMC2/MMC4)
                 m.mapa.ppu_leer(msk)
                 continue
             v_ = rnd.randrange(256) & (0xFF if msk is None else msk)
-            m.mapper_escribir(a_, v_)
+            m.mapper_escribir(a_, v_ | (mas[0] if mas else 0))
+    if n == 19:                                 # (las cuatro nametables, escritas al empezar, como los juegos)
+        for i in range(4):
+            m.mapper_escribir(0xC000 + 0x800 * i, 0xE0 + i)
     azar(60)
     guardado = m.mapa.exportar()
-    snd_g = list(m.m4k[0x40:0x80])              # fase 4a: la copia del sonido que ve el espía
+    snd_g = list(m.m4k[0x30:0xC0])              # la copia del espía
+    ex_g = bytes(m.mapa.exram) if n == 5 else None
     fotogramas(m, 5)
     pulsar(m, 0x14)
     igual = lambda: ss_mapas.comparables(n, m.mapa.exportar()) == ss_mapas.comparables(n, guardado)
@@ -468,13 +472,23 @@ for n in (FASE3 + ['79n'])[k_::n_]:
     azar(40)
     fotogramas(m, 5)
     n0 = len(m.map_escrituras)
+    ahora = m.mapa.exportar()
     pulsar(m, 0x18)
-    esperadas = ss_mapas.reponer(n, guardado, snd_g)
-    hechas = [e for e in m.map_escrituras[n0:] if e[0] >= 0x8000 or e[0] < 0x6000 or e in esperadas]
+    if n == 5:
+        n0 += 1026                              # la captura al entrar: $5104 = 2, 1 KiB de la ExRAM y $5104 otra vez
+    esperadas = [e for e in ss_mapas.reponer(n, guardado, snd_g, ahora=ahora, exram=ex_g) if e[0] >= 0x4000]
+    hechas = [e for e in m.map_escrituras[n0:] if (e[0] >= 0x8000 or e[0] < 0x6000 or e in esperadas)
+              and not 0x4300 <= e[0] < 0x4400]          # (el 254 también ve las del gancho en la M4K: no hace nada con ellas)
+    if n == 254:                                # las de relleno de $4088 (hasta el paso guardado): vale cualquier dato
+        k = (guardado[12] - ahora[12] >> 1) & 31
+        i4088 = [i for i, e in enumerate(hechas) if e[0] == 0x4088][:k]
+        for i in i4088:
+            hechas[i] = (0x4088, 0)
     comprobar(ok1 and igual() and hechas[:len(esperadas)] == esperadas,
               f'{nom}: guardar no toca el mapper y cargar lo repone con su tabla ({len(esperadas)} escrituras)'
               + ('' if ok1 and igual() and hechas[:len(esperadas)] == esperadas else
-                 f' {ok1} {igual()} {guardado} {m.mapa.exportar()} {hechas[:6]} {esperadas[:6]}'))
+                 f' {ok1} {igual()} {guardado} {m.mapa.exportar()} ' +
+                 str(next(((i, x, y) for i, (x, y) in enumerate(zip(hechas, esperadas)) if x != y), (len(hechas), len(esperadas))))))
 Maquina.NES_APU_CIEGA = False
 
 # ================================================================== 10c. fase 4a: VRC6 (24, 26) y VRC7 (85) con su sonido
@@ -544,13 +558,13 @@ for n in (24, 26, 85):
     comprobar(m.mapa.cnt == 0x30 and m.mapa.reload == 0x77 and m.mapa.ctl == 3,
               f'{nom}: cargar: el contador de IRQ exacto ({m.mapa.cnt:02X}, recarga {m.mapa.reload:02X}, control {m.mapa.ctl})')
     comprobar(list(m.m4k[0x40:0x80]) == snd_g, f'{nom}: cargar: la copia del sonido vuelve a la M4K (para el siguiente guardado)')
-    esp = ss_mapas.reponer(n, guardado, snd_g)
-    comprobar(hechas[:len(esp)] == esp, f'{nom}: el programa de salida hace las {len(esp)} escrituras del modelo')
+    esp = ss_mapas.reponer(n, guardado, [0] * 16 + snd_g + [0] * 64)
+    comprobar(hechas[:len(esp)] == esp, f'{nom}: los programas hacen las {len(esp)} escrituras del modelo')
     if n != 85:
         ult = {}
         for a_, v_ in hechas:
             ult[a_] = v_
-        quiere = {e[1]: snd_g[e[2][1]] for e in ss_mapas.tabla(n) if e[0] == 'w' and e[2][0] == 's'}
+        quiere = {e[1]: snd_g[e[2][1] - 0x40] for e in ss_mapas.tabla(n) if e[0] == 'w' and e[2][0] == 's'}
         comprobar(len(quiere) == 10 and all(ult.get(a_) == v_ for a_, v_ in quiere.items()),
                   f'{nom}: los 10 registros de sonido repuestos en sus direcciones ({len(quiere)})')
     else:
@@ -562,6 +576,172 @@ for n in (24, 26, 85):
     fotogramas(m, 3)
     pulsar(m, 0x14)
     comprobar(list(bloque_sd(m, sst_n)[128:192]) == snd_g, f'{nom}: guardar otra vez tras cargar: la copia sigue siendo la misma')
+
+# ================================================================== 10d. fase 4b: Namco 163, MMC5 y FDS, lo que no se exporta
+# La RAM interna del N163, la ExRAM y los registros del MMC5, la onda y la tabla del modulador del FDS y, en el 5 y el 254, los
+# bancos 1-3 de la PRG-RAM (ranuras de 96 sectores: el archivo tiene 2).
+import copy                          # noqa: E402
+def interno(m, n):
+    mo = m.mapa
+    if n == 19:
+        return (mo.nt, mo.pos, mo.wp, m.m4k[0x30:0xC0])
+    if n == 5:
+        # ($5003/$5007 de un canal callado no se reponen: volverían a disparar la nota)
+        return ({k: v for k, v in mo.reg.items() if v and not (k in (0x5003, 0x5007) and not mo.suena[k >> 2 & 1])}, mo.hi, mo.chr, mo.chr_hi, mo.enabled, mo.suena, bytes(mo.exram), m.m4k[0x30:0xC0])
+    return (m.m4k[0x30:0xC0], mo.vg, mo.mg, mo.cont, mo.mpos, mo.mir, mo.vent, mo.cara, mo.rec)
+img10d = imagen('ss10d.img', {f'M{n}.NES': rom_sin_prgram(n) for n in (5, 19, 254)}, states=True)
+for n in (5, 19, 254):
+    rnd = random.Random(f'ss10d {n}')
+    nom, sst_n = f'M{n}.NES', f'EDFC/STATES/M{n}.sst'
+    m, _ = arrancar(img10d)
+    lanzar(m, f'M{n}')
+    comprobar(m.mapper == n and m.fpga.get(144) == 1 and list(m.m4k[0x30:0xC0]) == ss_mapas.copia_vacia(n),
+              f'{nom}: lanzado con el motor y la copia como la deja el encendido del chip')
+    grande = n != 19
+    comprobar(ss_reg(m)[17] == (2 if grande else 4) and ss_reg(m)[4] == 1, f'{nom}: ranuras del archivo: {ss_reg(m)[17]}')
+    m.correr(3000)
+    def lio(k):
+        for _ in range(k):
+            a_, msk, *mas = rnd.choice(gen_ss_mapas.DIRS[n])
+            m.mapper_escribir(a_, (rnd.randrange(256) & (0xFF if msk is None else msk)) | (mas[0] if mas else 0))
+        if n == 19:
+            m.mapper_escribir(0xF800, 0x80)
+            for i in range(128):
+                m.mapper_escribir(0x4800, rnd.randrange(256))
+            m.mapper_escribir(0xF800, 0x80 | rnd.randrange(128))
+            for _ in range(rnd.randrange(1, 9)):
+                m.mapper_escribir(0x4800, rnd.randrange(256))
+            for i in range(4):
+                m.mapper_escribir(0xC000 + 0x800 * i, rnd.randrange(256))
+        elif n == 5:
+            m.mapper_escribir(0x5104, 2)
+            for i in range(1024):
+                m.mapper_escribir(0x5C00 + i, rnd.randrange(256))
+            m.mapper_escribir(0x5104, rnd.randrange(4))
+        else:
+            m.mapper_escribir(0x4023, 3)
+            m.mapper_escribir(0x4087, 0x80)
+            for i in range(32 + rnd.randrange(32)):
+                m.mapper_escribir(0x4088, rnd.randrange(8))
+            m.mapper_escribir(0x4089, 0x80)
+            for i in range(64):
+                m.mapper_escribir(0x4040 + i, rnd.randrange(64))
+            m.mapper_escribir(0x4089, 0x02)
+        m.prgram[0x2000:0x8000] = rnd.randbytes(0x6000)
+    def al_juego():                             # (lo que cambian los NMI del juego de prueba no cuenta)
+        return copy.deepcopy(interno(m, n)), ss_mapas.comparables(n, m.mapa.exportar()), bytes(m.prgram[0x2000:0x8000])
+    for vuelta, ranura in ((1, 0), (2, 1)):
+        m.prgram[0x10170] = ranura              # SS_REG+16
+        lio(80)
+        g = al_juego()
+        fotogramas(m, 5)
+        pulsar(m, 0x14)
+        comprobar(al_juego() == g, f'{nom} ({vuelta}): guardar en la ranura {ranura + 1} no cambia nada del cartucho')
+        sst = bloque_sd(m, sst_n)
+        o = ranura * (96 if grande else 48) * 512
+        comprobar(sst[o:o + 4] == b'N8ST' and bytes(sst[o + 112:o + 256]) == bytes(m.m4k[0x30:0xC0]),
+                  f'{nom} ({vuelta}): el bloque en el sector {o // 512} del .sst, con la copia de 144 bytes')
+        if grande:
+            comprobar(sst[o + 0x6000:o + 0xC000] == g[2], f'{nom} ({vuelta}): los bancos 1-3 de la PRG-RAM detrás (sectores 48-95)')
+        if n == 5:
+            comprobar(sst[o + 0x1200:o + 0x1600] == g[0][6], f'{nom} ({vuelta}): la ExRAM en los sectores 9 y 10')
+        lio(60)
+        if not grande:
+            m.prgram[0x2000:0x8000] = g[2]      # (en el 19 esos bancos no se guardan)
+        comprobar(al_juego() != g, f'{nom} ({vuelta}): antes de cargar, todo distinto')
+        fotogramas(m, 5)
+        ram = m.ram[0x300:0x700]
+        pulsar(m, 0x18)
+        h = al_juego()
+        comprobar(h == g, f'{nom} ({vuelta}): cargar repone los registros, las memorias del chip y la PRG-RAM'
+                  + ('' if h == g else f' {[i for i in range(len(g[0])) if g[0][i] != h[0][i]]} {g[1]} {h[1]} {g[2] == h[2]}'
+                  + (f' {set(g[0][0].items()) ^ set(h[0][0].items())}' if n == 5 else '')))
+        comprobar(m.ram[0x300:0x700] == ram, f'{nom} ({vuelta}): y la RAM de la consola queda como estaba')
+    if grande:                                  # sin archivo no hay sitio en la PRG-RAM: error, y el juego sigue igual
+        m.prgram[0x10164] = 0
+        g = al_juego()
+        for c_ in (0x14, 0x18):
+            fotogramas(m, 5)
+            fotogramas(m, 3, c_)
+            p_ = pantalla_ss(m)
+            acabar(m)
+            comprobar('Error de la SD' in p_ and al_juego() == g, f'{nom}: sin archivo, {"guardar" if c_ == 0x14 else "cargar"}: «Error de la SD»')
+        m.prgram[0x10164] = 1
+        m.prgram[0x10170] = 0                   # un sector ilegible en los bancos 1-3: no se ha tocado nada
+        lba = int.from_bytes(m.prgram[0x10165:0x10169], 'little') + 80
+        class SDrota(m.sd.__class__):
+            def _datos(self, b):
+                return [0xFF, 0x08] if b == lba else super()._datos(b)      # testigo de error
+        m.sd.__class__ = SDrota
+        g = al_juego()
+        fotogramas(m, 5)
+        fotogramas(m, 3, 0x18)
+        p_ = pantalla_ss(m)
+        acabar(m)
+        comprobar('Error de la SD' in p_ and al_juego() == g, f'{nom}: cargar con un sector ilegible en los bancos 1-3: error y todo como estaba')
+# el overlay 4 no se puede volver a leer al final del lanzamiento: el juego se lanza sin save states
+m, _ = arrancar(img10d)
+class SDmala(m.sd.__class__):
+    veces = 0
+    def _datos(self, b):
+        d = super()._datos(b)
+        if bytes(d[3:7]) == b'N8OV' and d[7] == 4:
+            SDmala.veces += 1
+            if SDmala.veces == 2:
+                d[3] = 0
+        return d
+m.sd.__class__ = SDmala
+ok = lanzar(m, 'M19')
+comprobar(ok and SDmala.veces == 2 and not m.fpga.get(144, 0) & 1, 'sin el overlay 4 en el banco 8: el juego se lanza sin save states')
+
+# un disco FDS (fds_ovl.s encadena el overlay de los save states)
+import zlib                          # noqa: E402
+sys.path.insert(0, str(RAIZ / 'tools/fds'))
+import fds as fdsmod                 # noqa: E402
+def con_crc(datos, objetivo):
+    """datos con sus 4 primeros bytes cambiados para que el CRC32 sea el objetivo (lineal: eliminación de Gauss)."""
+    d = bytearray(datos)
+    d[:4] = bytes(4)
+    base, filas = zlib.crc32(d), {}
+    for b in range(32):
+        e = bytearray(d)
+        e[b // 8] ^= 1 << b % 8
+        v, k = zlib.crc32(e) ^ base, 1 << b
+        while v:
+            h = v.bit_length()
+            if h not in filas:
+                filas[h] = (v, k)
+                break
+            v, k = v ^ filas[h][0], k ^ filas[h][1]
+    x, meta = 0, base ^ objetivo
+    for h in sorted(filas, reverse=True):
+        if meta.bit_length() == h:
+            meta, x = meta ^ filas[h][0], x ^ filas[h][1]
+    d[:4] = x.to_bytes(4, 'little')
+    assert zlib.crc32(d) == objetivo
+    return bytes(d)
+b1 = bytes([1]) + fdsmod.FIRMA + b'\x01SSP ' + bytes([1, 0, 0, 0, 0, 0x0F]) + bytes([0xFF] * 5)
+b1 += bytes(56 - len(b1))
+cara = b1 + bytes([2, 1, 3, 0, 0]) + b'PROGRAMA' + bytes([0x00, 0x60, 0x00, 0x04, 0, 4]) + bytes(1024)
+cara += bytes(fdsmod.CARA - len(cara))
+bios_crc = [c for c, b in fdsmod.BIOS.items() if b[1] == 'si'][0]
+bios_f = con_crc(bytes((i * 101 + 3) & 0xFF for i in range(8192)), bios_crc)      # datos propios, no la BIOS
+mr = bytearray(maprout)
+mr[254] = 254
+(t / 'edfc/MAPROUT.BIN').write_bytes(mr)
+img10f = imagen('ss10f.img', {'DISCO.fds': cara, 'EDFC/DISKSYS.ROM': bios_f, 'EDFC/MAPS/254.RBF': rbf100}, states=True)
+(t / 'edfc/MAPROUT.BIN').write_bytes(maprout)
+for ss in (1, 0):
+    m, _ = arrancar(img10f, ss)
+    ok = lanzar(m, 'DISCO')
+    if not ok:
+        ok = m.correr(40_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000) == 'parada'
+    comprobar(ok and m.mapper == 254 and m.fpga.get(144, 0) & 1 == ss and m.prgram[0x10180:0x10184] == b'N8FD',
+              f'disco FDS con «Save states» en {"Sí" if ss else "No"}: se lanza con su marca N8FD (reg 144 = {m.fpga.get(144)})')
+    if ss:
+        comprobar(ss_reg(m)[:5] == b'N8SS\x01' and ss_reg(m)[9] == 254 and ss_reg(m)[17] == 2
+                  and leer_archivo(m, 'EDFC/STATES/DISCO.sst') is not None,
+                  f'disco FDS: EDFC/STATES/DISCO.sst con 2 ranuras ({ss_reg(m).hex()})')
 
 # ================================================================== 11. mensajes, ranuras y el menú dentro del juego
 img11 = imagen('ss11.img', {'JUEGO.NES': rom_juego(0)}, states=True)

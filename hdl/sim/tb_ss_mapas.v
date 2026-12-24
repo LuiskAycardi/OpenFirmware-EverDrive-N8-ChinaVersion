@@ -87,7 +87,10 @@ module tb_ss_mapas;
         end
     endtask
 
+    integer partes, parte;
     initial begin
+        if (!$value$plusargs("partes=%d", partes)) partes = 1;
+        if (!$value$plusargs("parte=%d", parte)) parte = 0;
         repeat (4) cpu_read(16'h0000);
 `include "ss_mapas_vec.vh"
 
