@@ -18,8 +18,9 @@
 //    (Hasta la v4 el gancho iba en cada NMI con un sondeo que leía el mando: 63-95 ciclos por fotograma, los temblores
 //    de Battletoads y otros, issues #32, #34, #36.)
 // 3. No rompe la lectura del mando del juego: espía el strobe ($4016 escrito, sin mirar el dato) y cuenta las lecturas
-//    de $4016/$4017; si el juego está a mitad de leer el mando, ese NMI va sin gancho. Un strobe sin lecturas hasta el NMI
-//    (Battletoads escribe $4016 al arrancar y no lee el mando en 20 s) quita el gancho de ese NMI solo.
+//    de $4016/$4017; si el juego está a mitad de leer el mando, ese NMI va sin gancho. A los 255 ciclos sin tocarlo ya no
+//    está a mitad: hay strobes sin lecturas (Battletoads, al arrancar) y lecturas que se quedan en la cuarta, la de Start
+//    (Metroid del FDS, en cada fotograma).
 // 4. Para guardar o cargar, el programa del gancho escribe $43F5: «modo SS» (ss_os). La CPU ve el mapa del OS (su imagen en la
 //    PRG-RAM en $8000, la ventana $6000 con el reg 129, la de $4800 con el 128), el CPLD pasa al modo 11 (la SD) y los
 //    regs 128-130 aceptan escrituras; el mapper del juego NO se resetea y la PPU sigue con el mapa del juego, salvo las
@@ -109,6 +110,7 @@ module ss_motor (
     reg  [2:0]  vcnt;               // VECTOR: lecturas que no son del vector (DMA del DMC)
     reg         pend;               // el juego escribió $4016 (strobe) y aún no leyó los 8 bits de $4016
     reg  [3:0]  n16, n17;           // lecturas de $4016/$4017 desde el último strobe (se quedan en 8)
+    reg  [7:0]  calma;              // ciclos desde el último acceso del juego a $4016/$4017 (se queda en 255)
     reg  [7:0]  sh, pad_ant, accion;
     reg         igual;              // el byte del mando de esta lectura es el mismo que el de la anterior
     reg  [7:0]  r2000, r2001;
@@ -120,7 +122,7 @@ module ss_motor (
     reg         oam_ok, oam_dma, oam_st;
 
     initial begin
-        est = REPOSO; ss_os = 1'b0; vhi = 1'b0; vcnt = 3'd0; pend = 1'b0; n16 = 4'd0; n17 = 4'd0;
+        est = REPOSO; ss_os = 1'b0; vhi = 1'b0; vcnt = 3'd0; pend = 1'b0; n16 = 4'd0; n17 = 4'd0; calma = 8'd0;
         sh = 8'd0; pad_ant = 8'd0; accion = 8'd0; igual = 1'b0;
         r2000 = 8'd0; r2001 = 8'd0; t = 15'd0; x = 3'd0; w = 1'b0;
         v = 14'd0; oam_pag = 8'd0; oam_cand = 8'd0; oam_ok = 1'b0; oam_dma = 1'b0; oam_st = 1'b0;
@@ -129,7 +131,7 @@ module ss_motor (
     wire juego  = !os_mode && !ss_os && est == REPOSO;    // el juego corre: espías y lectura del mando
     // v5: el CPLD en el modo 00 en las lecturas de $4016 del juego (n8_top.v pone la condición del ciclo)
     assign espia00 = juego && !mem_off && ss_cfg[0];
-    wire mando_ok = !pend && (n16 == 4'd0 || n16 == 4'd8) && (n17 == 4'd0 || n17 == 4'd8);
+    wire mando_ok = (&calma) || (!pend && (n16 == 4'd0 || n16 == 4'd8) && (n17 == 4'd0 || n17 == 4'd8));
     // solo se engancha el NMI con una acción pendiente (la armó la lectura del mando del propio juego)
     wire armado = ss_cfg[0] && !os_mode && !ss_os && mando_ok && accion != 8'd0;
     wire bit_mando = cpu_d[0] | cpu_d[1];
@@ -153,8 +155,7 @@ module ss_motor (
                             est  <= VECTOR;
                             vhi  <= 1'b0;
                             vcnt <= 3'd0;
-                        end else if (ss_cfg[0] && a_vec && cpu_rw && !cpu_a[0] && pend && n16 == 4'd0 && n17 == 4'd0)
-                            pend <= 1'b0;           // un strobe sin lecturas: este NMI sin gancho, el siguiente ya sí
+                        end
                 // La lectura del vector puede repetirse y llevar en medio la lectura de la DMA del DMC (la CPU se para en
                 // una lectura, la repite y la DMA lee la muestra): se sigue en VECTOR, sirviendo $FFFA y $FFFB, hasta la
                 // primera lectura del programa del gancho ($4200). Una escritura, o 8 lecturas de otra cosa, es que no era
@@ -171,6 +172,8 @@ module ss_motor (
             endcase
             // ---- el mando del juego: el byte de sus 8 lecturas de $4016 (bit 0 | bit 1, A primero) y la acción
             if (juego) begin
+                if (a_4016 || a_4017) calma <= 8'd0;
+                else if (!(&calma))   calma <= calma + 8'd1;
                 if (a_4016 && wr) begin             // (sin mirar el dato del strobe)
                     pend   <= 1'b1;
                     n16    <= 4'd0;

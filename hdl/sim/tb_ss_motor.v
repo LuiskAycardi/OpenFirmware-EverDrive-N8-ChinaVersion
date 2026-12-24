@@ -107,6 +107,12 @@ module tb_ss_motor;
         end
     endtask
 
+    // n ciclos sin tocar el mando (lecturas de la RAM).
+    task calma(input integer n);
+        integer k;
+        begin for (k = 0; k < n; k = k + 1) cpu_read(16'h0010); end
+    endtask
+
     // Motor v5: el modo 00 del CPLD solo en la fase alta de M2 de una lectura de $4016; modo_4016 = el de la última
     // lectura de $4016 (a mitad de la fase alta).
     reg [1:0] modo_4016 = 2'b11;
@@ -243,6 +249,7 @@ module tb_ss_motor;
         juego_mando(0);
         nmi_vector;
         check(vec_lo === 8'hzz, "strobe hecho y sin leer: sin gancho");
+        calma(256);
         nmi_vector;
         check(vec_lo === 8'h00, "un strobe sin lecturas: el NMI siguiente, gancho");
         fuera;
@@ -525,8 +532,32 @@ module tb_ss_motor;
         cpu_write(16'h4016, 8'h00);
         nmi_vector;
         check(vec_lo === 8'hzz, "strobe suelto: ese NMI sin gancho");
+        calma(256);
         nmi_vector;
         check(vec_lo === 8'h00, "strobe suelto: el NMI siguiente con gancho");
+        fuera;
+        // Metroid (FDS): en cada fotograma, una lectura entera y otra que se queda en la cuarta (Start). Pasados 256 ciclos sin
+        // tocar el mando, el juego no está a mitad de leerlo.
+        armar;
+        juego_mando(4);
+        nmi_vector;
+        check(vec_lo === 8'hzz, "4 lecturas y el NMI enseguida: sin gancho");
+        juego_mando(4);
+        calma(200);
+        nmi_vector;
+        check(vec_lo === 8'hzz, "4 lecturas y 200 ciclos: sin gancho");
+        juego_mando(4);
+        calma(256);
+        nmi_vector;
+        check(vec_lo === 8'h00, "Metroid (FDS): 4 lecturas y 256 ciclos: gancho");
+        fuera;
+        // lo mismo con el mando 2 a medias
+        armar;
+        juego_mando(8);
+        for (i = 0; i < 3; i = i + 1) cpu_read(16'h4017);
+        calma(256);
+        nmi_vector;
+        check(vec_lo === 8'h00, "3 de $4017 y 256 ciclos: gancho");
         fuera;
         // copia de la paleta: $2006 = $3F01 y tres escrituras; $3F10 va a $3F00; con el incremento de 32, otra cosa
         cpu_write(16'h2000, 8'h00);
