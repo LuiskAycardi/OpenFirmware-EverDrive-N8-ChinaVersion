@@ -1108,7 +1108,9 @@ la partida pasa a la EEPROM antes. No se había visto porque ninguna prueba lanz
   4 de 4 en el OS.
 - `probar_ss.py`: 414 bien (54 nuevas, apartado 10f); `probar_os.py`: 802 bien; sin fallos.
 - Quartus: 103, 54 → 58 % (2665 LE), clk +5,79 ns, ninguna holgura negativa.
-- Mesen2, 1500 fotogramas: los 5 primeros Datach, idénticos con y sin save states. Faltan 12 juegos (157, 159 y 16 con pila) y
-  repetir `make sim` entero.
+- `make sim` entero, bien.
+- Mesen2, 17 juegos (7 del 157, 5 del 159 y 5 del 16 con pila), 1500 fotogramas: los save states no cambian ninguno. Los 12 del 157
+  y el 159, idénticos a Mesen2. En tres Dragon Ball Z del 16 hay de 1 a 52 fotogramas con hasta 8 píxeles distintos, también sin
+  save states; sin investigar.
 
 **Falta la consola**: un juego del 157, uno del 159 y uno del 16 con pila, en la NES y en la Famicom.
