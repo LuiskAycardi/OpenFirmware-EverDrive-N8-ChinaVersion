@@ -31,7 +31,7 @@
 ;                VRC6, VRC7, N163, MMC5 y FDS)
 ;          $6100 OAM (256)   $6200 RAM de la consola (2 KiB)   $6A00 nametables (2 KiB, las dos páginas de la CIRAM)
 ;          $7200 ExRAM del MMC5 (1 KiB)
-;   base+1 CHR-RAM (8 KiB; en el MMC5, el banco 4 de la PRG-RAM)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
+;   base+1 CHR-RAM (8 KiB; en el MMC5, el banco alto de la PRG-RAM, 4-7)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
 
         .setcpu "6502"
         .include "os.inc"
@@ -243,6 +243,8 @@ ss_entrada:
 
 ; ---- la captura: el estado de ahora en la zona A (la OAM y la RAM ya están)
 capturar:
+        lda     #0
+        sta     pon_mapa
         banco   B_A
         bit     SS_OAM+1                ; fase 3: la OAM de la página de su última DMA (en la RAM ya copiada): $2004 no se
         bpl     @sin_oam                ; puede leer antes de la PPU G (Famicom antigua, clónicas)
@@ -355,11 +357,15 @@ capturar:
         sta     EXB+$300,x
         inx
         bne     @ex
-        lda     #B_A + 1                ; y el banco 4 de la PRG-RAM (el segundo chip de las ETROM: Uncharted Waters) al sitio de
+        lda     #B_A + 1                ; y el banco alto de la PRG-RAM (el segundo chip de las ETROM: Uncharted Waters) al sitio de
         sta     cp_db                   ; la CHR-RAM, que con el MMC5 no hay (ss.s)
         lda     #$60
         sta     cp_dp
-        lda     #4
+        lda     #<(SS_COPIA + $23)      ; $5113
+        sta     pp
+        lda     #>(SS_COPIA + $23)
+        sta     pp+1
+        jsr     banco_alto
         ldx     #$60
         ldy     #32
         jsr     copiar
@@ -410,9 +416,20 @@ guardar:
         bne     @msg
 @solo_ram:                              ; la zona A a la B: 24 KiB
         lda     #B_A
+        ldx     #B_B
+        jsr     copiar_zona
+        lda     #$FF
+        sta     msg_n
+        lda     #ST_SOLO_RAM
+@msg:   sta     msg
+        rts
+
+; Una zona entera (24 KiB) del banco A al banco X.
+copiar_zona:
         sta     cp_sb2
-        lda     #B_B
-        sta     cp_db
+        stx     cp_db
+        ldy     #3
+        sty     cp_z
 @b:     lda     #$60
         sta     cp_dp
         lda     cp_sb2
@@ -421,13 +438,29 @@ guardar:
         jsr     copiar
         inc     cp_sb2
         inc     cp_db
-        lda     cp_db
-        cmp     #B_B + 3
+        dec     cp_z
         bne     @b
-        lda     #$FF
-        sta     msg_n
-        lda     #ST_SOLO_RAM
-@msg:   sta     msg
+        rts
+
+; MMC5: el banco alto (4-7) de la PRG-RAM que el juego tiene puesto, según $5113-$5116 (en pp: la copia del espía o la del
+; bloque). En las placas ETROM es el segundo chip, de 8 KiB, repetido del 4 al 7: Uncharted Waters usa el 5. Si no hay, el 4.
+banco_alto:
+        ldy     #0
+@b:     lda     (pp),y
+        tax
+        and     #4
+        beq     @no
+        cpy     #0                      ; ($5113 es siempre RAM; $5114-$5116, solo con el bit 7 a 0)
+        beq     @si
+        txa
+        bpl     @si
+@no:    iny
+        cpy     #4
+        bne     @b
+        lda     #4
+        rts
+@si:    txa
+        and     #7
         rts
 
 ; ---- cargar la ranura actual a la zona B. Deja el mensaje y area = la zona que se restaura (B si se cargó; si no, A).
@@ -437,11 +470,12 @@ cargar:
         lda     #B_A
         sta     area_rest
         lda     r_reg+4
-        bne     :+
+        bne     @archivo
         jsr     es_grande
-        beq     @err
-        bne     @sin_archivo
-:       jsr     sd_iniciar
+        bne     :+
+        jmp     @err
+:       jmp     @sin_archivo
+@archivo:       jsr     sd_iniciar
         bcs     @err
         lda     #B_B
         sta     area
@@ -469,11 +503,22 @@ cargar:
         lda     #0
         jsr     leer_bancos
         bcs     @err
+        lda     r_reg+9                 ; MMC5: la zona B (bancos 5-7) es también el segundo chip del juego: se restaura desde la A
+        cmp     #5
+        bne     @cargado
+        lda     #B_B
+        ldx     #B_A
+        jsr     copiar_zona
+        ldx     #B_A
+        lda     #ST_CARGADO
+        bne     @bien_a
 @cargado:
         lda     #ST_CARGADO
 @bien:  ldx     #B_B
+@bien_a:
         stx     area_rest
         sta     msg
+        inc     pon_mapa
         rts
 @vacia: lda     #ST_NADA
         sta     msg
@@ -1164,10 +1209,16 @@ restaurar:
         ldy     #32
         jsr     vram_escribir
 @chr_rom:
-        lda     r_reg+9                 ; MMC5: area + 1 -> banco 4 de la PRG-RAM (siempre: cargar lo ha podido pisar)
+        lda     r_reg+9                 ; MMC5: area + 1 -> el banco alto de la PRG-RAM (siempre: cargar lo ha podido pisar)
         cmp     #5
         bne     @sin_b4
-        lda     #4
+        lda     area_rest
+        banco_a
+        lda     #<(HDR + 112 + $23)     ; $5113 en la copia del bloque
+        sta     pp
+        lda     #>(HDR + 112 + $23)
+        sta     pp+1
+        jsr     banco_alto
         sta     cp_db
         lda     #$60
         sta     cp_dp
@@ -1380,12 +1431,14 @@ msg:        .res 1              ; el mensaje (ST_*) y su ranura (0-3; $FF = sin 
 msg_n:      .res 1
 area:       .res 1              ; la zona de sector_ptr (B_A o B_B)
 area_rest:  .res 1              ; la que se restaura
+pon_mapa:   .res 1              ; 1 = es una ranura cargada: con las escrituras del mapper (0: el estado de ahora)
 apu_ok:     .res 1
 s_i:        .res 1
 s_x:        .res 1
 s_t:        .res 1
 cp_sb:      .res 1
 cp_sb2:     .res 1
+cp_z:       .res 1
 cp_sp:      .res 1
 cp_db:      .res 1
 cp_dp:      .res 1
@@ -1406,4 +1459,4 @@ tema:       .res 4              ; fondo, texto, fila elegida, línea de informac
 espera:     .res 1              ; soltar: fotogramas que quedan
 e_modo:     .res 1              ; ss_prog.s: 0 los previos, 1 la salida
 ss_especial: .res 1             ; lo especial del mapper (ss_mapas.py)
-        .export obj, r_reg, area_rest, m_i, m_pad, m_nuevo, e_lo, e_hi, e_modo, ss_especial
+        .export obj, r_reg, pon_mapa, m_i, m_pad, m_nuevo, e_lo, e_hi, e_modo, ss_especial

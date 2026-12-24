@@ -631,12 +631,23 @@ for n in (5, 19, 254):
                 m.mapper_escribir(0x4040 + i, rnd.randrange(64))
             m.mapper_escribir(0x4089, 0x02)
         m.prgram[0x2000:0x8000] = rnd.randbytes(0x6000)
-        if n == 5:                              # el segundo chip de las ETROM (Uncharted Waters)
-            m.prgram[0x8000:0xA000] = rnd.randbytes(0x2000)
+        if n == 5:                              # el segundo chip de las ETROM (Uncharted Waters: $5113 = 5), bancos 4-7
+            if alto is not None:
+                for a_ in range(0x5113, 0x5117):
+                    m.mapper_escribir(a_, 0x80 | rnd.randrange(128) if a_ != 0x5113 else rnd.randrange(4))
+                m.mapper_escribir(*alto)
+            m.prgram[0x8000:0x10000] = rnd.randbytes(0x8000)
+    alto = None
+    def b_alto():                               # el que guarda el OS: el primero de $5113-$5116 con RAM y el bit 2; si no, el 4
+        r_ = [m.mapa.reg.get(a_, 0) for a_ in range(0x5113, 0x5117)]
+        return next((v & 7 for i, v in enumerate(r_) if v & 4 and (i == 0 or v < 128)), 4) * 0x2000
     def al_juego():                             # (lo que cambian los NMI del juego de prueba no cuenta)
         return (copy.deepcopy(interno(m, n)), ss_mapas.comparables(n, m.mapa.exportar()), bytes(m.prgram[0x2000:0x8000]),
-                bytes(m.prgram[0x8000:0xA000]) if n == 5 else None)
-    for vuelta, ranura in ((1, 0), (2, 1)):
+                bytes(m.prgram[b_alto():b_alto() + 0x2000]) if n == 5 else None)
+    vueltas = [(1, 0, None), (2, 1, None)]
+    if n == 5:
+        vueltas += [(3 + i, i & 1, x) for i, x in enumerate(((0x5113, 5), (0x5113, 6), (0x5113, 7), (0x5113, 4), (0x5114, 5), (0x5116, 7)))]
+    for vuelta, ranura, alto in vueltas:
         m.prgram[0x10170] = ranura              # SS_REG+16
         lio(80)
         g = al_juego()
@@ -651,7 +662,7 @@ for n in (5, 19, 254):
             comprobar(sst[o + 0x6000:o + 0xC000] == g[2], f'{nom} ({vuelta}): los bancos 1-3 de la PRG-RAM detrás (sectores 48-95)')
         if n == 5:
             comprobar(sst[o + 0x1200:o + 0x1600] == g[0][6], f'{nom} ({vuelta}): la ExRAM en los sectores 9 y 10')
-            comprobar(sst[o + 0x2000:o + 0x4000] == g[3], f'{nom} ({vuelta}): el banco 4 de la PRG-RAM en los sectores 16-31')
+            comprobar(sst[o + 0x2000:o + 0x4000] == g[3], f'{nom} ({vuelta}): el banco alto de la PRG-RAM ({b_alto() // 0x2000}) en los sectores 16-31')
         lio(60)
         if not grande:
             m.prgram[0x2000:0x8000] = g[2]      # (en el 19 esos bancos no se guardan)

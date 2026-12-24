@@ -12,7 +12,7 @@
 ;
 ; Las tablas (ss_tablas.inc) salen de tools/bios/ss_mapas.py, que explica su codificación.
 
-        .import obj, r_reg, area_rest, m_i, m_pad, m_nuevo, e_lo, e_hi, e_modo, ss_especial
+        .import obj, r_reg, pon_mapa, m_i, m_pad, m_nuevo, e_lo, e_hi, e_modo, ss_especial
         .export prog_poner, prog_exram
 
 O_MAP     = obj + 80            ; los 16 bytes del mapper que se reponen
@@ -32,9 +32,8 @@ prog_poner:
         sta     sd_ptr+1
         jsr     lee
         sta     ss_especial
-        lda     area_rest
-        cmp     #B_B
-        bne     @fin
+        lda     pon_mapa
+        beq     @fin
         lda     #0
         sta     e_modo
         jsr     interpreta              ; los previos
