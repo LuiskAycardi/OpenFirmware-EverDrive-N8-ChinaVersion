@@ -90,20 +90,23 @@ DIRS[207], DIRS[93], DIRS[92] = DIRS[80], DIRS[89], DIRS[72]
 DIRS.update({119: P_MMC3, 94: P_ROM, 97: P_ROM + [(0xBFFF, None), (0x9000, None)], 188: P_ROM, 154: DIRS[206], 73: _PAG + [(0xC000, None), (0xD000, None)]})
 # fase 5d
 DIRS.update({77: P_ROM, 30: P_ROM + [(0xBFFF, None), (0xC000, None)]})
+# fase 5e (en el 96, además, por dónde pasa la PPU)
+DIRS.update({13: P_ROM, 28: [(0x5000, None), (0x5FFF, None), (0x4FFF, None), (0x6000, None)] + 2 * P_ROM,
+             96: P_ROM + [('P', x) for x in (0x2000, 0x2123, 0x22C0, 0x2FFF, 0x0123, 0x1FFF, 0x3F00, 0x3100, 0x0000)]})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
     DIRS[_a] = DIRS[_b]
 
 # configuraciones (cfg, reg 133, submapper) por mapper: cfg[0] = espejo de la cabecera, reg 133 bit 7 = CHR-RAM
-CONFIG = {77: [(0x08, 0, 0)], 30: [(0x01, 0x80, 0), (0x02, 0x80, 0), (0x08, 0x80, 0), (0x0B, 0x80, 0)], 157: [(0x01, 0x80, 0), (0x02, 0x80, 0)], 159: [(0x00, 0, 0), (0x03, 0, 0)], 34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 0)], 33: [(0x01, 0, 0)],
+CONFIG = {13: [(0x01, 0x80, 0)], 28: [(0x00, 0x80, 0), (0x01, 0x80, 0)], 96: [(0x00, 0x80, 0), (0x01, 0x80, 0)], 77: [(0x08, 0, 0)], 30: [(0x01, 0x80, 0), (0x02, 0x80, 0), (0x08, 0x80, 0), (0x0B, 0x80, 0)], 157: [(0x01, 0x80, 0), (0x02, 0x80, 0)], 159: [(0x00, 0, 0), (0x03, 0, 0)], 34: [(0x00, 0x00, 0), (0x00, 0x80, 0)], 113: [(0x00, 0, 0), (0x01, 0, 0)], 33: [(0x01, 0, 0)],
           48: [(0x00, 0, 0), (0x01, 0, 0)], 1: [(0x01, 0x80, 0)], 155: [(0x01, 0x80, 0)],
           9: [(0x00, 0, 0), (0x01, 0, 0)], 24: [(0x00, 0, 0), (0x01, 0, 0)], 26: [(0x00, 0, 0), (0x01, 0, 0)], 21: [(0x01, 0, s) for s in (0, 1, 2)], 23: [(0x01, 0, s) for s in (0, 1, 2, 3)],
           **{m_: [(0x00, 0, 0), (0x01, 0, 0)] for m_ in (75, 32, 65, 80, 82, 68, 67)}, 78: [(0x01, 0, 0), (0x09, 0, 0)],
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 # rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
-VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 254: 5}
+VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
 
 
 def internos(m, mod, snd):
@@ -164,6 +167,8 @@ def main():
             bloque += 1
             if con_copia:
                 poner_copia(snd)                          # (en el modo OS)
+            if m == 96:                                   # (la PPU fuera de las nametables, donde la dejó el bloque anterior o no)
+                out.append('        ppu_leer(14\'h0000);')
             out.append('        arrancar(8\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
 
             def esc(a, v):                                # una escritura del juego: el espía de sonido y el mapper

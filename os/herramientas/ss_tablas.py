@@ -22,7 +22,7 @@ def main():
         t = tuple(ss_mapas.codificar(m))
         # la salida va en un solo programa: todas las entradas y lo especial (con el serie del MMC1 a medias: 4 bits)
         n = sum(1 for e in ss_mapas.tabla(m) if e[0] == 'w')
-        n += {ss_mapas.ESP_NADA: 0, ss_mapas.ESP_MMC1: 25, ss_mapas.ESP_MMC3: 22, ss_mapas.ESP_MMC2: 0}[t[0]]
+        n += {ss_mapas.ESP_NADA: 0, ss_mapas.ESP_MMC1: 25, ss_mapas.ESP_MMC3: 22, ss_mapas.ESP_MMC2: 0, ss_mapas.ESP_OEKA: 0}[t[0]]
         assert n <= MAX_ESCRITURAS, 'el mapper %d escribe %d veces' % (m, n)
         assert all(e[0] in ('w', 'si') and (e[0] == 'si' or e[2][0] != 'sec') for e in ss_mapas.tabla(m)), m
         if t not in tablas:

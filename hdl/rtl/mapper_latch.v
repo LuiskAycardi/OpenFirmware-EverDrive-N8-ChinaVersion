@@ -110,7 +110,7 @@ module mapper_latch (
     output wire        chr_raw,    // 1 = chr_a sin la máscara del OS (CHR-RAM extra del 77)
     output wire [7:0]  cpu_dout,
     output wire [7:0]  cpu_doe,
-    output wire [7:0]  sst         // save states (94, 97, 188, 77 y 30): el último dato escrito
+    output wire [39:0] sst         // save states: el último dato escrito (94, 97, 188, 77, 30 y 13); 28 y 96, abajo
 );
 
     // ------------------------------------------------------------ registros
@@ -504,6 +504,11 @@ module mapper_latch (
     assign cpu_dout = (map_id == 8'd188) ? 8'h03 : 8'h80;
     assign cpu_doe  = (map_id == 8'd212 && win_6000 && cpu_rw && !cpu_a[4]) ? 8'h80 :
                       (map_id == 8'd188 && win_6000 && cpu_rw)               ? 8'h07 : 8'h00;
-    assign sst = d;
+    // Save states. 28: 0 {D7, D0 de $5000}, 1 {mirroring de pantalla única (D4), CHR}, 2 PRG interno, 3 modo, 4 PRG externo. El
+    // mirroring va en el sitio del D4 de R0: el OS escribe R0 el último y queda como estaba (mapper_latch lo toma de la última
+    // escritura de R0, R1 o R2). 96: 0 el dato, 1 las A9-A8 de la última entrada de la PPU en las nametables.
+    assign sst = (map_id == 8'd28) ? {4'd0, o28[3:0], 2'd0, r[2][5:0], 4'd0, r[1][3:0],
+                                      3'd0, mb28, 2'd0, r[0][1:0], sel28[1], 6'd0, sel28[0]} :
+                                     {30'd0, inner96 & {2{map_id == 8'd96}}, d};
 
 endmodule

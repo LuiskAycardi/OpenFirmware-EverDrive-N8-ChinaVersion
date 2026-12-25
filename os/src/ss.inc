@@ -26,7 +26,7 @@ SS_Y      = $43F2
 SS_S      = $43F3
 SS_ENTRA  = $43F5
 SS_SALE   = $43F6
-SS_CTL    = $43F7               ; bit 0 = vista de la fuente, bits 2-1 = banco de CHR-RAM (30), bit 7 = al menú del OS
+SS_CTL    = $43F7               ; bit 0 = vista de la fuente, bits 2-1 = banco de CHR-RAM (30, 28, 96 y 13), bit 7 = al menú del OS
 SS_ACCION = $43F8               ; 1 guardar, 2 cargar, 3 menú
 SS_COMBO  = $43F9               ; guardar, cargar, menú
 MOTOR_VER = 6                   ; v5: lee el mando en las lecturas del juego (modo 00 del CPLD en $4016 + bit 3 del
@@ -34,7 +34,7 @@ MOTOR_VER = 6                   ; v5: lee el mando en las lecturas del juego (mo
 SS_PAL    = $42E0               ; la copia de la paleta del juego (32; $FF = sin escribir)
 SS_OAM    = $43FC               ; la página de la última DMA de la OAM; +1 bit 7 = se vio
 SECTORES  = 48                  ; una ranura (24 KiB)
-SECT_GRANDE = 96                ; una ranura de los mappers con RAM grande (5, 254 y 30): detrás, los bancos 1-3 de la PRG-RAM
+SECT_GRANDE = 96                ; una ranura de los mappers con RAM grande (5, 254, 30, 28 y 96): detrás, los bancos 1-3 de la PRG-RAM
 SECT_ARCH = 192                 ; el archivo: 4 ranuras (128 con clústeres de 64 KiB: 2 ranuras)
 VERSION   = 2                   ; del bloque (la 1, de la fase 1, llevaba 8 bytes del mapper)
 B_A       = 9                   ; zona A (bancos 9-11): el estado de ahora, capturado al entrar

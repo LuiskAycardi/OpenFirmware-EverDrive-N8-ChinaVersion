@@ -29,10 +29,10 @@ Codificación para el OS: dir alta, dir baja, origen: $00-$7F byte (bits 3-0) >>
 $82 i: byte | dir baja; $83 lo n paso; $84 i0 lo n. Condición: $00, máscara, byte. Especial: $01, código. Fin: $FF.
 `especial`: lo que el residente hace además, después de la tabla: 0 nada, 1 MMC1 (el serie), 2 MMC3 (R0-R7 y lo demás);
 3 MMC2/MMC4: al restaurar (también tras guardar) lee por $2007 $0FD8/$0FE8 y $1FD8/$1FE8 para dejar los latches como
-estaban (los mueven las lecturas de la PPU del modo SS).
+estaban (los mueven las lecturas de la PPU del modo SS); 4 el 96: igual, con una lectura de $2xD8 desde fuera de las nametables.
 """
 
-ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2 = 0, 1, 2, 3
+ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2, ESP_OEKA = 0, 1, 2, 3, 4
 COPIA, COPIA_N = 0x30, 144      # la copia del espía: $4230-$42BF
 PV_N163, PV_FDS, PV_EXRAM, PV_PPU = 1, 2, 3, 4
 # VRC7: los registros FM que existen. $x9-$xF (x = 1-3) son espejos de $x0-$x6 en el chip (emu2413/Mesen2 y vrc7_fm.v): el
@@ -78,6 +78,9 @@ class Mapa:
 
     def ppu_leer(self, a):
         """Una lectura de la PPU (solo la ven los latches del MMC2/MMC4)."""
+
+    def ppu_bus(self, a):
+        """La dirección que la PPU tiene en su bus, aunque no lea (solo la mira el 96)."""
 
     def espia(self, a, v):
         """Si el espía de la FPGA copia esta escritura (se llama ANTES de `escribir`): (lo, dato), a $4200 + lo."""
@@ -1522,6 +1525,60 @@ class Latch(Uno):
         return [('w', 0xC000 if mapper == 30 else 0x8000, ('b', 0))]
 
 
+# ----------------------------------------------------------------------------------------------- fase 5e
+class CPROM(Uno):
+    """13. El último dato (el banco de CHR-RAM de $1000)."""
+    numeros = (13,)
+
+
+class Action53(Mapa):
+    """28. 0 el registro elegido (como se escribe en $5000: D7 y D0), 1 {espejo de pantalla única en D4, CHR}, 2 PRG interno, 3 modo,
+    4 PRG externo. Las escrituras de R0 y R1 (D4) y R2 (D0) cambian el espejo: R0, con el espejo guardado en su D4, va el último."""
+    numeros = (28,)
+
+    def reiniciar(self):
+        self.r, self.sel, self.espejo = [0, 0, 0, 15], 0, 0
+
+    def escribir(self, a, v):
+        if 0x5000 <= a < 0x6000:
+            self.sel = v >> 6 & 2 | v & 1
+        elif _rom(a):
+            self.r[self.sel] = v & (3, 15, 63, 15)[self.sel]
+            if self.sel < 3:
+                self.espejo = v & 1 if self.sel == 2 else v >> 4 & 1
+
+    def bytes(self):
+        r = self.r
+        return [(self.sel & 2) << 6 | self.sel & 1, self.espejo << 4 | r[0], r[1], r[2], r[3]]
+
+    @staticmethod
+    def tabla(mapper):
+        t = []
+        for n, i in ((0x80, 3), (0x81, 4), (0x01, 2), (0x00, 1)):
+            t += [('w', 0x5000, ('k', n)), ('w', 0x8000, ('b', i))]
+        return t + [('w', 0x5000, ('b', 0))]
+
+
+class OekaKids(Uno):
+    """96. 0 el último dato, 1 las A9-A8 de la última entrada de la PPU en $2000-$2FFF (la mitad baja de la CHR-RAM las sigue)."""
+    numeros = (96,)
+    especial = ESP_OEKA
+
+    def reiniciar(self):
+        self.b = self.dentro = self.nt = 0
+
+    def ppu_bus(self, a):
+        nt = a & 0x3000 == 0x2000
+        if nt and not self.nt:
+            self.dentro = a >> 8 & 3
+        self.nt = nt
+
+    ppu_leer = ppu_bus
+
+    def bytes(self):
+        return [self.b, self.dentro]
+
+
 class VRC3(Mapa):
     """73. 0 PRG, 1-2 recarga, 3 lo de $C000 {modo de 8 bits, activa, activar al reconocer}, 4-5 contador.
     Contador exacto si la IRQ está activa: se escribe como recarga, $C000 lo carga y luego va la recarga de verdad. Con ella
@@ -1561,7 +1618,8 @@ FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
             MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, Datach, RAMBO1, VRC6, VRC7, N163, MMC5, FDS,
-            VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78, Latch, VRC3]
+            VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78, Latch, VRC3,
+            CPROM, Action53, OekaKids]
 
 ADMITIDOS = {0: None}
 for _f in FAMILIAS:
@@ -1713,7 +1771,10 @@ def escrituras_previas(mapper, b, snd=None, ahora=None, exram=None, r2000=0):
 
 
 def lecturas_ppu(mapper, b):
-    """Las lecturas de la PPU ($2006/$2007) con que el residente deja los latches del MMC2/MMC4 como estaban."""
+    """Las lecturas de la PPU ($2006/$2007) con que el residente deja los latches del MMC2/MMC4 y del 96 como estaban (en el 96,
+    la primera es solo la dirección $0000 que el residente ya había puesto: hay que entrar en las nametables desde fuera)."""
+    if especial(mapper) == ESP_OEKA:
+        return [0x0000, 0x20D8 | b[1] << 8]
     if especial(mapper) != ESP_MMC2:
         return []
     return [0x0FE8 if b[6] & 1 else 0x0FD8, 0x1FE8 if b[6] & 2 else 0x1FD8]

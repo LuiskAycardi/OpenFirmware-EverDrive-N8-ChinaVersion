@@ -179,15 +179,24 @@ r_programas:                            ; (en el residente: pisa el overlay 5, d
         sta     REG_SEL
 :       rts
 
-; Z = 1: mapper con la RAM grande (MMC5, FDS y 30): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás. (El 30 no
-; tiene PRG-RAM: por ahí pasan los otros 24 KiB de su CHR-RAM, chr_extra.)
+; Z = 1: mapper con la RAM grande (MMC5, FDS, 30, 28 y 96): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás. (Los
+; tres últimos no tienen PRG-RAM: por ahí pasan los otros 24 KiB de su CHR-RAM, chr_extra.)
 es_grande:
-        lda     r_reg+9
+        jsr     es_chr32
+        beq     :+
         cmp     #5
         beq     :+
+        cmp     #254
+:       rts
+
+; Z = 1: mapper con 32 KiB de CHR-RAM. Deja A = el mapper.
+es_chr32:
+        lda     r_reg+9
         cmp     #30
         beq     :+
-        cmp     #254
+        cmp     #28
+        beq     :+
+        cmp     #96
 :       rts
 
 ; ---- entrada desde el programa del gancho: modo SS, la pila del juego con el NMI dentro, X e Y en la M4K, A en $43F0
@@ -1204,14 +1213,23 @@ hay_chr_ram:
 :       rts
 
 ; 30 y 77: las otras dos nametables de las 4 pantallas ($2800-$2FFF; sin ellas, un espejo) en el tercer banco de la zona, el de
-; la PRG-RAM, que estos dos no tienen. A = ese banco, acarreo = 0 leer de la PPU, 1 escribir.
+; la PRG-RAM, que estos dos no tienen. En el 13 van ahí los otros 8 KiB de su CHR-RAM. A = ese banco, acarreo = 0 leer de la PPU, 1 escribir.
 nt_extra:
         rol     s_x                     ; (bit 0 = el sentido)
         ldx     r_reg+9
         cpx     #30
         beq     :+
         cpx     #77
+        beq     :+
+        cpx     #13
         bne     vram_nada
+        jsr     poner_banco
+        ldx     #2                      ; (el banco 1)
+        stx     SS_CTL
+        ldy     #32                     ; (A = 0: desde $0000)
+        jsr     vram_mover
+        stx     SS_CTL                  ; (X = 0)
+        rts
 :       jsr     poner_banco
         lda     #$28
         ldy     #8
@@ -1226,11 +1244,10 @@ vram_mover:
         jmp     vram_leer
 :       jmp     vram_escribir
 
-; 30: los bancos de 8 KiB 1-3 de su CHR-RAM, de la PPU a los bancos 1-3 de la PRG-RAM (acarreo = 0) o al revés (1).
+; 30, 28 y 96: los bancos de 8 KiB 1-3 de su CHR-RAM, de la PPU a los bancos 1-3 de la PRG-RAM (acarreo = 0) o al revés (1).
 chr_extra:
         rol     s_x
-        lda     r_reg+9
-        cmp     #30
+        jsr     es_chr32
         bne     vram_nada
         ldx     #3
 @b:     stx     s_i
@@ -1391,7 +1408,15 @@ restaurar:
         jsr     prog_poner
         lda     area_rest
         banco_a
-        lda     ss_especial             ; MMC2/MMC4 (especial 3): las lecturas de la PPU del modo SS movieron los latches;
+        lda     ss_especial             ; 96 (especial 4): igual, con las A9-A8 con que la PPU entró en las nametables: se
+        cmp     #4                      ; entra otra vez leyendo $2xD8 o $2xE8 (el bus de la PPU sigue en $0000, de antes de la OAM)
+        bne     :+
+        bit     PPUSTATUS
+        lda     obj+80+1
+        ora     #$20
+        tax
+        jsr     latch
+:       lda     ss_especial             ; MMC2/MMC4 (especial 3): las lecturas de la PPU del modo SS movieron los latches;
         cmp     #3                      ; se dejan como estaban leyendo $0FD8/$0FE8 y $1FD8/$1FE8 (antes del scroll)
         bne     @sin_l
         bit     PPUSTATUS

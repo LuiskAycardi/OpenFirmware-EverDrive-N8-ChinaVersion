@@ -530,9 +530,10 @@ module n8_top (
 `ifdef N8_RBF_102
     `N8_MAPPER_DS_SS(mapper_n163, m019, bus_019, do_019, doe_019, snd_019, sst_019, swe_019, si_019)
     // fase 4, lote 1: mappers de un solo registro (mapper_latch.v)
-    // (como N8_MAPPER_XD, con la exportación de los save states: 94, 97, 188, 77 y 30)
+    // (como N8_MAPPER_XD, con la exportación de los save states: 94, 97, 188, 77, 30, 13, 28 y 96)
     wire [26:0] bus_400;
-    wire [7:0]  do_400, doe_400, sst_400;
+    wire [7:0]  do_400, doe_400;
+    wire [39:0] sst_400;
     mapper_latch m400 (
         .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2),
         .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]),
@@ -819,7 +820,8 @@ module n8_top (
     // (principal.s: subir_fuente, con REG_CHR = 0), en las dos tablas y sin escribir.
     wire ss_chr = ss_os && !ppu_a[13];
     // El TQROM (119) tiene CHR-ROM y, aparte, 8 KiB de CHR-RAM en 0x7C000 (mapper_mmc3.v): el modo SS ve esa RAM.
-    // Igual el 77, con 6 KiB en 0x7C800-0x7DFFF (mapper_latch.v). En el 30 (32 KiB de CHR-RAM), el OS elige el banco de 8 KiB.
+    // Igual el 77, con 6 KiB en 0x7C800-0x7DFFF (mapper_latch.v). En el 30, el 28 y el 96 (32 KiB de CHR-RAM) y el 13 (16 KiB), el
+    // OS elige el banco de 8 KiB; con los demás mappers lo deja siempre en el 0.
     // (en la simulación están todos los RBF a la vez)
     wire ss_tq  = 1'b0
 `ifdef N8_RBF_100
@@ -830,7 +832,7 @@ module n8_top (
 `endif
                   ;
 `ifdef N8_RBF_102
-    wire [1:0] ss_ch = (mapper_id == 12'd30) ? ss_chr_b : 2'd0;
+    wire [1:0] ss_ch = ss_chr_b;
 `else
     wire [1:0] ss_ch = 2'd0;
 `endif
@@ -948,7 +950,8 @@ module n8_top (
 `ifdef N8_RBF_102
         8'd19:        ss_map = sst_019;     // fase 4b
         8'd94, 8'd97, 8'd188,
-        8'd77, 8'd30: ss_map = {120'd0, sst_400};     // fase 5c (77 y 30: 5d)
+        8'd77, 8'd30,
+        8'd13, 8'd28, 8'd96: ss_map = {88'd0, sst_400};     // fase 5c (77 y 30: 5d; 13, 28 y 96: 5e)
 `endif
 `ifdef N8_RBF_104
         8'd73:        ss_map = {80'd0, sst_408};    // fase 5c

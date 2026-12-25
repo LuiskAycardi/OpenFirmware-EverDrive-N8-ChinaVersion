@@ -249,6 +249,7 @@ class Maquina:
         self.ss_r2000 = self.ss_r2001 = self.ss_t = self.ss_x = 0
         self.ss_w = False
         self.map_ultimo = 0            # el registro del mapper (0, 2, 3 y 7: el último byte escrito en $8000-$FFFF)
+        self.ss_nmi = False            # la salida del residente ya encendió el NMI
         self.ss_ctl = 0                # $43F7 (fase 2): bit 0 = vista de la fuente (CHR del banco 127), bit 7 = al menú del OS
         self.mapper_reiniciar()
         self.ganchos = 0               # NMI con gancho (para las pruebas)
@@ -483,6 +484,7 @@ class Maquina:
                     self.ss_w = not self.ss_w
             if r == 0:
                 self.ppu_ctrl = v
+                self.ss_nmi = self.ss_os and v & 0x80 != 0   # (en la salida; ver correr)
             elif r == 1:
                 self.ppu_mask = v
             elif r == 3:
@@ -497,6 +499,7 @@ class Maquina:
                     self.ppu_addr = (self.ppu_addr & 0xFF) | ((v & 0x3F) << 8)
                 else:
                     self.ppu_addr = (self.ppu_addr & 0xFF00) | v
+                    self._ppu_bus()
                 self.ppu_latch ^= 1
             elif r == 7:
                 if self.ss_juego() and self.ss_on() and 0x3F00 <= self.ppu_addr < 0x4000:   # la copia de la paleta
@@ -565,13 +568,18 @@ class Maquina:
     # ---------------------------------------------------------------- PPU
     def _ppu_inc(self):
         self.ppu_addr = (self.ppu_addr + (32 if self.ppu_ctrl & 4 else 1)) & 0x3FFF
+        self._ppu_bus()
+
+    def _ppu_bus(self):
+        if self.mapper == 96:                                # (con la pantalla apagada, v sale por el bus de la PPU)
+            self.mapa.ppu_bus(self.ppu_addr)
 
     def _chr_dir(self, a):
         if self.ss_on():
             if self.ss_os and self.ss_ctl & 1:
                 return 0x7F000 | (a & 0xFFF)                 # modo SS, vista de la fuente: el banco 127
             # el juego: la CHR-RAM (en el TQROM, la suya, aparte de la CHR-ROM) o la CHR del banco 0
-            return (0x7C000 if self.mapper in (119, 77) else (self.ss_ctl >> 1 & 3) << 13 if self.mapper == 30 and self.ss_os else 0) | (a & 0x1FFF)
+            return (0x7C000 if self.mapper in (119, 77) else (self.ss_ctl >> 1 & 3) << 13 if self.mapper in (30, 28, 96, 13) and self.ss_os else 0) | (a & 0x1FFF)
         b = self.fpga[130] & 0x7F
         if not (a & 0x1000):
             b = (b - 1) & 0x7F
@@ -716,7 +724,9 @@ class Maquina:
             n += k
             if parar is not None and parar(self):
                 return 'parada'
-            if nmi_cada and n % nmi_cada == 0 and (self.ppu_ctrl & 0x80):
+            # (el residente de los save states enciende el NMI justo tras ver el VBlank y borrar su bandera: el siguiente llega un
+            # fotograma después, no en el final de la salida, donde aquí podía caer según la cuenta de instrucciones)
+            if nmi_cada and n % nmi_cada == 0 and (self.ppu_ctrl & 0x80) and not (self.ss_nmi and (self.ss_os or self.ss_est == 2)):
                 self.n_nmi += 1
                 cpu.nmi()
         return 'limite'

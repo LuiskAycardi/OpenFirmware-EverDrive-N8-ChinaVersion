@@ -399,6 +399,10 @@ archivo:
         beq     :+
         cmp     #30
         beq     :+
+        cmp     #28
+        beq     :+
+        cmp     #96
+        beq     :+
         cmp     #254
         bne     @si
 :       lsr     SS_REG+17

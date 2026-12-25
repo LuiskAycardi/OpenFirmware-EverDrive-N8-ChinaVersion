@@ -89,6 +89,9 @@ module tb_ss_mapas;
 
     integer partes, parte, c73;
     reg [15:0] g73, t73;
+    reg [7:0]  m5e;
+    reg [1:0]  b5e;
+    reg [18:0] g5e;
     initial begin
         if (!$value$plusargs("partes=%d", partes)) partes = 1;
         if (!$value$plusargs("parte=%d", parte)) parte = 0;
@@ -225,6 +228,46 @@ module tb_ss_mapas;
             cpu_write(16'h43F6, 8'h00);
             expect_chr(14'h0123, 19'h04123, "30: fuera, el banco del juego");
             salida;
+            back_to_menu;
+        end
+
+        // ================================================= 13, 28 y 96: los bancos de su CHR-RAM, como el 30
+        for (c73 = 0; c73 < 10; c73 = c73 + 1) begin       // 0-1: el 13; 2-5: el 28; 6-9: el 96
+            m5e = c73 < 2 ? 8'd13 : c73 < 6 ? 8'd28 : 8'd96;
+            b5e = c73 < 2 ? c73[1:0] : c73 - 2;
+            arrancar(m5e, 8'h01, m5e == 8'd13 ? 8'h81 : 8'h83, 4'd0);   // (NES 2.0: 16 o 32 KiB)
+            ppu_leer(14'h0000);
+            if (m5e == 8'd28) cpu_write(16'h5000, 8'h00);
+            cpu_write(16'h8000, m5e == 8'd96 ? 8'h04 : 8'h02);     // el juego: 13, 4 KiB en 0x2000; 28, 8 KiB en 0x4000; 96, mitad alta
+            if (m5e == 8'd96) begin ppu_leer(14'h2200); ppu_leer(14'h0000); end
+            g5e = m5e == 8'd13 ? 19'h02123 : m5e == 8'd28 ? 19'h05123 : 19'h07123;
+            expect_chr(14'h1123, g5e, "5e: el juego, su banco");
+            if (m5e == 8'd96) expect_chr(14'h0123, 19'h06123, "96: el juego, el banco de las nametables");
+            gancho;
+            cpu_write(16'h43F5, 8'h00);
+            expect_chr(14'h1123, 19'h01123, "5e: al entrar en el modo SS, el banco 0");
+            cpu_write(16'h43F7, b5e << 1);
+            expect_chr(14'h1123, b5e * 19'h02000 + 19'h01123, "5e: modo SS, el banco elegido");
+            ppu_a = 14'h0456; ppu_wr_n = 1'b0; #200;
+            check(!chr_we_n && chr_addr_now == b5e * 19'h02000 + 19'h00456, "5e: modo SS, se escribe");
+            ppu_wr_n = 1'b1; #200;
+            cpu_write(16'h43F7, 8'h01);
+            expect_chr(14'h1123, 19'h7F123, "5e: modo SS, la vista de la fuente");
+            cpu_write(16'h43F7, 8'h00);
+            if (m5e == 8'd96) begin                        // las lecturas del modo SS lo mueven; el OS lo repone como en ss_res.s
+                leer_esperar(16'h43E9, 8'h02, "96: exporta las A9-A8");
+                ppu_leer(14'h2000); ppu_leer(14'h2700); ppu_leer(14'h3F00);
+                leer_esperar(16'h43E9, 8'h00, "96: las nametables leídas en el modo SS lo mueven");
+                ppu_leer(14'h0000); ppu_leer(14'h22D8); ppu_a = 14'h22D9; cpu_read(16'h0000);
+                leer_esperar(16'h43E9, 8'h02, "96: una lectura desde fuera lo repone");
+                ppu_a = 14'h2100; cpu_read(16'h0000);     // la salida: $2006 = t, otra vez en las nametables: no lo mueve
+                leer_esperar(16'h43E9, 8'h02, "96: $2006 = t no lo mueve");
+            end
+            cpu_write(16'h43F6, 8'h00);
+            expect_chr(14'h1123, g5e, "5e: fuera, el banco del juego");
+            if (m5e == 8'd96) expect_chr(14'h0123, 19'h06123, "96: fuera, el banco de las nametables");
+            salida;
+            ppu_a = 14'h0000;
             back_to_menu;
         end
 
