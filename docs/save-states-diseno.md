@@ -1336,7 +1336,9 @@ Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que c
 ### Pruebas en el PC
 - `tb_ss_mapas`: el generador elige las vueltas de cada mapper nuevo para que cada bit exportado se guarde a 0 y a 1, y las dos veces con el
   valor contrario al cargar. Con una sola vuelta se escapaban cinco mutaciones de un bit (112, 133, 156, 193 y 228). 281 bloques de la 6a
-  bien, y pruebas dirigidas del 36, 51, 60, 173 y 234. Mutaciones: 42 de 42 en la FPGA. Los 37 bancos del HDL, sin fallos.
+  bien, y pruebas dirigidas del 36, 51, 60, 173 y 234. Mutaciones: 42 de 42 en la FPGA. Los bancos del HDL, sin
+  fallos salvo `tb_misc4_direct`, que con el código final de la 6a no compilaba (le faltaban los puertos nuevos) y aquí se dio por
+  bueno por error; arreglado en la 6b, pasa.
 - OS 1.3.0.50: `probar_ss.py`, 672 bien (apartado 10j nuevo: 51, 137, 286 y números altos sin alias); `probar_os.py`, 802 bien.
   Mutaciones: 10 de 10.
 - Quartus: 100, 75 %; 101, 81 %; 102, 84 %; 103, 58 %; 104, 61 %; 105, 75 %; 106, 85 % (3899 LE); 254, 78 %. Ninguna holgura negativa (la

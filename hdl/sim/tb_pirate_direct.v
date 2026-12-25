@@ -15,12 +15,14 @@ module tb_pirate_direct;
     wire [18:10] prg_a, chr_a, prg_a2, chr_a2, prg_a3, chr_a3;
     wire prg_rom_en, prg_ram_en, prg_wr, chr_en, chr_wr, ciram_en, ciram_a10, irq, chr_raw;
     wire [7:0] cpu_dout, cpu_doe, ppu_dout, ppu_doe;
+    wire [23:0] sst;  // (los save states, en tb_ss_mapas.v)
     mapper_pirate dut (.*);
     wire p2, r2, w2, ce2, cw2, ci2, a102, irq2;
     mapper116 d116 (.cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw), .m2(m2), .ppu_a(ppu_a),
         .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(rst), .clk(clk), .map_id(8'd116),
         .prg_a(prg_a2), .prg_rom_en(p2), .prg_ram_en(r2), .prg_wr(w2), .chr_a(chr_a2), .chr_en(ce2),
-        .chr_wr(cw2), .ciram_en(ci2), .ciram_a10(a102), .irq(irq2));
+        .chr_wr(cw2), .ciram_en(ci2), .ciram_a10(a102), .irq(irq2),
+        .pausa(1'b0), .repon(1'b0));
     wire p3, r3, w3, ce3, cw3, ci3, a103, irq3, raw3; wire [7:0] do3, doe3;
     mapper_jy d209 (.cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw), .m2(m2), .ppu_a(ppu_a),
         .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(8'h00), .rst(rst), .clk(clk), .map_id(8'd209),

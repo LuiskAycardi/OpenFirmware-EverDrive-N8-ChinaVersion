@@ -458,6 +458,8 @@ for n in ([x if x == '79n' else int(x) for x in solo_.split(',')] if solo_ else 
     if not m.fpga.get(144, 0) & 1:
         comprobar(False, f'{nom}: gancho activo')
         continue
+    if n in (116, 176):                         # la copia del espía sale del OS con los valores de encendido de R0-R11
+        comprobar(list(m.m4k[0x30:0xC0]) == ss_mapas.copia_vacia(n), f'{nom}: la copia del espía, con los valores de encendido')
     m.correr(3000)
     def azar(k):
         for _ in range(k):
@@ -882,10 +884,10 @@ for k, (n, si, _) in casosK.items():
     m, _ = arrancar(imgK)
     ok = lanzar(m, k)
     comprobar(ok and m.mapper == n & 0xFF and m.fpga.get(144, 0) & 1 == si, f'{k}.NES: ' + ('con' if si else 'sin') + ' save states')
-    if k != 'K8':
+    if k not in ('K8', 'KROM'):                 # (con CHR-ROM también lleva CHR-RAM)
         continue
     m.correr(3000)
-    comprobar(ss_reg(m)[17] == 2, 'K8.NES: 2 ranuras (las grandes)')
+    comprobar(ss_reg(m)[17] == 2, f'{k}.NES: 2 ranuras (las grandes)')
     rnd = random.Random('ss10k')
     chr_, ram_ = slice(0x40000, 0x42000), slice(0x2000, 0x8000)
     for ranura in (0, 1):
@@ -895,13 +897,13 @@ for k, (n, si, _) in casosK.items():
         fotogramas(m, 5)
         pulsar(m, 0x14)
         o = ranura * 96 * 512
-        sst = bloque_sd(m, 'EDFC/STATES/K8.sst')
-        comprobar(sst[o + 0x2000:o + 0x4000] == c and sst[o + 0x6000:o + 0xC000] == q, f'K8.NES ({ranura + 1}): la CHR-RAM y los bancos 1-3 de la PRG-RAM, en la SD')
-        comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'K8.NES ({ranura + 1}): guardar no los cambia')
+        sst = bloque_sd(m, f'EDFC/STATES/{k}.sst')
+        comprobar(sst[o + 0x2000:o + 0x4000] == c and sst[o + 0x6000:o + 0xC000] == q, f'{k}.NES ({ranura + 1}): la CHR-RAM y los bancos 1-3 de la PRG-RAM, en la SD')
+        comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'{k}.NES ({ranura + 1}): guardar no los cambia')
         m.chr[chr_], m.prgram[ram_] = rnd.randbytes(0x2000), rnd.randbytes(0x6000)
         fotogramas(m, 5)
         pulsar(m, 0x18)
-        comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'K8.NES ({ranura + 1}): y cargar los repone')
+        comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'{k}.NES ({ranura + 1}): y cargar los repone')
 
 # ================================================================== 10i. fases 5d y 5e: 77, 30, 13, 28 y 96 (más CHR-RAM y las cuatro nametables)
 # 77: CHR-ROM y 6 KiB de CHR-RAM en 0x7C800. 30: 32 KiB de CHR-RAM, los bancos 1-3 en los sectores 48-95 (ranuras de 96, por los
