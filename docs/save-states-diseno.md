@@ -1202,4 +1202,18 @@ bloque (versión 2) y mismas teclas; el OS y el 102.RBF van juntos. Son 78 mappe
   iban a 1500 y se cortaron por tiempo.
 
 ### Pruebas en consola
-Pendientes.
+**Famicom, 24-12-2026 (OS 1.3.0.44)**: los dos bien. En cada juego se guarda jugando, se cambia la escena y se carga, dos veces. La
+música es la que sigue a cada carga, comparada con la de después de guardar.
+
+| Mapper | Juego | Resultado en la Famicom |
+|---|---|---|
+| 77 | Napoleon Senki | bien, en el mapa de batalla (se desplaza en las cuatro direcciones, también tras cargar); nivel x0,98, espectro 0,90-0,91 |
+| 30 | Black Box Challenge (4 pantallas) | bien, jugando; nivel x0,99, espectro 0,98 |
+| 30 | Twin Dragons, Demo 3 (pantalla única) | bien, jugando; nivel x1,00, espectro 0,98 (una sola comparación) |
+| 30 | Battle Kid 2 | bien, jugando, en la ranura 2; nivel x1,00, espectro 1,00 |
+
+- En el 30, cargar tarda unos 3 s desde que se pulsa hasta volver a ver el juego (tres medidas en Black Box Challenge): lee el doble de sectores.
+- En Napoleon Senki el menú tarda 1,4-1,7 s en verse (cuatro medidas).
+- Metroid (FDS), lanzado lo primero con la Famicom recién encendida: bien. Van 4 arranques en frío con 1 en negro.
+
+**NES**: pendiente.
