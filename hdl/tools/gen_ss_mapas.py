@@ -86,6 +86,8 @@ DIRS.update({
     89: P_ROM, 72: P_ROM, 78: P_ROM,
 })
 DIRS[207], DIRS[93], DIRS[92] = DIRS[80], DIRS[89], DIRS[72]
+# fase 5c
+DIRS.update({119: P_MMC3, 94: P_ROM, 97: P_ROM + [(0xBFFF, None), (0x9000, None)], 188: P_ROM, 154: DIRS[206], 73: _PAG + [(0xC000, None), (0xD000, None)]})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -99,7 +101,7 @@ CONFIG = {157: [(0x01, 0x80, 0), (0x02, 0x80, 0)], 159: [(0x00, 0, 0), (0x03, 0,
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 # rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
-VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 254: 5}
+VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 254: 5}
 
 
 def internos(m, mod, snd):

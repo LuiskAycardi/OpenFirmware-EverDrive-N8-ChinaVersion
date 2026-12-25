@@ -87,7 +87,8 @@ module tb_ss_mapas;
         end
     endtask
 
-    integer partes, parte;
+    integer partes, parte, c73;
+    reg [15:0] g73, t73;
     initial begin
         if (!$value$plusargs("partes=%d", partes)) partes = 1;
         if (!$value$plusargs("parte=%d", parte)) parte = 0;
@@ -123,6 +124,61 @@ module tb_ss_mapas;
         check(dut.ss_os == 1 && dut.m033.pausa == 1, "48: modo SS, en pausa");
         cpu_write(16'h43F6, 8'h00);
         check(dut.m033.pausa == 0, "48: fuera del modo SS, sin pausa");
+        salida;
+        back_to_menu;
+
+        // ================================================= 73: el contador exacto, en pausa en el modo SS
+        for (c73 = 0; c73 < 2; c73 = c73 + 1) begin       // 0: 16 bits; 1: 8 bits
+            arrancar(8'd73, 8'h01, 8'h80, 4'd0);
+            cpu_write(16'h8000, 8'h04); cpu_write(16'h9000, 8'h03); cpu_write(16'hA000, 8'h02); cpu_write(16'hB000, 8'h01);
+            cpu_write(16'hC000, c73 ? 8'h07 : 8'h03);
+            repeat (20) cpu_read(16'h0000);
+            gancho;
+            cpu_write(16'h43F5, 8'h01);
+            g73 = dut.m408.cnt;  t73 = g73 + 16'd1;
+            check(g73 != 16'h1234, "73: el contador ha corrido");
+            leer_esperar(16'h43EC, g73[7:0], "73: contador, byte bajo");
+            leer_esperar(16'h43ED, g73[15:8], "73: contador, byte alto");
+            repeat (30) cpu_read(16'h0000);
+            check(dut.m408.cnt === g73, "73: el contador no corre en el modo SS");
+            cpu_write(16'h43F6, 8'h00);
+            repeat (50) cpu_read(16'h0000);
+            // la tabla: el contador como recarga, $C000, y la recarga de verdad
+            cpu_write(16'h8000, g73[3:0]); cpu_write(16'h9000, g73[7:4]); cpu_write(16'hA000, g73[11:8]); cpu_write(16'hB000, g73[15:12]);
+            cpu_write(16'hC000, 8'h02); cpu_read(16'h0000); cpu_write(16'hC000, c73 ? 8'h07 : 8'h03);
+            check(dut.m408.cnt === {c73 ? g73[15:8] : t73[15:8], t73[7:0]}, "73: el contador repuesto");   // (ya cuenta el ciclo de la escritura)
+            cpu_write(16'h8000, 8'h04); cpu_write(16'h9000, 8'h03); cpu_write(16'hA000, 8'h02); cpu_write(16'hB000, 8'h01);
+            check(dut.m408.lat === 16'h1234, "73: la recarga de verdad");
+            salida;
+            back_to_menu;
+        end
+
+        // ================================================= 119: el modo SS enseña la CHR-RAM (0x7C000), no la CHR-ROM
+        arrancar(8'd119, 8'h01, 8'h07, 4'd0);
+        gancho;
+        cpu_write(16'h43F5, 8'h00);
+        expect_chr(14'h0123, 19'h7C123, "119: modo SS, CHR-RAM $0123");
+        expect_chr(14'h1FFF, 19'h7DFFF, "119: modo SS, CHR-RAM $1FFF");
+        ppu_a = 14'h0456; ppu_wr_n = 1'b0; #200;
+        check(!chr_ce_n && !chr_we_n && chr_addr_now == 19'h7C456, "119: modo SS, la CHR-RAM se escribe");
+        ppu_wr_n = 1'b1; #200;
+        cpu_write(16'h43F7, 8'h01);
+        expect_chr(14'h0123, 19'h7F123, "119: modo SS, la vista de la fuente");
+        ppu_a = 14'h0456; ppu_wr_n = 1'b0; #200;
+        check(chr_we_n, "119: la fuente no se escribe");
+        ppu_wr_n = 1'b1; #200;
+        cpu_write(16'h43F7, 8'h00);
+        cpu_write(16'h43F6, 8'h00);
+        salida;
+        back_to_menu;
+        arrancar(8'd4, 8'h01, 8'h07, 4'd0);
+        gancho;
+        cpu_write(16'h43F5, 8'h00);
+        expect_chr(14'h0123, 19'h00123, "4: modo SS, la CHR del banco 0");
+        ppu_a = 14'h0456; ppu_wr_n = 1'b0; #200;
+        check(chr_we_n, "4: modo SS, la CHR-ROM no se escribe");
+        ppu_wr_n = 1'b1; #200;
+        cpu_write(16'h43F6, 8'h00);
         salida;
         back_to_menu;
 

@@ -60,7 +60,9 @@ module mapper_irqcpu #(parameter EXTRA56=0) (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    input  wire        pausa,      // save states: en el modo SS el contador no cuenta
+    output wire [47:0] sst         // save states (73): ver el final
 );
 
     wire M40 = (map_id == 8'd40), M42 = (map_id == 8'd42), M50 = (map_id == 8'd50);
@@ -170,7 +172,8 @@ module mapper_irqcpu #(parameter EXTRA56=0) (
                 endcase
             end
             // ---- contador
-            if (M40 || M50) begin
+            if (pausa) begin end
+            else if (M40 || M50) begin
                 if (t_en) t_cnt[12:0] = t_cnt[12:0] + 13'd1;
             end else if (M42) begin
                 if (t_en) t_cnt[14:0] = t_cnt[14:0] + 15'd1;
@@ -260,5 +263,9 @@ module mapper_irqcpu #(parameter EXTRA56=0) (
                  (M42 && en && cnt[14] && cnt[13]) ||
                  ((M73 || M142 || M56) && irqf) ||
                  (M106 && en && (cnt == 16'hFFFF));
+
+    // Save states (ss_motor.v), mapper 73: 0 PRG, 1-2 recarga, 3 {modo de 8 bits, activa, activar al reconocer} como en
+    // $C000, 4-5 contador. Se repone con la tabla de tools/bios/ss_mapas.py.
+    assign sst = {cnt, 5'd0, m8, en, ena, lat, 5'd0, pr[1][2:0]};
 
 endmodule

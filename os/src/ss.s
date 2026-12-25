@@ -69,6 +69,8 @@ ss_preparar:
         beq     :+
         lda     l_mapper                ; (en el 78 ese bit de la cabecera es el espejo de Holy Diver)
         cmp     #78
+        beq     :+
+        cmp     #154                    ; (y en el 154, la marca de «espejo del mapper» de Devil Man)
         bne     @no
 :
         lda     l_chr8                  ; CHR de 512 KiB: no (pisaría el banco 127, la fuente del menú dentro del juego)

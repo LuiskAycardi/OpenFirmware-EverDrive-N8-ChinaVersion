@@ -332,7 +332,7 @@ capturar:
         ldx     #>NTB
         ldy     #8
         jsr     vram_leer
-        lda     r_reg+12                ; CHR de 8 KiB = 0: CHR-RAM
+        jsr     hay_chr_ram
         bne     @sin_chr
         banco   B_A + 1
         lda     #$00
@@ -1178,6 +1178,15 @@ leer_mando:
         lda     m_pad
         rts
 
+; ¿Hay CHR-RAM que guardar? Z = 1 si la cabecera no trae CHR-ROM o es el TQROM (119), que tiene las dos: la FPGA enseña su
+; RAM en el modo SS.
+hay_chr_ram:
+        lda     r_reg+12
+        beq     :+
+        lda     r_reg+9
+        cmp     #119
+:       rts
+
 ; ================================================================ restaurar
 ; Restaura entera la zona area_rest (A: el estado de ahora; B: lo cargado, con las escrituras del mapper): nametables,
 ; CHR-RAM, PRG-RAM, paleta, OAM, APU, RAM y lo demás; al final, el programa de salida.
@@ -1198,7 +1207,7 @@ restaurar:
         ldx     #>NTB
         ldy     #8
         jsr     vram_escribir
-        lda     r_reg+12
+        jsr     hay_chr_ram
         bne     @chr_rom
         lda     area_rest
         clc

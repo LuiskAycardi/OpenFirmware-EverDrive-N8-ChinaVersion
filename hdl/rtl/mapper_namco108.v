@@ -122,6 +122,7 @@ module mapper_namco108 (
                        M95  ? (ppu_a[11] ? r1[5] : r0[5]) :
                        cfg[0] ? ppu_a[10] : ppu_a[11];   // mirroring de la cabecera
 
-    assign sst = {7'd0, one_sc, 5'd0, sel, 4'd0, r7, 4'd0, r6, 2'd0, r5, 2'd0, r4, 2'd0, r3, 2'd0, r2, 2'd0, r1, 2'd0, r0};
+    // byte 8 = lo que se escribe en $8000 para dejar el registro elegido y, en el 154, la pantalla (D6)
+    assign sst = {8'd0, 1'b0, one_sc, 3'd0, sel, 4'd0, r7, 4'd0, r6, 2'd0, r5, 2'd0, r4, 2'd0, r3, 2'd0, r2, 2'd0, r1, 2'd0, r0};
 
 endmodule

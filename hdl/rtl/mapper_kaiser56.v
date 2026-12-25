@@ -38,6 +38,8 @@ mapper_irqcpu #(.EXTRA56(1)) u (
 .rst(rst),
 .clk(clk),
 .map_id(map_id),
+.pausa(1'b0),
+.sst(),
 .prg_a(prg_a),
 .prg_rom_en(prg_rom_en),
 .prg_ram_en(prg_ram_en),

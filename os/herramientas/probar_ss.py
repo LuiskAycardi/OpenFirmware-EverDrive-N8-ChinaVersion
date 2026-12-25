@@ -706,14 +706,14 @@ rom5 = bytearray(rom_sin_prgram(5)[:-8192])
 rom5[5] = 0
 m, _ = arrancar(imagen('ss10e.img', {'M5R.NES': bytes(rom5)}, states=True))
 comprobar(lanzar(m, 'M5R') and not m.fpga.get(144, 0) & 1, 'MMC5 con CHR-RAM: el juego se lanza sin save states')
-# el bit de «4 pantallas» de la cabecera: sin save states, menos en el 78 (ahí es el espejo de Holy Diver)
+# el bit de «4 pantallas» de la cabecera: sin save states, menos en el 78 y el 154 (ahí es la marca de Holy Diver y Devil Man)
 roms4 = {}
-for n in (2, 78):
+for n in (2, 78, 154):
     r_ = bytearray(rom_juego(n))
     r_[6] |= 8
     roms4[f'P{n}.NES'] = bytes(r_)
 img4 = imagen('ss10g.img', roms4, states=True)
-for n, quiere in ((2, 0), (78, 1)):
+for n, quiere in ((2, 0), (78, 1), (154, 1)):
     m, _ = arrancar(img4)
     comprobar(lanzar(m, f'P{n}') and m.fpga.get(144, 0) & 1 == quiere,
               f'mapper {n} con el bit de 4 pantallas: el juego se lanza {"con" if quiere else "sin"} save states')
@@ -784,6 +784,32 @@ for n, p_, tam in EEPS:
     pulsar(m, 0x18)
     comprobar(todo()[:2] == e and ss_mapas.comparables(n, m.mapa.exportar()) == g[2],
               f'{nom}: un estado sin la EEPROM se carga y deja la del cartucho como está')
+
+# ================================================================== 10h. fase 5c: el TQROM (119), con CHR-ROM y CHR-RAM a la vez
+# La CHR-RAM (0x7C000 de la SRAM CHR, lo que el modo SS enseña en ese mapper) va al sitio de siempre del bloque (+$2000); la
+# CHR-ROM no se toca. Un MMC3 con CHR-ROM (4) no guarda ni repone CHR.
+def rom_chr(n):
+    r = bytearray(rom_sin_prgram(n))
+    r[5] = 8
+    return bytes(r) + random.Random('chr').randbytes(65536)
+imgT = imagen('ss10h.img', {f'T{n}.NES': rom_chr(n) for n in (4, 119)}, states=True)
+for n in (119, 4):
+    m, _ = arrancar(imgT)
+    comprobar(lanzar(m, f'T{n}') and m.mapper == n and m.fpga.get(144) == 1, f'T{n}.NES: lanzado con los save states')
+    m.correr(3000)
+    rnd = random.Random(f'ss10h {n}')
+    rom_g = bytes(m.chr[:0x10000])
+    m.chr[0x7C000:0x7E000] = ram_g = rnd.randbytes(8192)
+    fotogramas(m, 5)
+    pulsar(m, 0x14)
+    en_sd = bloque_sd(m, f'EDFC/STATES/T{n}.sst')[0x2000:0x4000] == ram_g
+    comprobar(bytes(m.chr[0x7C000:0x7E000]) == ram_g and bytes(m.chr[:0x10000]) == rom_g and en_sd == (n == 119),
+              f'T{n}.NES: guardar no cambia la CHR' + (' y la CHR-RAM está en la SD' if n == 119 else ''))
+    m.chr[0x7C000:0x7E000] = otra = rnd.randbytes(8192)
+    fotogramas(m, 5)
+    pulsar(m, 0x18)
+    comprobar(bytes(m.chr[0x7C000:0x7E000]) == (ram_g if n == 119 else otra) and bytes(m.chr[:0x10000]) == rom_g,
+              f'T{n}.NES: cargar ' + ('repone la CHR-RAM y no toca la CHR-ROM' if n == 119 else 'no toca la CHR'))
 
 # ================================================================== 10g. fase 4b: un disco FDS
 # un disco FDS (fds_ovl.s encadena el overlay de los save states)

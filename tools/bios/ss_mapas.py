@@ -181,7 +181,7 @@ class MMC1(Mapa):
 class MMC3(Mapa):
     """MMC3 y sus variantes con registro de fuera. 0-7 R0-R7, 8 $8000, 9 $A000, 10 $A001, 11 latch, 12 IRQ activa,
     13 contador (informativo), 14 el registro de fuera (37, 47, 115, 189), 15 CHR A18 del 115."""
-    numeros = (4, 118, 37, 47, 115, 189)
+    numeros = (4, 118, 119, 37, 47, 115, 189)
     especial = ESP_MMC3
     sin_comparar = (13,)
 
@@ -434,22 +434,24 @@ class BNROM(Mapa):
 
 
 class Namco108(Mapa):
-    """206 y sus variantes 76, 88, 95: R0-R7 y el registro elegido."""
-    numeros = (206, 76, 88, 95)
+    """206 y sus variantes 76, 88, 95 y 154: R0-R7 y el registro elegido, con la pantalla única del 154 en D6."""
+    numeros = (206, 76, 88, 95, 154)
 
     def reiniciar(self):
         self.r = [0, 2, 4, 5, 6, 7, 0, 1]
-        self.sel = 0
+        self.sel = self.pant = 0
 
     def escribir(self, a, v):
         if _rom(a):
+            if self.m == 154:                       # D6 de cualquier escritura
+                self.pant = v & 0x40
             if a & 1 == 0:
                 self.sel = v & 7
             else:
                 self.r[self.sel] = v & (0x3F if self.sel < 6 else 0x0F)
 
     def bytes(self):
-        return self.r + [self.sel, 0]
+        return self.r + [self.pant | self.sel, 0]
 
     @staticmethod
     def tabla(mapper):
@@ -1506,11 +1508,55 @@ class Jaleco78(CNROM):
     numeros = (78,)
 
 
+# ----------------------------------------------------------------------------------------------- fase 5c
+class Latch(Uno):
+    """94 (UN1ROM) y 188 (Karaoke Studio): el último dato escrito en $8000-$FFFF; 97 (Irem TAM-S1): en $8000-$BFFF."""
+    numeros = (94, 97, 188)
+
+    def ve(self, a):
+        return _rom(a) and not (self.m == 97 and a >= 0xC000)
+
+
+class VRC3(Mapa):
+    """73. 0 PRG, 1-2 recarga, 3 lo de $C000 {modo de 8 bits, activa, activar al reconocer}, 4-5 contador.
+    Contador exacto si la IRQ está activa: se escribe como recarga, $C000 lo carga y luego va la recarga de verdad. Con ella
+    parada y D0 = 1 ($D000 la reanudaría donde estaba), queda unos ciclos adelantado."""
+    numeros = (73,)
+    sin_comparar = (4, 5)
+
+    def reiniciar(self):
+        self.prg = self.rl = self.ctl = self.cnt = 0
+
+    def escribir(self, a, v):
+        if not _rom(a):
+            return
+        i = (a >> 12) & 7
+        if i < 4:
+            self.rl = self.rl & ~(15 << 4 * i) | (v & 15) << 4 * i
+        elif i == 4:
+            self.ctl = v & 7
+            if v & 2:
+                self.cnt = self.rl
+        elif i == 5:
+            self.ctl = self.ctl & 5 | (self.ctl & 1) << 1
+        elif i == 7:
+            self.prg = v & 7
+
+    def bytes(self):
+        return [self.prg, self.rl & 0xFF, self.rl >> 8, self.ctl, self.cnt & 0xFF, self.cnt >> 8]
+
+    @staticmethod
+    def tabla(mapper):
+        def recarga(i):
+            return [('w', 0x8000, ('b', i)), ('w', 0x9000, ('d', i, 4)), ('w', 0xA000, ('b', i + 1)), ('w', 0xB000, ('d', i + 1, 4))]
+        return ([('w', 0xF000, ('b', 0))] + recarga(4) + [('w', 0xC000, ('k', 2)), ('w', 0xC000, ('b', 3))] + recarga(1))
+
+
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
             MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, Datach, RAMBO1, VRC6, VRC7, N163, MMC5, FDS,
-            VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78]
+            VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78, Latch, VRC3]
 
 ADMITIDOS = {0: None}
 for _f in FAMILIAS:
