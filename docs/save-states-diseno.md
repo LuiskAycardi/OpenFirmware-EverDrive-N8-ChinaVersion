@@ -1000,8 +1000,8 @@ cada uno, y también iguales al HDL anterior a la 4b.
 **Falta la NES.**
 
 ## Plan de la fase 5: los mappers con licencia que faltan (24-12-2026, aprobado por el usuario)
-Mismo motor, mismo bloque (versión 2) y mismas teclas. Los lotes 5a y 5b están hechos (ver «Fase 5a» y
-«Fase 5b»); 5c y 5d, no.
+Mismo motor, mismo bloque (versión 2) y mismas teclas. Los lotes 5a, 5b y 5c están hechos (ver «Fase 5a»,
+«Fase 5b» y «Fase 5c»); el 5d, no.
 
 ### Cobertura
 Juegos de la colección con cabecera de `~/Documents`, por nombre único y sin contar *Unl*, *Pirate*, *Aftermarket*, betas ni
@@ -1126,3 +1126,27 @@ la partida pasa a la EEPROM antes. No se había visto porque ninguna prueba lanz
 
 - Los mismos cuatro juegos: guardar, seguir y cargar dos veces, bien. Los estados hechos en la Famicom cargan en la NES.
 - La EEPROM vuelve con el estado en los dos sentidos, en el 159 y en el 16, también con una ranura guardada en la NES.
+
+## Fase 5c: lo implementado (24-12-2026)
+Los mappers 119 y 154 (100.RBF), 94, 97 y 188 (102.RBF) y 73 (104.RBF). Sin cambios en el motor, el bloque ni las teclas; el OS y
+los tres RBF van juntos.
+
+- **119 (TQROM)**: tiene CHR-ROM y 8 KiB de CHR-RAM (0x7C000 de la SRAM CHR). En el modo SS la FPGA enseña esa RAM y la deja
+  escribir, y el OS la guarda en el sitio de siempre aunque la cabecera traiga CHR-ROM (`hay_chr_ram`, en `ss_res.s`).
+- **154**: la pantalla única (D6 de cualquier escritura) va en el byte 8, con el registro elegido: la última escritura de la tabla
+  repone los dos. El bit de 4 pantallas de la cabecera no impide los save states, como en el 78.
+- **94, 97 y 188**: el último dato escrito.
+- **73 (VRC3)**: el contador no corre en el modo SS y se repone exacto (se escribe como recarga, `$C000` lo carga y luego va la
+  recarga de verdad). Excepción: con la IRQ parada y D0 de `$C000` a 1, unos ciclos de adelanto. Como en los demás, una IRQ ya
+  pendiente no se vuelve a levantar.
+
+### Pruebas en el PC
+- `tb_ss_mapas`: vectores de los seis y pruebas dirigidas del contador del 73 y de la CHR-RAM del 119. Mutaciones: 15 de 15 en la
+  FPGA y 4 de 4 en el OS.
+- `probar_ss.py`: 433 bien (apartado 10h, nuevo); `probar_os.py`: 802 bien.
+- Quartus: 100, 74 % (3424 LE), clk +9,49 ns; 102, 73 % (3342 LE), +8,38 ns; 104, 59 % (2736 LE), +9,07 ns; ninguna holgura negativa.
+- `make sim` entero: sin fallos.
+- Mesen2, 11 juegos, 1500 fotogramas: con y sin save states, iguales en los 11. Contra Mesen2, 10 idénticos; Devil Man difiere en 32 fotogramas sueltos entre el 577 y
+  el 734, igual que con la FPGA de antes del 5c (760 fotogramas comparados): no viene de los save states. Sin investigar.
+
+**Falta la consola**: un juego de cada mapper, en la NES y en la Famicom.
