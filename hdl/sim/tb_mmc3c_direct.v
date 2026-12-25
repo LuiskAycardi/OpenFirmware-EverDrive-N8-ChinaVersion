@@ -14,18 +14,20 @@ module tb_mmc3c_direct;
     wire prg_rom_en, prg_ram_en, prg_wr, chr_en, chr_wr;
     wire ciram_en, ciram_a10, irq, chr_raw;
     wire [7:0] cpu_dout,cpu_doe;
+    wire pausa=0, repon=0;      // (los save states, en tb_ss_mapas.v)
+    wire [127:0] sst;
     mapper_mmc3c dut(.*);
     // Same pins into groups 0/1: group 2 IDs must not enable new banking.
     wire [18:10] p0,p1,c0,c1;
     mapper_mmc3 #(.GRUPO(0)) old0(
         .cpu_a(cpu_a),.cpu_d(cpu_d),.cfg(cfg),.map_id(map_id),
         .romsel_n(romsel_n),.cpu_rw(cpu_rw),.m2(m2),.rst(rst),.clk(clk),
-        .ppu_a(ppu_a),.ppu_rd_n(ppu_rd_n),.ppu_wr_n(ppu_wr_n),.chr_size(chr_size),.submapper(4'd0),.pausa(1'b0),
+        .ppu_a(ppu_a),.ppu_rd_n(ppu_rd_n),.ppu_wr_n(ppu_wr_n),.chr_size(chr_size),.submapper(4'd0),.pausa(1'b0),.repon(1'b0),
         .prg_a(p0),.chr_a(c0));
     mapper_mmc3 #(.GRUPO(1)) old1(
         .cpu_a(cpu_a),.cpu_d(cpu_d),.cfg(cfg),.map_id(map_id),
         .romsel_n(romsel_n),.cpu_rw(cpu_rw),.m2(m2),.rst(rst),.clk(clk),
-        .ppu_a(ppu_a),.ppu_rd_n(ppu_rd_n),.ppu_wr_n(ppu_wr_n),.chr_size(chr_size),.submapper(4'd0),.pausa(1'b0),
+        .ppu_a(ppu_a),.ppu_rd_n(ppu_rd_n),.ppu_wr_n(ppu_wr_n),.chr_size(chr_size),.submapper(4'd0),.pausa(1'b0),.repon(1'b0),
         .prg_a(p1),.chr_a(c1));
     always #10 clk=~clk;
     integer checks=0, i,j,k;

@@ -27,12 +27,15 @@ module mapper_mmc3c (
     output wire        irq,
     output wire        chr_raw,
     output wire [7:0]  cpu_dout,
-    output wire [7:0]  cpu_doe
+    output wire [7:0]  cpu_doe,
+    input  wire        pausa,       // save states (fase 6b): ver mapper_mmc3.v
+    input  wire        repon,
+    output wire [127:0] sst
 );
     mapper_mmc3 #(.GRUPO(2)) u (
         .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(romsel_n), .cpu_rw(cpu_rw), .m2(m2), .ppu_a(ppu_a),
         .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(rst), .clk(clk), .map_id(map_id),
         .chr_size(chr_size), .submapper(4'd0), .prg_a(prg_a), .prg_rom_en(prg_rom_en), .prg_ram_en(prg_ram_en), .prg_wr(prg_wr),
         .chr_a(chr_a), .chr_en(chr_en), .chr_wr(chr_wr), .ciram_en(ciram_en), .ciram_a10(ciram_a10), .irq(irq),
-        .chr_raw(chr_raw), .cpu_dout(cpu_dout), .cpu_doe(cpu_doe), .pausa(1'b0), .sst());
+        .chr_raw(chr_raw), .cpu_dout(cpu_dout), .cpu_doe(cpu_doe), .pausa(pausa), .repon(repon), .sst(sst));
 endmodule

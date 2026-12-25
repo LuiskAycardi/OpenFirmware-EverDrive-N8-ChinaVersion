@@ -1212,6 +1212,20 @@ hay_chr_ram:
         cmp     #51
         beq     :+
         cmp     #77
+        beq     :+
+        cmp     #74                     ; (fase 6b: los Waixing y el 165; el 199 no trae CHR-ROM)
+        beq     :+
+        cmp     #165
+        beq     :+
+        cmp     #191
+        beq     :+
+        cmp     #192
+        beq     :+
+        cmp     #194
+        beq     :+
+        cmp     #195
+        beq     :+
+        cmp     #199
 :       rts
 
 ; 30 y 77: las otras dos nametables de las 4 pantallas ($2800-$2FFF; sin ellas, un espejo) en el tercer banco de la zona, el de

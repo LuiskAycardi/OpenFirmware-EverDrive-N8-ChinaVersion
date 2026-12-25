@@ -468,8 +468,13 @@ for n in ([x if x == '79n' else int(x) for x in solo_.split(',')] if solo_ else 
             if a_ == 'L':                       # una lectura de la CPU (el 175)
                 m.mapa.leer(msk)
                 continue
-            v_ = rnd.randrange(256) & (0xFF if msk is None else msk)
-            m.mapper_escribir(a_, v_ | (mas[0] if mas else 0))
+            for a_, msk, *mas in (msk if a_ == 'S' else [(a_, msk, *mas)]):       # ('S': varias escrituras seguidas)
+                v_ = rnd.randrange(256)
+                if msk == 'D':                  # el dato va en la dirección (250)
+                    a_ |= v_
+                elif msk is not None:
+                    v_ &= msk
+                m.mapper_escribir(a_, v_ | (mas[0] if mas else 0))
     if n == 19:                                 # (las cuatro nametables, escritas al empezar, como los juegos)
         for i in range(4):
             m.mapper_escribir(0xC000 + 0x800 * i, 0xE0 + i)
@@ -796,16 +801,17 @@ for n, p_, tam in EEPS:
     comprobar(todo()[:2] == e and ss_mapas.comparables(n, m.mapa.exportar()) == g[2],
               f'{nom}: un estado sin la EEPROM se carga y deja la del cartucho como está')
 
-# ================================================================== 10h. fase 5c: el TQROM (119), con CHR-ROM y CHR-RAM a la vez
+# ================================================================== 10h. fase 5c: el TQROM (119), con CHR-ROM y CHR-RAM a la vez; y los de la 6b
 # La CHR-RAM (0x7C000 de la SRAM CHR, lo que el modo SS enseña en ese mapper) va al sitio de siempre del bloque (+$2000); la
 # CHR-ROM no se toca. Un MMC3 con CHR-ROM (4) no guarda ni repone CHR.
 def rom_chr(n):
     r = bytearray(rom_sin_prgram(n))
     r[5] = 8
     return bytes(r) + random.Random('chr').randbytes(65536)
-imgT = imagen('ss10h.img', {f'T{n}.NES': rom_chr(n) for n in (4, 119)}, states=True)
-for n in (119, 4):
-    m, _ = arrancar(imgT)
+imgT = imagen('ss10h.img', {f'T{n}.NES': rom_chr(n) for n in (4, 119, 74, 165)}, states=True)
+imgT2 = imagen('ss10h2.img', {f'T{n}.NES': rom_chr(n) for n in (191, 192, 194, 195, 199)}, states=True)
+for n in (119, 4, 74, 165, 191, 192, 194, 195, 199):
+    m, _ = arrancar(imgT if n < 191 else imgT2)
     comprobar(lanzar(m, f'T{n}') and m.mapper == n and m.fpga.get(144) == 1, f'T{n}.NES: lanzado con los save states')
     m.correr(3000)
     rnd = random.Random(f'ss10h {n}')
@@ -815,13 +821,13 @@ for n in (119, 4):
     pulsar(m, 0x14)
     chr_sd = bloque_sd(m, f'EDFC/STATES/T{n}.sst')[0x2000:0x4000]
     en_sd = chr_sd == ram_g or chr_sd == rom_g[:0x2000]
-    comprobar(bytes(m.chr[0x7C000:0x7E000]) == ram_g and bytes(m.chr[:0x10000]) == rom_g and en_sd == (n == 119),
-              f'T{n}.NES: guardar no cambia la CHR' + (' y la CHR-RAM está en la SD' if n == 119 else ''))
+    comprobar(bytes(m.chr[0x7C000:0x7E000]) == ram_g and bytes(m.chr[:0x10000]) == rom_g and en_sd == (n != 4),
+              f'T{n}.NES: guardar no cambia la CHR' + (' y la CHR-RAM está en la SD' if n != 4 else ''))
     m.chr[0x7C000:0x7E000] = otra = rnd.randbytes(8192)
     fotogramas(m, 5)
     pulsar(m, 0x18)
-    comprobar(bytes(m.chr[0x7C000:0x7E000]) == (ram_g if n == 119 else otra) and bytes(m.chr[:0x10000]) == rom_g,
-              f'T{n}.NES: cargar ' + ('repone la CHR-RAM y no toca la CHR-ROM' if n == 119 else 'no toca la CHR'))
+    comprobar(bytes(m.chr[0x7C000:0x7E000]) == (ram_g if n != 4 else otra) and bytes(m.chr[:0x10000]) == rom_g,
+              f'T{n}.NES: cargar ' + ('repone la CHR-RAM y no toca la CHR-ROM' if n != 4 else 'no toca la CHR'))
 
 # ================================================================== 10j. fase 6a: el 51 (CHR-RAM con una cabecera de CHR-ROM), el 137 y los números altos
 def rom_cab(n, chr8=0, f6=0):

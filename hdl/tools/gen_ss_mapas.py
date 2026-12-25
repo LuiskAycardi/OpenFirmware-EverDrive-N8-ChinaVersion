@@ -131,6 +131,38 @@ DIRS.update({
     286: [(x + 0x400 * _r.randrange(4) + _r.randrange(0x400), None) for x in (0x8000, 0xA000) * 12] + [(0x9000, None), (0xB010, None), (0xC010, None)],
     319: [(0x6000, None), (0x6004, None), (0x7FFF, None), (0xE000, None), (0xFFF4, None), (0x8000, None), (0xC004, None)],
 })
+# fase 6b: los puertos del MMC3 y los de cada placa. ('S', escrituras) = varias seguidas (la selección de un registro y su dato);
+# máscara 'D': el dato va en A7-A0 (250)
+def _sel(a, b, extra=0):
+    return [('S', [(a, 0xC0, i_ | extra), (b, None)]) for i_ in range(8)] * 2
+
+
+_P = [(d_, None) for d_, _ in P_MMC3]
+_M = _P + _sel(0x8000, 0x8001)
+DIRS.update({m_: _M for m_ in (74, 191, 197, 198, 245, 192, 194, 195, 220)})
+DIRS[182] = _P + _sel(0xA000, 0xC000)
+DIRS.update({
+    12: _M + [(0x4020, None), (0x5FFF, None), (0x4100, None), (0x401F, None), (0x6000, None)], 44: _M + [(0xA001, None)] * 4,
+    45: _M + [(0x6000, 0xBF)] * 4 + [(0x7FFF, 0xBF), (0x6123, None), (0x5FFF, None)],
+    49: _M + [(0xA001, 0x3F, 0x80)] * 3 + [(0x6000, None)] * 2 + [(0x7FFF, None), (0x5FFF, None)],
+    52: _M + [(0xA001, 0x3F, 0x80)] * 3 + [(0x6000, 0x7F)] * 3 + [(0x7FFF, 0x7F), (0x7ABC, None), (0x5FFF, None)],
+    134: _M + [(0x6001, None), (0x7FFF, None), (0x6001, None), (0x6000, None)],
+    187: _M + [(0x5000, None), (0x6000, None), (0x5001, None), (0x6001, None)],
+    196: [(a_ | b_, None) for a_ in (0x8000, 0xA000, 0xC000, 0xE000) for b_ in (0, 1, 2, 4, 8)] + _sel(0x8000, 0x8004) + [(0x6000, None), (0x6FFF, None), (0x7000, None)],
+    199: _M + _sel(0x8000, 0x8001, 8), 205: _M + [(0x6000, None), (0x7FFF, None), (0x5FFF, None)],
+    238: _M + [(0x4020, None), (0x401F, None), (0x4016, None), (0x7FFF, None), (0x5000, None)], 249: _M + [(0x5000, None), (0x5000, None), (0x5001, None)],
+    250: [(0x8000 | _r.randrange(0x8000), None) for _ in range(60)] + 3 * [('S', [(0x8000 | i_, None), (0x8400, 'D')]) for i_ in range(8)],
+    114: _P + _sel(0xA000, 0xC000) + [(0xC000, None), (0xA000, None)] * 2 + [(0x5000, None), (0x7FFF, None), (0x4FFF, None)],
+    121: _M + [(0x8001, None)] * 2 + [(0x8003, v_ & 0xC0, v_ & 0x3F) for v_ in (0xE0, 0xE9, 0xEB, 0xFC, 0xFF, 0xE6, 0xEC, 0xE8, 0xE8, 0xEA, 0xEA, 0xEF)] +
+         [(0x8003, None), (0x5000, None), (0x5180, None), (0x5FFF, None), (0x6180, None)],
+    165: _M + [('P', x) for x in (0x0FD0, 0x0FE8, 0x1FD7, 0x1FEF, 0x0FD8, 0x0FE0, 0x0FD3, 0x1FEB, 0x2FD0, 0x1000)],
+    208: _M + [(0x4800, None), (0x6FFF, None), (0x5000, None), (0x57FF, None), (0x7000, None)] + [(0x5800 + i_, None) for i_ in range(4)] * 2,
+    215: _M * 3 + [(0x5000, None), (0x5001, None), (0x5007, None), (0x5007, 0xF8), (0x5002, None)],
+    219: _M + [(0x8000, 0x17, 8)] * 5 + [(0x8002, 0x02, 0x24), (0x8002, 0x01, 0x22), (0x8002, 0x20, 0x03), (0x8002, None)] * 2 + [(0x8003, None)] + [('S', [(0x8000, None, 0), (0x8001, None)])] * 2 +
+         [('S', [(0x8000, 0, x_), (0x8001, None)]) for x_ in (0x08, 0x09, 0x0B, 0x0D, 0x0F, 0x11, 0x15, 0x19, 0x1D)] * 2 +
+         [('S', [(0x8002, 0, 0x23 + i_), (0x8001, None)]) for i_ in range(4)] * 2,
+    248: _M + [(0x6000, None), (0x6001, None), (0x4100, None), (0x5080, None), (0x5080, None), (0x4000, None)],
+})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -220,8 +252,13 @@ def vuelta(m, cfg, r133, sub, rnd):
                 mod.leer(k)
                 out.append('        cpu_read(16\'h%04X);' % k)
                 continue
-            v = rnd.randrange(256) if k is None else rnd.randrange(256) & k
-            esc(a, v | (mas[0] if mas else 0))
+            for a, k, *mas in (k if a == 'S' else [(a, k, *mas)]):
+                v = rnd.randrange(256)
+                if k == 'D':
+                    a |= v
+                elif k is not None:
+                    v &= k
+                esc(a, v | (mas[0] if mas else 0))
         if m == 60:                               # (al juego solo lo mueve el reset: se pone a mano)
             mod.r[0] = rnd.randrange(4)
             out.append('        dut.m400.p60 = 2\'d%d; dut.m400.t60 = !dut.m400.t60; cpu_read(16\'h0000); cpu_read(16\'h0000);' % mod.r[0])
@@ -248,6 +285,10 @@ def vuelta(m, cfg, r133, sub, rnd):
     guardado = mod.exportar()
     snd_guardado = list(snd)
     comprobar(guardado, 'exporta')
+    if m in (45, 52, 219) and rnd.randrange(2):        # (el bloqueo, y los bits altos del 219, solo vuelven con un reinicio: cargar en un juego recién lanzado)
+        out.append('        back_to_menu;')
+        out.append('        arrancar(12\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
+        mod.reiniciar()
     escribir(40)                                  # lo que hay al cargar
     al_cargar = mod.exportar()
     # como el OS: en el gancho, la copia a la M4K en el modo SS; los programas previos salen de él ($43F6), escriben y
@@ -316,6 +357,9 @@ def elegir(m, cfg, r133, sub):
         ve = {(i, b, g[i] >> b & 1) for i in range(len(g)) for b in range(8) if (g[i] ^ c[i]) >> b & 1 and i not in fuera}
         candidatas.append((ve, lineas))
         todo |= ve
+    # (lo que no ha cambiado nunca, con sus dos valores: o no existe en esa placa o faltan direcciones en DIRS)
+    if '-v' in sys.argv:
+        print(m, cfg, ['%d.%d' % (i, b) for i in range(16) for b in range(8) if not {(i, b, 0), (i, b, 1)} <= todo])
     while True:
         ve, lineas = max(candidatas, key=lambda x: len(x[0] & todo))
         yield lineas

@@ -85,7 +85,8 @@ module mapper_mmc3 #(
     output wire        chr_raw,    // 1 = chr_a sin la máscara CHR del OS (CHR-RAM del TQROM)
     output wire [7:0]  cpu_dout,   // lecturas de registros (115: protección en $5000-$5FFF)
     output wire [7:0]  cpu_doe,
-    input  wire        pausa,      // save states: modo SS (el OS lee la VRAM): el contador de IRQ no ve A12
+    input  wire        pausa,      // save states: modo SS (el OS lee la VRAM): el contador de IRQ y el latch del 165 no ven la PPU
+    input  wire        repon,      // save states (grupos 1 y 2, fase 6b): el programa de la M4K repone los registros (ver abajo)
     output wire [127:0] sst        // save states (mapper 4): ver abajo
 );
 
@@ -141,13 +142,12 @@ module mapper_mmc3 #(
     // fase 4: registros exteriores de las variantes del grupo 1 (solo una variante activa a la vez)
     reg       sel3;                       // bit 3 de $8000 (199: registros extra)
     reg       mir_s;                      // bit 1 de $A000 (199: pantalla única)
-    reg [7:0] x2;                         // 196: D7 = modo 32 KB, D3-D0 = banco
-    reg [7:0] xa [0:3];                   // 45: cuatro registros; 198/199: registros extra
+    reg [7:0] xa [0:3];                   // 45: cuatro registros (al encender 0, 0, $0F, 0); 199: PRG $C000/$E000 y CHR extra, XOR K199
+    // (así al encender, cuando aún no se sabe el mapper, valen $FE, $FF, 1 y 3 en el 199)
+    localparam [31:0] K199 = 32'h030EFFFE;
     reg [1:0] i45;                        // 45: siguiente registro
     reg [1:0] a001;                       // D7-D6 de $A001 (49/52: el registro exterior solo con la RAM habilitada)
     reg       mmc6;                       // mapper 4: el juego escribió $8000 con D5 = 1 (MMC6, StarTropics)
-    reg [5:0] x198a, x198b;               // 198: PRG de 8 KB en $8000/$A000 (al encender 0 y 1)
-    reg [7:0] x199 [0:3];                 // 199: PRG $C000/$E000 y CHR extra (al encender $FE, $FF, 1, 3)
 
     // Clean-room group 2, public register facts:
     // https://www.nesdev.org/wiki/INES_Mapper_165
@@ -438,7 +438,7 @@ module mapper_mmc3 #(
             8'd255: lut208 = 8'h00;
         endcase
     endfunction
-    reg [7:0] x114 = 0; reg s114 = 0;                     // 114: PRG register, "select written" flag
+    reg s114 = 0;                                         // 114: "select written" flag (its PRG register is ext)
     reg [7:0] e121 [0:7];                                 // 121: extra registers (Mesen's naming 0-7)
     reg [7:0] x215a = 0, x215b = 8'd3, x215c = 0;         // 215: $5000, $5001 (power-on 3), $5007
     initial begin e121[0]=0; e121[1]=0; e121[2]=0; e121[3]=8'h80; e121[4]=0; e121[5]=0; e121[6]=0; e121[7]=0; end
@@ -503,11 +503,17 @@ module mapper_mmc3 #(
         r0 = 8'd0; r1 = 8'd2; r2 = 8'd4; r3 = 8'd5; r4 = 8'd6; r5 = 8'd7;
         r6 = 6'd0; r7 = 6'd1;
         mir_h = 0; irq_latch = 0; irq_en = 0; reload_tgl = 0; ext = 0; ext_chr = 0; prot = 0;
-        sel3 = 0; mir_s = 0; x2 = 0; xa[0] = 0; xa[1] = 0; xa[2] = 8'h0F; xa[3] = 0; i45 = 0;
-        a001 = 0; mmc6 = 0; x198a = 0; x198b = 1; x199[0] = 8'hFE; x199[1] = 8'hFF; x199[2] = 8'd1; x199[3] = 8'd3;
+        sel3 = 0; mir_s = 0; xa[0] = 0; xa[1] = 0; xa[2] = 8'h0F; xa[3] = 0; i45 = 0;
+        a001 = 0; mmc6 = 0;
     end
 
     wire rom_wr = !romsel_n && !cpu_rw;
+    wire [31:0] x199 = {xa[3], xa[2], xa[1], xa[0]} ^ K199;      // 199: sus cuatro registros
+    // Save states (fase 6b): mientras el programa de la M4K repone el mapper, los grupos 1 y 2 tienen los puertos del MMC3 sin
+    // cruzar y, en $5000-$5005, los registros de la placa (tools/bios/ss_mapas.py), también con el 45 o el 52 bloqueados.
+    wire rp = repon && !G0;
+    wire rx = rp && !cpu_rw && (cpu_a[14:12] == 3'b101);
+    reg  tgl165 = 1'b0;                   // 165: cargar el latch de CHR (está en el dominio de clk) desde ext
     // escrituras en $4000-$7FFF (romsel alto, A14 = 1) para los registros exteriores
     wire lo_wr  = romsel_n && !cpu_rw && cpu_a[14];
     wire w6000  = lo_wr && cpu_a[13];                                   // $6000-$7FFF
@@ -557,6 +563,8 @@ module mapper_mmc3 #(
         end
         // 199: $8001 con el bit 3 de la selección -> registros extra (no los del núcleo)
         if (M199 && rs_in == 3'b001 && sel3) wcore = 1'b0;
+        // save states: al reponer, los puertos del MMC3 de siempre, sin lo que cada placa cruza o bloquea
+        if (rp) begin rs = {cpu_a[14:13], cpu_a[0]}; wd = cpu_d; wcore = rom_wr; w182c001 = 1'b0; end
     end
 
     always @(negedge m2) begin
@@ -567,7 +575,7 @@ module mapper_mmc3 #(
             cc219[0]<=8'd0; cc219[1]<=8'd1; cc219[2]<=8'd2; cc219[3]<=8'd3;
             cc219[4]<=8'd4; cc219[5]<=8'd5; cc219[6]<=8'd6; cc219[7]<=8'd7;
             x208 <= 8'h11; i208 <= 0; p208[0] <= 0; p208[1] <= 0; p208[2] <= 0; p208[3] <= 0;
-            x114 <= 0; s114 <= 0; x215a <= 0; x215b <= 8'd3; x215c <= 0;
+            s114 <= 0; x215a <= 0; x215b <= 8'd3; x215c <= 0;
             e121[0]<=0; e121[1]<=0; e121[2]<=0; e121[3]<=8'h80; e121[4]<=0; e121[5]<=0; e121[6]<=0; e121[7]<=0;
             sel <= 0; prg_mode <= 0; chr_inv <= 0;
             r0 <= 8'd0; r1 <= 8'd2; r2 <= 8'd4; r3 <= 8'd5; r4 <= 8'd6; r5 <= 8'd7;
@@ -578,9 +586,41 @@ module mapper_mmc3 #(
             ext       <= 8'd0;
             ext_chr   <= 1'b0;
             prot      <= 8'd0;
-            sel3 <= 0; mir_s <= 0; x2 <= 0; xa[0] <= 0; xa[1] <= 0; xa[2] <= 8'h0F; xa[3] <= 0; i45 <= 0;
-            a001 <= 0; mmc6 <= 0; x198a <= 0; x198b <= 1;
-            x199[0] <= 8'hFE; x199[1] <= 8'hFF; x199[2] <= 8'd1; x199[3] <= 8'd3;
+            sel3 <= 0; mir_s <= 0; i45 <= 0; a001 <= 0; mmc6 <= 0;
+            xa[0] <= 0; xa[1] <= 0; xa[2] <= 8'h0F; xa[3] <= 0;
+        end else if (rp && romsel_n) begin    // save states: el puerto de reposición, $5000-$5005 (ver `repon`)
+            if (rx) begin
+                if (cpu_a[2:0] == 3'd0) ext <= cpu_d;
+                if (cpu_a[2:0] == 3'd1) ext_chr <= cpu_d[0];
+                if ((M45 || M199) && !cpu_a[2]) xa[cpu_a[1:0]] <= cpu_d ^ (M199 ? K199[{cpu_a[1:0], 3'd0} +: 8] : 8'd0);
+                if (M115 && cpu_a[2:0] == 3'd2) prot <= cpu_d;       // (248)
+                if (M165) tgl165 <= ~tgl165;
+                if (M208) case (cpu_a[2:0])
+                    3'd0: x208 <= cpu_d;    3'd1: p208[0] <= cpu_d; 3'd2: p208[1] <= cpu_d;
+                    3'd3: p208[2] <= cpu_d; 3'd4: p208[3] <= cpu_d; 3'd5: i208 <= cpu_d;
+                    default: ;
+                endcase
+                if (M121) case (cpu_a[1:0])
+                    2'd0: begin e121[3] <= {cpu_d[7], 7'd0}; e121[7] <= {7'd0, cpu_d[6]}; e121[0] <= {2'd0, cpu_d[5:0]}; end
+                    2'd1: begin e121[4] <= cpu_d[7] ? 8'h42 : cpu_d[6] ? 8'h83 : 8'h00; e121[1] <= {2'd0, cpu_d[5:0]}; end
+                    2'd2: e121[2] <= {2'd0, cpu_d[5:0]};
+                    default: ;
+                endcase
+                if (M215) case (cpu_a[1:0])
+                    2'd0: x215a <= cpu_d; 2'd1: x215b <= cpu_d; 2'd2: x215c <= cpu_d;
+                    default: ;
+                endcase
+                if (M219) case (cpu_a[2:0])
+                    3'd0: begin er2219 <= {cpu_d[7:4], 4'd0}; pp219[0][3:0] <= cpu_d[3:0]; end
+                    3'd1: er0219 <= cpu_d;
+                    3'd2: er1219 <= cpu_d;
+                    3'd3: begin pp219[1][3:0] <= cpu_d[7:4]; pp219[2][3:0] <= cpu_d[3:0]; end
+                    3'd4: pp219[3][3:0] <= cpu_d[3:0];
+                    3'd5: begin pp219[0][5:4] <= {2{cpu_d[4]}}; pp219[1][5:4] <= {2{cpu_d[5]}};
+                                pp219[2][5:4] <= {2{cpu_d[6]}}; pp219[3][5:4] <= {2{cpu_d[7]}}; end
+                    default: ;
+                endcase
+            end
         end else if (romsel_n) begin          // $4000-$7FFF: registros exteriores
             if (M176 && lo_wr && (cpu_a & 15'h7010)==15'h5010)
                 case (cpu_a[1:0])
@@ -607,10 +647,11 @@ module mapper_mmc3 #(
             if (M52 && w6000 && a001 == 2'b10 && !ext[7]) ext <= cpu_d;               // hasta el bloqueo (D7)
             if (M134 && w6000 && cpu_a[12:0] == 13'h0001) ext <= cpu_d;               // $6001
             if (M187 && lo_wr && (cpu_a == 15'h5000 || cpu_a == 15'h6000)) ext <= cpu_d;   // $5000 y $6000
-            if (M238 && lo_wr) ext <= (cpu_d[1:0] == 2'd0) ? 8'h00 : (cpu_d[1:0] == 2'd3) ? 8'h03 : 8'h02;
-            if (M196 && w6000 && !cpu_a[12]) x2 <= {1'b1, 3'd0, cpu_d[3:0] | cpu_d[7:4]};   // $6000-$6FFF
+            if (M238 && lo_wr && cpu_a[13:5] != 9'd0) ext <= (cpu_d[1:0] == 2'd0) ? 8'h00 : (cpu_d[1:0] == 2'd3) ? 8'h03 : 8'h02;
+            if (M196 && w6000 && !cpu_a[12]) ext <= {1'b1, 3'd0, cpu_d[3:0] | cpu_d[7:4]};   // $6000-$6FFF
+            if (M249 && lo_wr && cpu_a == 15'h5000) ext <= cpu_d;                     // $5000 (D1: líneas cruzadas)
             if (M45 && w6000 && !xa[3][6]) begin xa[i45] <= cpu_d; i45 <= i45 + 2'd1; end
-            if (M114 && lo_wr && (cpu_a[13] || cpu_a[12])) x114 <= cpu_d;                    // $5000-$7FFF
+            if (M114 && lo_wr && (cpu_a[13] || cpu_a[12])) ext <= cpu_d;                     // $5000-$7FFF
             if (M121 && lo_wr && cpu_a[13:12] == 2'b01) begin                                // $5000-$5FFF
                 e121[4] <= (cpu_d[1:0] == 2'd2) ? 8'h42 : (cpu_d[1:0] == 2'd3) ? 8'h00 : 8'h83;
                 if (cpu_a[8] && cpu_a[7]) e121[3] <= cpu_d;                                   // $5180 pattern
@@ -619,9 +660,16 @@ module mapper_mmc3 #(
             if (M215 && lo_wr && cpu_a[13:0] == 14'h1001) x215b <= cpu_d;
             if (M215 && lo_wr && cpu_a[13:0] == 14'h1007) x215c <= cpu_d;
         end else if (rom_wr) begin
-            if (M114 && rs_in == 3'b010) s114 <= 1'b1;
-            if (M114 && rs_in == 3'b100) s114 <= 1'b0;
-            if (M121 && cpu_a[14:13] == 2'b00 && cpu_a[0]) begin : u121
+            if (rp) begin                      // los bits sueltos que van en los bytes 9 ($A000) y 10 ($A001), y los CHR del 219
+                if (M45  && rs == 3'b010) i45  <= wd[3:2];
+                if (M114 && rs == 3'b010) s114 <= wd[2];
+                if (M121 && rs == 3'b010) e121[6] <= {2'd0, wd[7:2]};
+                if (M121 && rs == 3'b011) e121[5] <= {2'd0, wd[5:0]};
+                if (M219 && rs == 3'b001) cc219[sel] <= wd;
+            end
+            if (M114 && !rp && rs_in == 3'b010) s114 <= 1'b1;
+            if (M114 && !rp && rs_in == 3'b100) s114 <= 1'b0;
+            if (M121 && !rp && cpu_a[14:13] == 2'b00 && cpu_a[0]) begin : u121
                 reg [31:0] u; reg [7:0] v6;
                 if (cpu_a[1]) begin
                     u = upd121(cpu_d, e121[6], e121[0], e121[1], e121[2], e121[7][0]);
@@ -638,7 +686,7 @@ module mapper_mmc3 #(
                 end
             end
             if (M176 && mode176[2:0]==3'd5) unrom176<=cpu_d[2:0];
-            if (M219 && cpu_a[14:13]==0) case (cpu_a[1:0])
+            if (M219 && !rp && cpu_a[14:13]==0) case (cpu_a[1:0])
                 2'd0: begin er0219<=8'd0; er1219<=cpu_d; end                  // $8000
                 2'd2: begin er0219<=cpu_d; er1219<=8'd0; end                  // $8002
                 2'd1: begin                                                   // $8001: aplica
@@ -661,10 +709,7 @@ module mapper_mmc3 #(
             endcase
             if (w182c001) begin irq_latch <= cpu_d; reload_tgl <= ~reload_tgl; end
             if (M44 && {cpu_a[14:13], cpu_a[0]} == 3'b011) ext <= (cpu_d[2:0] == 3'd7) ? 8'd6 : {5'd0, cpu_d[2:0]};
-            if (M199 && rs_in == 3'b001 && sel3) x199[sel[1:0]] <= cpu_d;
-            if (M198 && rs_in == 3'b001 && sel[2:1] == 2'b11) begin
-                if (sel[0]) x198b <= cpu_d[5:0]; else x198a <= cpu_d[5:0];   // ($4F/$3F: dentro de 512 KB, 6 bits)
-            end
+            if (M199 && !rp && rs_in == 3'b001 && sel3) xa[sel[1:0]] <= cpu_d ^ K199[{sel[1:0], 3'd0} +: 8];
             if (wcore) case (rs)
                 3'b000: begin sel <= wd[2:0]; sel3 <= wd[3]; prg_mode <= wd[6]; chr_inv <= wd[7];
                               if (M4 && wd[5]) mmc6 <= 1'b1; end
@@ -752,17 +797,18 @@ module mapper_mmc3 #(
                          !ext[5] ? {ext[4:0], cpu_a[13]} :                      // 16 KB repetido
                          ext[6]  ? {1'b0, ext[4:2], cpu_a[14:13]} :             // 32 KB (bancos de 8 KB / 4)
                                    {ext[4:1], cpu_a[14:13]};                    // 32 KB
-    wire [5:0] bank196 = x2[7] ? {x2[3:0], cpu_a[14:13]} : mbank;
-    wire [5:0] bank198 = (cpu_a[14:13] == 2'd0) ? x198a : (cpu_a[14:13] == 2'd1) ? x198b :
+    wire [5:0] bank196 = ext[7] ? {ext[3:0], cpu_a[14:13]} : mbank;
+    wire [5:0] bank198 = (cpu_a[14:13] == 2'd0) ? r6 : (cpu_a[14:13] == 2'd1) ? r7 :     // (sin el modo PRG de $8000)
                          {5'b11111, cpu_a[13]};                                 // $C000/$E000: los dos últimos
-    wire [5:0] bank199 = (cpu_a[14:13] == 2'd2) ? x199[0][5:0] : (cpu_a[14:13] == 2'd3) ? x199[1][5:0] : mbank;
+    wire [5:0] bank199 = (cpu_a[14:13] == 2'd2) ? x199[5:0] : (cpu_a[14:13] == 2'd3) ? x199[13:8] : mbank;
     wire [5:0] bank205 = (mbank & ((ext[1:0] <= 2'd1) ? 6'h1F : 6'h0F)) | {ext[1:0], 4'd0};
     // 249: líneas de dirección cruzadas en la placa (con $5000 D1). Por debajo del banco $20: {p2,p1,p3,p4,p0};
-    // desde $20, sobre p - $20: {p2,0,0,p3,p1,p0} (los bits que caen fuera de 512 KB se pierden).
+    // desde $20, sobre p - $20: {p2,0,0,p3,p1,p0} (los bits que caen fuera de 512 KB se pierden). Los dos bancos fijos no se cruzan.
     function [5:0] perm249p(input [5:0] p);
         perm249p = !p[5] ? {1'b0, p[2], p[1], p[3], p[4], p[0]} : {p[2], 2'b00, p[3], p[1], p[0]};
     endfunction
-    wire [5:0] bank249 = ext[1] ? perm249p(mbank) : mbank;
+    wire       fijo249 = cpu_a[13] ? cpu_a[14] : (cpu_a[14] ^ prg_mode);   // $E000 y, según el modo, $C000 o $8000
+    wire [5:0] bank249 = (ext[1] && !fijo249) ? perm249p(mbank) : mbank;
 
     wire [5:0] mask176=6'h3f >> mode176[1:0];
     reg [5:0] bank176;
@@ -777,7 +823,7 @@ module mapper_mmc3 #(
     end
     wire [5:0] bank219=pp219[cpu_a[14:13]];
     // 114: 16 KiB mode (same bank at $8000 and $C000)
-    wire [5:0] bank114 = x114[7] ? {1'b0, x114[3:0], cpu_a[13]} : mbank;
+    wire [5:0] bank114 = ext[7] ? {1'b0, ext[3:0], cpu_a[13]} : mbank;
     // 121: OR $20 with $5180 D7; with a command active, $A000/$C000/$E000 come from the extra registers
     wire [5:0] or121 = {e121[3][7], 5'd0};
     wire [5:0] bank121 = ((e121[5][5:0] == 6'd0 || cpu_a[14:13] == 2'd0) ? {1'b0, mbank[4:0]} :
@@ -842,7 +888,7 @@ module mapper_mmc3 #(
     reg [7:0] c199;
     always @(*) begin
         case (ppu_a[11:10])
-            2'd0: c199 = r0; 2'd1: c199 = x199[2]; 2'd2: c199 = r1; default: c199 = x199[3];
+            2'd0: c199 = r0; 2'd1: c199 = x199[23:16]; 2'd2: c199 = r1; default: c199 = x199[31:24];
         endcase
         if (ppu_a[12]) c199 = bank1;
     end
@@ -853,9 +899,13 @@ module mapper_mmc3 #(
     reg [1:0] latch165=0, rd165=3;
     reg active165=0;
     reg [2:0] hit165=0;
+    reg [2:0] tgs165=0;
     always @(posedge clk) begin
         rd165<={rd165[0],ppu_rd_n};
+        tgs165<={tgs165[1:0],tgl165};
         if (rst) begin latch165<=0; active165<=0; hit165<=0; end
+        else if (tgs165[2]!=tgs165[1]) latch165<=ext[1:0];       // save states: reponer
+        else if (pausa) active165<=0;                            // (el OS lee la VRAM)
         else if (M165) begin
             if (!rd165[1] && !active165) begin
                 active165<=1;
@@ -1015,7 +1065,32 @@ module mapper_mmc3 #(
     // 10 = $A001 (D7-D6); 11 = latch de IRQ; 12 = IRQ activa; 13 = contador (solo informativo: está en el dominio de clk);
     // fase 3: 14 = el registro exterior (37, 47, 115, 189), 15 = CHR A18 del 115.
     // El OS los restaura repitiendo las escrituras (os/src/ss.s).
-    assign sst = {7'd0, ext_chr, ext, counter, 7'd0, irq_en, irq_latch, a001, 6'd0, 6'd0, mir_s, mir_h,
+    wire [127:0] sst0 = {7'd0, ext_chr, ext, G0 ? counter : 8'd0, 7'd0, irq_en, irq_latch, a001, 6'd0, 6'd0, mir_s, mir_h,
                   chr_inv, prg_mode, mmc6, 1'b0, sel3, sel, 2'd0, r7, 2'd0, r6, r5, r4, r3, r2, r1, r0};
+    // Fase 6b (grupos 1 y 2): lo de cada placa, en los bytes 13-15 y en los que esa placa no usa. Modelo: ss_mapas.py, MMC3b.
+    reg [127:0] sstx;
+    always @(*) begin
+        sstx = sst0;
+        if (M44) sstx[82:80] = ext[2:0];                                       // (se escribe en $A001: vuelve con el byte 10)
+        if (M45)  begin sstx[127:104] = {xa[2], xa[1], xa[0]}; sstx[87:80] = xa[3]; sstx[75:74] = i45; end
+        if (M199) begin sstx[127:104] = x199[23:0]; sstx[87:80] = x199[31:24]; end
+        if (M115) sstx[111:104] = prot;                                        // (248)
+        if (M114) sstx[74] = s114;
+        if (M165) sstx[119:112] = {6'd0, latch165};
+        if (M208) begin sstx[127:104] = {p208[1], p208[0], x208}; sstx[87:80] = p208[2]; sstx[63:48] = {i208, p208[3]}; end
+        if (M121) begin
+            sstx[127:104] = {2'd0, e121[2][5:0], e121[4][6], e121[4][7], e121[1][5:0], e121[3][7], e121[7][0], e121[0][5:0]};
+            sstx[79:74] = e121[6][5:0]; sstx[85:80] = e121[5][5:0];
+        end
+        if (M215) sstx[127:104] = {x215c, x215b, x215a};
+        if (M219) begin
+            sstx[63:0] = {cc219[7], cc219[6], cc219[5], cc219[4], cc219[3], cc219[2], cc219[1], cc219[0]};
+            sstx[127:104] = {er1219, er0219, er2219[7:4], pp219[0][3:0]};
+            sstx[71:64] = {pp219[1][3:0], pp219[2][3:0]};
+            sstx[83:80] = pp219[3][3:0];
+            sstx[79:76] = {pp219[3][5], pp219[2][5], pp219[1][5], pp219[0][5]};
+        end
+    end
+    assign sst = G0 ? sst0 : sstx;
 
 endmodule

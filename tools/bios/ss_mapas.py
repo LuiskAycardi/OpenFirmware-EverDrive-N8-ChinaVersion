@@ -2132,6 +2132,269 @@ class T3H59(Direccion):
             self.a = a & 0xFF
 
 
+# ----------------------------------------------------------------------------------------------- fase 6b
+class MMC3x220(MMC3):
+    """220. En el 100.RBF, el MMC3 sin la protección de $A001."""
+    numeros = (220,)
+    grupo = 2
+
+    def escribir(self, a, v):
+        super().escribir(a, v & 0xCF if a >= 0x8000 and a & 0x6001 == 0 else v)
+
+
+class MMC3b(MMC3):
+    """Las placas con MMC3 de los grupos 1 y 2 (mapper_mmc3.v). 0-12 como el MMC3 y 13-15 (y lo que la placa no usa) lo de fuera.
+    Al reponer (`repon`) los puertos del MMC3 no están cruzados y los registros de la placa se escriben en $5000-$5005 (PUERTOS)."""
+    numeros = (12, 44, 45, 49, 52, 74, 134, 182, 187, 191, 196, 197, 198, 199, 205, 238, 245, 249, 250,
+               114, 121, 165, 192, 194, 195, 208, 215, 219, 248)
+    grupo = 2
+    sin_comparar = ()
+    # el byte exportado que va a cada puerto
+    PUERTOS = {45: (13, 14, 15, 10), 199: (13, 14, 15, 10), 121: (13, 14, 15), 215: (13, 14, 15), 208: (13, 14, 15, 10, 6, 7),
+               219: (13, 14, 15, 8, 10, 9), 248: (14, 15, 13),
+               **{m: (14,) for m in (12, 49, 52, 114, 134, 165, 187, 196, 205, 238, 249)}}
+    SEL = (0, 3, 1, 5, 6, 7, 2, 4)                                              # 114 y 182: $8000 D2-D0 barajados
+    P215 = {1: (3, 2, 0, 4, 1, 5, 6, 7), 3: (5, 0, 1, 2, 3, 7, 6, 4), 4: (3, 1, 0, 5, 2, 4, 6, 7)}      # 215, según $5007: el puerto...
+    S215 = {1: (0, 2, 6, 1, 7, 3, 4, 5), 2: (0, 5, 4, 1, 7, 2, 6, 3), 3: (0, 6, 3, 7, 5, 2, 4, 1), 4: (0, 2, 5, 3, 6, 1, 7, 4)}   # ...y la selección
+
+    def reiniciar(self):
+        super().reiniciar()
+        self.x = {45: [0, 0, 0x0F, 0], 199: [0xFE, 0xFF, 1, 3], 215: [0, 3, 0], 208: [0x11, 0, 0, 0, 0, 0]}.get(self.m, [0] * 4)
+        self.i45 = self.s114 = self.latch = self.prot = 0
+        self.e = [0, 0, 0, 0x80, 0, 0, 0, 0]                                    # 121
+        self.er, self.pp, self.cc = [0, 0, 0], [0x3C, 0x3D, 0x3E, 0x3F], list(range(8))     # 219
+
+    @classmethod
+    def lut208(cls, i):
+        """La tabla de la protección del 208: la del HDL (no hace falta otra copia)."""
+        if not hasattr(cls, '_lut'):
+            import os
+            import re
+            v = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'hdl', 'rtl', 'mapper_mmc3.v')
+            t = {int(a): int(b, 16) for a, b in re.findall(r"8'd(\d+): lut208 = 8'h(\w\w);", open(v, encoding='utf-8').read())}
+            cls._lut = [t[j] for j in range(256)]
+        return cls._lut[i]
+
+    def puerto(self, i, v):
+        m, x, e = self.m, self.x, self.e
+        if i == 0:
+            self.ext = v
+            self.latch = v & 3
+        if i == 1:
+            self.ext_chr = v & 1
+        if i == 2:
+            self.prot = v
+        if i < len(self.PUERTOS.get(m, ())) and m in (45, 199, 208, 215):
+            # (208: x208, p208[0-3], i208)
+            x[i] = v
+        if m == 121:
+            if i == 0:
+                e[3], e[7], e[0] = v & 0x80, v >> 6 & 1, v & 63
+            elif i == 1:
+                e[4], e[1] = 0x42 if v & 0x80 else 0x83 if v & 0x40 else 0, v & 63
+            elif i == 2:
+                e[2] = v & 63
+        if m == 219:
+            er, pp = self.er, self.pp
+            bajo = lambda j, n: pp.__setitem__(j, pp[j] & 0x30 | n & 15)
+            if i == 0:
+                er[2] = v & 0xF0
+                bajo(0, v)
+            elif i in (1, 2):
+                er[i - 1] = v
+            elif i == 3:
+                bajo(1, v >> 4)
+                bajo(2, v)
+            elif i == 4:
+                bajo(3, v)
+            elif i == 5:
+                for j in range(4):
+                    pp[j] = pp[j] & 15 | (0x30 if v >> (4 + j) & 1 else 0)
+
+    def fuera(self, a, v):
+        """$4000-$7FFF."""
+        m, x = self.m, self.x
+        if m == 248:
+            if a == 0x5080:
+                self.prot = v
+            else:
+                self.m = 115
+                super().escribir(a, v)
+                self.m = m
+        elif (m == 12 and 0x4020 <= a < 0x6000 or m == 205 and a >= 0x6000 or m == 134 and a == 0x6001 or m == 249 and a == 0x5000 or
+              m == 187 and a in (0x5000, 0x6000) or m == 114 and a >= 0x5000 or
+              m == 49 and a >= 0x6000 and self.r[10] == 0x80 or m == 52 and a >= 0x6000 and self.r[10] == 0x80 and not self.ext & 0x80):
+            self.ext = v
+        elif m == 238 and a >= 0x4020:                                           # (no la APU ni $4016)
+            self.ext = (0, 2, 2, 3)[v & 3]
+        elif m == 196 and 0x6000 <= a < 0x7000:
+            self.ext = 0x80 | (v | v >> 4) & 15
+        elif m == 45 and a >= 0x6000 and not x[3] & 0x40:
+            x[self.i45] = v
+            self.i45 = (self.i45 + 1) & 3
+        elif m == 208 and a & 0x1800 == 0x0800 and a >= 0x4800:
+            x[0] = v
+        elif m == 208 and 0x5000 <= a < 0x5800:
+            x[5] = v
+        elif m == 208 and 0x5800 <= a < 0x6000:
+            x[1 + (a & 3)] = v ^ self.lut208(x[5])
+        elif m == 121 and 0x5000 <= a < 0x6000:
+            self.e[4] = (0x83, 0x83, 0x42, 0)[v & 3]
+            if a & 0x180 == 0x180:
+                self.e[3] = v
+        elif m == 215 and a in (0x5000, 0x5001, 0x5007):
+            x[min(a & 7, 2)] = v
+
+    def orden121(self, c, v):
+        e, c6 = self.e, c & 63
+        if c6 in (0x20, 0x29, 0x2B, 0x3C, 0x3F):
+            e[7], e[0] = 1, v
+        elif c6 == 0x26:
+            e[7], e[0] = 0, v
+        elif c6 == 0x2C:
+            e[7], e[0] = 1, v or e[0]
+        elif c6 == 0x28:
+            e[7], e[1] = 0, v
+        elif c6 == 0x2A:
+            e[7], e[2] = 0, v
+        elif c6 != 0x2F:
+            c = 0
+        e[5] = c
+
+    def escribir219(self, a, v):
+        er, d = self.er, v >> 1 & 0x7F
+        if a & 3 == 0:
+            er[0], er[1] = 0, v
+        elif a & 3 == 2:
+            er[0], er[1] = v, 0
+        elif a & 3 == 1:
+            if 0x23 <= er[0] <= 0x26:
+                self.pp[0x26 - er[0]] = (v >> 2 & 1) << 3 | (v >> 3 & 1) << 2 | (v >> 4 & 1) << 1 | v >> 5 & 1
+            q = er[1]
+            if q in (0x08, 0x0A, 0x0E, 0x12, 0x16, 0x1A, 0x1E):
+                er[2] = v << 4 & 0xF0
+            else:
+                for j, qs, y, o in ((0, (9,), 14, 0), (1, (0x0B,), 0x7F, 1), (2, (0x0C, 0x0D), 14, 0), (3, (0x0F,), 0x7F, 1),
+                                    (4, (0x10, 0x11), 15, 0), (5, (0x14, 0x15), 15, 0), (6, (0x18, 0x19), 15, 0), (7, (0x1C, 0x1D), 15, 0)):
+                    if q in qs:
+                        self.cc[j] = er[2] | d & y | o
+
+    def nucleo(self, k, v):
+        r = self.r
+        if k == 0:
+            r[8] = v & 0xCF
+        elif k == 5:
+            return
+        else:
+            super().escribir(0x8000 | (k & 6) << 12 | k & 1, v)
+
+    def escribir(self, a, v):
+        m, r = self.m, self.r
+        if a < 0x4000:
+            return
+        k = a >> 12 & 6 | a & 1
+        if self.repon:
+            if a < 0x8000:
+                if a >> 12 == 5:
+                    self.puerto(a & 7, v)
+                return
+            if k == 1 and m == 219:
+                self.cc[r[8] & 7] = v
+            if k == 2:
+                self.i45, self.s114, self.e[6] = v >> 2 & 3, v >> 2 & 1, v >> 2
+            if k == 3:
+                self.e[5] = v & 63
+                if m == 44:
+                    self.ext = 6 if v & 7 == 7 else v & 7
+            self.nucleo(k, v)
+            return
+        if a < 0x8000:
+            self.fuera(a, v)
+            return
+        if m == 219 and a < 0xA000:
+            self.escribir219(a, v)
+            return
+        if m == 44 and k == 3:
+            self.ext = 6 if v & 7 == 7 else v & 7
+        if m == 250:
+            k, v = k & 6 | a >> 10 & 1, a & 0xFF
+        elif m == 196:
+            k = k & 6 | (1 if a & 12 or a < 0xC000 and a & 2 else 0)
+            if a & 1 and not a & 12 and not (a < 0xC000 and a & 2):
+                k &= 6
+        elif m == 182:
+            if k == 5:
+                r[11] = v
+            k = {1: 2, 2: 0, 4: 1, 6: 6, 7: 7}.get(k)
+            if k == 0:
+                v = v & 0xF8 | self.SEL[v & 7]
+        elif m == 114:
+            if k == 4:
+                if not self.s114:
+                    return
+                self.s114 = 0
+            elif k == 2:
+                self.s114 = 1
+            k = {1: 2, 2: 0, 3: 4, 4: 1, 5: 5, 6: 6, 7: 7}.get(k)
+            if k == 0:
+                v = v & 0xC0 | self.SEL[v & 7]
+        elif m == 121 and k == 1:
+            v6 = int('{:06b}'.format(v & 63)[::-1], 2)
+            if a & 2:
+                self.orden121(v, self.e[6])
+                k = 0
+            else:
+                self.e[6] = v6
+                if not self.e[7]:
+                    self.orden121(self.e[5], v6)
+        elif m == 215:
+            k = self.P215.get(self.x[2] & 7, range(8))[k]
+            if k == 0:
+                v = v & 0xC0 | self.S215.get(self.x[2] & 7, range(8))[v & 7]
+        elif m == 199 and k == 1 and r[8] & 8:
+            self.x[r[8] & 3] = v
+            return
+        if k is not None:
+            self.nucleo(k, v)
+
+    def ppu_leer(self, a):
+        if self.m == 165 and not a & 0x2000 and a & 0xFF8 in (0xFD0, 0xFE8):       # 165: el latch de CHR, como el del MMC2
+            n = a >> 12 & 1
+            self.latch = self.latch & ~(1 << n) | (a >> 3 & 1) << n
+
+    def bytes(self):
+        b, m, x, e = super().bytes(), self.m, self.x, self.e
+        if m == 44:
+            b[10] |= self.ext
+        elif m in (45, 199):
+            b[13:16], b[10] = x[:3], x[3]
+            b[9] |= self.i45 << 2 if m == 45 else 0
+        elif m == 114:
+            b[9] |= self.s114 << 2
+        elif m == 165:
+            b[14] = self.latch
+        elif m == 248:
+            b[13] = self.prot
+        elif m == 208:
+            b[13:16], b[10], b[6], b[7] = x[:3], x[3], x[4], x[5]
+        elif m == 121:
+            b[13:16] = [e[3] & 0x80 | e[7] << 6 | e[0], (e[4] >> 6 & 1) << 7 | (e[4] >> 7) << 6 | e[1], e[2]]
+            b[9], b[10] = b[9] | e[6] << 2, b[10] | e[5] & 63
+        elif m == 215:
+            b[13:16] = x[:3]
+        elif m == 219:
+            pp, er = self.pp, self.er
+            b[:8] = self.cc
+            b[13:16] = [er[2] | pp[0] & 15, er[0], er[1]]
+            b[8], b[10] = (pp[1] & 15) << 4 | pp[2] & 15, b[10] | pp[3] & 15
+            b[9] |= sum((pp[j] >> 5 & 1) << (4 + j) for j in range(4))
+        return b
+
+    @classmethod
+    def tabla(cls, mapper):
+        return [('w', 0x5000 + i, ('b', n)) for i, n in enumerate(cls.PUERTOS.get(mapper, ()))]
+
+
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
@@ -2140,7 +2403,8 @@ FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             CPROM, Action53, OekaKids,
             Dato, Direccion, NTDEC221, GK57, Ventanas8, FengShenBang, BMC51, Reset60, FDS108, Waixing164, Kaiser171, Kaiser175,
             MagicKid190, Decathlon244,
-            Sachen8259, Sachen133, TXC, Caltron41, Rumble46, Action52, Dato241, NTDEC112, Daou156, NTDEC193, Maxi15, BS5, HP898F, T3H59]
+            Sachen8259, Sachen133, TXC, Caltron41, Rumble46, Action52, Dato241, NTDEC112, Daou156, NTDEC193, Maxi15, BS5, HP898F, T3H59,
+            MMC3x220, MMC3b]
 
 # El número de un byte con que el OS y la cabecera de los estados conocen los mappers de 256 en adelante (los dos números internos son
 # de mappers sin RBF). l_n20 (el byte 8 de la cabecera, que también va en el estado) los distingue de todos modos.
