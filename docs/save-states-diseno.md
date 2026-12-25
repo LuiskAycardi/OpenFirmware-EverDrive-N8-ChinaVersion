@@ -1260,4 +1260,8 @@ mismas teclas; el OS y el 102.RBF van juntos. Son 81 mappers con save states. Ni
   en una pantalla lisa y nuestro HDL llega al título, igual que con el RTL de antes de este lote. Los Oeka Kids no pasan de una pantalla fija.
 
 ### Pruebas en consola
-Pendientes en la Famicom y en la NES: el 13 y el 28. El 96 no se puede probar ahí (el menú no se abre).
+- **NES, 25-12-2026** (OS 1.3.0.49): guardar jugando y cargar dos veces, bien en los dos mappers. **13**: Videomation; el dibujo vuelve exacto
+  y desaparece lo pintado después de guardar. **28**: Miroh (piezas, personaje y puntuación) y Streemerz, dentro de Action 53 Function 16
+  (posición y scroll; el sonido tras cargar es el de después de guardar, correlación 0,997 o más).
+- Videomation abre su barra de herramientas con el Select de la combinación: es del juego, y Select la cierra.
+- **Famicom**: pendientes el 13 y el 28. El 96 no se puede probar en consola (el menú no se abre).
