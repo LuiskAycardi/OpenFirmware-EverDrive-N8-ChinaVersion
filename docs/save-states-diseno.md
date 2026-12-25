@@ -1347,4 +1347,17 @@ Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que c
 - Sin ROM local, probados solo con vectores: 51, 61, 101, 151, 175, 200-203, 213, 214, 221 y 231.
 
 ### Pruebas en consola
-Pendientes.
+**Famicom (25-12-2026, OS 1.3.0.50).** En cada juego: guardar, cambiar de pantalla y cargar, dos veces, comparando las fotos.
+- Bien, 35 mappers: 36, 41, 57-60, 107, 108, 112, 132, 133, 136-139, 141, 143, 145, 147, 150, 156, 164, 172, 173, 177, 190, 193, 212, 216,
+  227, 229, 240, 242, 244 y 286. También el 232, de una fase anterior.
+- 107 (Magic Dragon): 5 cargas de 6 volvieron al título guardado. La primera enseñó la partida; lo más probable es que fuera la demo, que
+  alterna sola con el título, o una pulsación de más del guion de entonces, que no comprobaba el cursor.
+- 319, pendiente: en 9999999-in-1 se guardó en la lista, pero no se llegó a cargar. «Olympic 2002» se queda en negro, igual que Road Fighter
+  en Super Game 4-in-1, donde además la lista no abre el menú. En Mesen2 sin nuestro HDL casi todos los juegos de esos dos multicarts salen
+  en negro (solo se ve bien Galaxian): el fallo es del mapper o de la cabecera de las ROM, no de los save states. Nuestro HDL se contrastó
+  con Mesen2, así que los dos pueden compartirlo.
+- Sin probar: 38 (Crime Busters es de pistola: el título no lee `$4016` y el menú no se abre), 149 y 171 (en la SD solo hay mahjong), 243
+  (Honey Peach, para adultos) y 241 (el juego ocupa 1 MiB y no cabe). Tampoco los que no tienen ROM local.
+- Metroid (FDS), lanzado lo primero con la consola fría: bien (1 fallo en 6 arranques en total).
+
+**NES.** Pendiente.
