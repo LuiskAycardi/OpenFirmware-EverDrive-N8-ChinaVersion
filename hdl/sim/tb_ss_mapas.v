@@ -182,6 +182,52 @@ module tb_ss_mapas;
         salida;
         back_to_menu;
 
+        // ================================================= 77: la CHR-RAM (0x7C800-0x7DFFF) y las cuatro nametables
+        arrancar(8'd77, 8'h08, 8'h03, 4'd0);
+        cpu_write(16'h8000, 8'h35);
+        expect_chr(14'h0123, 19'h01923, "77: el juego, CHR-ROM");
+        expect_chr(14'h0923, 19'h7C923, "77: el juego, CHR-RAM");
+        gancho;
+        cpu_write(16'h43F5, 8'h00);
+        expect_chr(14'h0923, 19'h7C923, "77: modo SS, CHR-RAM $0923");
+        expect_chr(14'h1FFF, 19'h7DFFF, "77: modo SS, CHR-RAM $1FFF");
+        expect_chr(14'h2123, 19'h7E123, "77: modo SS, nametable 0");
+        expect_chr(14'h2FFF, 19'h7EFFF, "77: modo SS, nametable 3");
+        ppu_a = 14'h0956; ppu_wr_n = 1'b0; #200;
+        check(!chr_ce_n && !chr_we_n && chr_addr_now == 19'h7C956, "77: modo SS, la CHR-RAM se escribe");
+        ppu_a = 14'h2956; #200;
+        check(!chr_ce_n && !chr_we_n && chr_addr_now == 19'h7E956, "77: modo SS, la nametable 2 se escribe");
+        ppu_wr_n = 1'b1; #200;
+        cpu_write(16'h43F7, 8'h01);
+        expect_chr(14'h0923, 19'h7F923, "77: modo SS, la vista de la fuente");
+        expect_chr(14'h2123, 19'h7E123, "77: con la fuente, la nametable 0");
+        cpu_write(16'h43F7, 8'h00);
+        cpu_write(16'h43F6, 8'h00);
+        salida;
+        back_to_menu;
+
+        // ================================================= 30: los cuatro bancos de su CHR-RAM ($43F7 bits 2-1)
+        for (c73 = 0; c73 < 4; c73 = c73 + 1) begin
+            arrancar(8'd30, 8'h09, 8'h83, 4'd0);   // (NES 2.0: 32 KiB)
+            cpu_write(16'hC000, 8'h40);                // el juego, en el banco 2
+            gancho;
+            cpu_write(16'h43F5, 8'h00);
+            expect_chr(14'h0123, 19'h00123, "30: al entrar en el modo SS, el banco 0");
+            cpu_write(16'h43F7, c73 << 1);
+            expect_chr(14'h1123, c73 * 19'h02000 + 19'h01123, "30: modo SS, el banco elegido");
+            ppu_a = 14'h0456; ppu_wr_n = 1'b0; #200;
+            check(!chr_we_n && chr_addr_now == c73 * 19'h02000 + 19'h00456, "30: modo SS, se escribe");
+            ppu_wr_n = 1'b1; #200;
+            expect_chr(14'h2923, 19'h7E923, "30: modo SS, nametable 2");
+            cpu_write(16'h43F7, 8'h01);
+            expect_chr(14'h1123, 19'h7F123, "30: modo SS, la vista de la fuente");
+            cpu_write(16'h43F7, c73 << 1);
+            cpu_write(16'h43F6, 8'h00);
+            expect_chr(14'h0123, 19'h04123, "30: fuera, el banco del juego");
+            salida;
+            back_to_menu;
+        end
+
         if (errors == 0) $display("tb_ss_mapas: OK");
         else $display("tb_ss_mapas: %0d FALLARON", errors);
         $finish;

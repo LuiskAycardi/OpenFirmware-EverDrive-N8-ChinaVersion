@@ -202,7 +202,7 @@ class Maquina:
         self.prgram = bytearray(prgram if prgram else bytes(0x20000))
         self.prgrom = bytearray(0x80000)
         self.chr = bytearray(0x80000)
-        self.nt = bytearray(0x800)
+        self.nt = bytearray(0x1000)    # la CIRAM, 2 KiB; con 4 pantallas (30 y 77), los 4 KiB de la SRAM CHR
         self.pal = bytearray(0x20)
         self.cpld = collections.defaultdict(int)
         self.sel = 0
@@ -571,17 +571,22 @@ class Maquina:
             if self.ss_os and self.ss_ctl & 1:
                 return 0x7F000 | (a & 0xFFF)                 # modo SS, vista de la fuente: el banco 127
             # el juego: la CHR-RAM (en el TQROM, la suya, aparte de la CHR-ROM) o la CHR del banco 0
-            return (0x7C000 if self.mapper == 119 else 0) | (a & 0x1FFF)
+            return (0x7C000 if self.mapper in (119, 77) else (self.ss_ctl >> 1 & 3) << 13 if self.mapper == 30 and self.ss_os else 0) | (a & 0x1FFF)
         b = self.fpga[130] & 0x7F
         if not (a & 0x1000):
             b = (b - 1) & 0x7F
         return (b << 12) | (a & 0xFFF)
 
+    def _nt_dir(self, a):
+        c = self.fpga.get(134, 0)
+        cuatro = self.ss_on() and c & 8 and (self.mapper == 77 or self.mapper == 30 and c & 1)
+        return a & (0xFFF if cuatro else 0x7FF)
+
     def _ppu_wr(self, a, v):
         if a < 0x2000:
             self.chr[self._chr_dir(a)] = v
         elif a < 0x3F00:
-            self.nt[a & 0x7FF] = v
+            self.nt[self._nt_dir(a)] = v
         else:
             self.pal[a & 0x1F] = v
 
@@ -591,7 +596,7 @@ class Maquina:
                 self.mapa.ppu_leer(a)                    # los latches del MMC2/MMC4 (también en el modo SS)
             return self.chr[self._chr_dir(a)]
         if a < 0x3F00:
-            return self.nt[a & 0x7FF]
+            return self.nt[self._nt_dir(a)]
         return self.pal[a & 0x1F]
 
     # La fuente del OS propio (os/herramientas/fuente.py): ASCII en $20-$7E y Windows-1252 en $80-$FF, con ▶ ◀ █ en tres huecos

@@ -69,12 +69,8 @@ P_B       = $40
 P_START   = $10
 
 .macro banco b                  ; la ventana $6000 en el banco b (y REG_SEL otra vez en el dato SPI)
-        lda     #REG_RAM
-        sta     REG_SEL
         lda     #b
-        sta     REG_DAT
-        lda     #0
-        sta     REG_SEL
+        jsr     poner_banco
 .endmacro
 
 .macro banco_a                  ; la ventana $6000 en el banco A (registro)
@@ -162,6 +158,16 @@ r_invalidar:
         banco   8
         rts
 
+poner_banco:                            ; la ventana $6000 en el banco A (X e Y no cambian; A = 0)
+        pha
+        lda     #REG_RAM
+        sta     REG_SEL
+        pla
+        sta     REG_DAT
+        lda     #0
+        sta     REG_SEL
+        rts
+
 r_programas:                            ; (en el residente: pisa el overlay 5, desde donde se llama)
         lda     #OVL_SS
         jsr     ovl_cargar
@@ -173,10 +179,13 @@ r_programas:                            ; (en el residente: pisa el overlay 5, d
         sta     REG_SEL
 :       rts
 
-; Z = 1: mapper con la RAM grande (MMC5 y FDS): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás.
+; Z = 1: mapper con la RAM grande (MMC5, FDS y 30): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás. (El 30 no
+; tiene PRG-RAM: por ahí pasan los otros 24 KiB de su CHR-RAM, chr_extra.)
 es_grande:
         lda     r_reg+9
         cmp     #5
+        beq     :+
+        cmp     #30
         beq     :+
         cmp     #254
 :       rts
@@ -332,6 +341,9 @@ capturar:
         ldx     #>NTB
         ldy     #8
         jsr     vram_leer
+        lda     #B_A + 2
+        clc
+        jsr     nt_extra
         jsr     hay_chr_ram
         bne     @sin_chr
         banco   B_A + 1
@@ -388,6 +400,8 @@ guardar:
         beq     @err
         bne     @solo_ram
 :
+        clc
+        jsr     chr_extra
         lda     #B_A
         sta     area
         jsr     sd_iniciar
@@ -1179,13 +1193,61 @@ leer_mando:
         rts
 
 ; ¿Hay CHR-RAM que guardar? Z = 1 si la cabecera no trae CHR-ROM o es el TQROM (119), que tiene las dos: la FPGA enseña su
-; RAM en el modo SS.
+; RAM en el modo SS. Igual en el 77.
 hay_chr_ram:
         lda     r_reg+12
         beq     :+
         lda     r_reg+9
         cmp     #119
+        beq     :+
+        cmp     #77
 :       rts
+
+; 30 y 77: las otras dos nametables de las 4 pantallas ($2800-$2FFF; sin ellas, un espejo) en el tercer banco de la zona, el de
+; la PRG-RAM, que estos dos no tienen. A = ese banco, acarreo = 0 leer de la PPU, 1 escribir.
+nt_extra:
+        rol     s_x                     ; (bit 0 = el sentido)
+        ldx     r_reg+9
+        cpx     #30
+        beq     :+
+        cpx     #77
+        bne     vram_nada
+:       jsr     poner_banco
+        lda     #$28
+        ldy     #8
+; Entre la ventana ($6000) y la PPU (desde A x 256), Y páginas, en el sentido del bit 0 de s_x.
+vram_mover:
+        pha
+        lda     s_x
+        lsr
+        pla
+        ldx     #$60
+        bcs     :+
+        jmp     vram_leer
+:       jmp     vram_escribir
+
+; 30: los bancos de 8 KiB 1-3 de su CHR-RAM, de la PPU a los bancos 1-3 de la PRG-RAM (acarreo = 0) o al revés (1).
+chr_extra:
+        rol     s_x
+        lda     r_reg+9
+        cmp     #30
+        bne     vram_nada
+        ldx     #3
+@b:     stx     s_i
+        txa
+        jsr     poner_banco
+        lda     s_i
+        asl
+        sta     SS_CTL                  ; el banco que enseña la FPGA
+        lda     #0
+        ldy     #32
+        jsr     vram_mover
+        ldx     s_i
+        dex
+        bne     @b
+        stx     SS_CTL
+vram_nada:
+        rts
 
 ; ================================================================ restaurar
 ; Restaura entera la zona area_rest (A: el estado de ahora; B: lo cargado, con las escrituras del mapper): nametables,
@@ -1207,7 +1269,16 @@ restaurar:
         ldx     #>NTB
         ldy     #8
         jsr     vram_escribir
-        jsr     hay_chr_ram
+        lda     area_rest
+        clc
+        adc     #2
+        sec
+        jsr     nt_extra
+        lda     pon_mapa                ; (los bancos 1-3 solo valen tras cargar; el resto del juego no se ha tocado)
+        lsr
+        bcc     :+
+        jsr     chr_extra
+:       jsr     hay_chr_ram
         bne     @chr_rom
         lda     area_rest
         clc

@@ -34,7 +34,8 @@
 // 6. Exportación de los registros del mapper (solo lectura): 16 bytes, 0-7 en $43E8-$43EF y 8-15 en $43D8-$43DF (map_exp,
 //    de n8_top; esos ocho de la APU espiada, $4018-$401F, no valen nada).
 // 7. Control del modo SS (fase 2, $43F7, solo en el modo SS; a 0 al salir): bit 0 = vista de la fuente (n8_top: la PPU
-//    lee sus patrones del banco 127 de la CHR, la fuente del menú del OS: el menú y los mensajes dentro del juego), bit 7 =
+//    lee sus patrones del banco 127 de la CHR, la fuente del menú del OS: el menú y los mensajes dentro del juego), bits 2-1 =
+//    el banco de 8 KiB de la CHR-RAM que se ve en $0000-$1FFF (fase 5d: los 32 KiB del mapper 30), bit 7 =
 //    al menú del OS (n8_os_iface vuelve al modo OS como con el RESET largo, sin parar M2).
 // 8. Fase 3: copia de la paleta en $42E0-$42FF (las escrituras del juego en $3F00-$3F1F por $2007, con el registro v
 //    que siguen $2006 y $2007), por si la PPU no devuelve bien la paleta (revisión E de la Famicom, clónicas); y la
@@ -84,6 +85,7 @@ module ss_motor (
     output wire        vec_now,     // conduce el vector $FFFA/$FFFB (para los bancos de pruebas)
     output wire        ss_vista,    // modo SS con la vista de la fuente ($43F7 bit 0)
     output wire        ss_al_os,    // al menú del OS ($43F7 bit 7)
+    output wire [1:0]  ss_chr_b,    // modo SS: banco de 8 KiB de la CHR-RAM que ve la PPU ($43F7 bits 2-1; mapper 30)
     output wire        espia00      // pedir el modo 00 del CPLD en las lecturas de $4016 (n8_top pone el ciclo)
 );
 
@@ -248,6 +250,7 @@ module ss_motor (
         endcase
     assign ss_vista = ss_os && ctl[0];
     assign ss_al_os = ss_os && ctl[7];
+    assign ss_chr_b = ctl[2:1];
 
     // ------------------------------------------------------------ M4K (512 x 8, en el dominio de clk)
     // La escritura se toma en la bajada de M2 (dirección y dato) y se hace en la M4K 2-3 ciclos de clk después.

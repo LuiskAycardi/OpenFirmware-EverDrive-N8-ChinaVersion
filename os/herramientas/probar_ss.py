@@ -815,6 +815,84 @@ for n in (119, 4):
     comprobar(bytes(m.chr[0x7C000:0x7E000]) == (ram_g if n == 119 else otra) and bytes(m.chr[:0x10000]) == rom_g,
               f'T{n}.NES: cargar ' + ('repone la CHR-RAM y no toca la CHR-ROM' if n == 119 else 'no toca la CHR'))
 
+# ================================================================== 10i. fase 5d: 77 y 30 (más CHR-RAM y las cuatro nametables)
+# 77: CHR-ROM y 6 KiB de CHR-RAM en 0x7C800. 30: 32 KiB de CHR-RAM, los bancos 1-3 en los sectores 48-95 (ranuras de 96, por los
+# bancos 1-3 de la PRG-RAM, que el 30 no tiene). Las nametables 2 y 3 van en los sectores 32-35, el sitio de la PRG-RAM.
+def con_flags(r, f6):
+    r = bytearray(r)
+    r[6] = r[6] & 0xF0 | f6
+    return bytes(r)
+casos = {'S77': (77, con_flags(rom_chr(77), 8)), 'Q30': (30, con_flags(rom_sin_prgram(30), 9)),
+         'U30': (30, con_flags(rom_sin_prgram(30), 8)), 'V30': (30, con_flags(rom_sin_prgram(30), 1)),
+         'B30': (30, con_flags(rom_sin_prgram(30), 2))}
+imgD = imagen('ss10i.img', {f'{k}.NES': r for k, (n, r) in casos.items()}, states=True)
+for k, (n, r_) in casos.items():
+    m, _ = arrancar(imgD)
+    comprobar(lanzar(m, k) and m.mapper == n and m.fpga.get(144) == 1, f'{k}.NES: lanzado con los save states')
+    comprobar(ss_reg(m)[17] == (2 if n == 30 else 4), f'{k}.NES: ranuras: {ss_reg(m)[17]}')
+    m.correr(3000)
+    rnd = random.Random('ss10i ' + k)
+    zona = slice(0x7C000, 0x7E000) if n == 77 else slice(0, 0x8000)
+    nts = 0x1000 if k in ('S77', 'Q30') else 0x800
+    def poner():
+        m.chr[zona] = rnd.randbytes(zona.stop - zona.start)
+        m.nt[:nts] = rnd.randbytes(nts)
+        m.mapper_escribir(0xC000, rnd.randrange(256))
+    def ver():
+        return bytes(m.chr[zona]), bytes(m.nt[:nts]), m.mapa.exportar()
+    rom_g = bytes(m.chr[:0x10000])
+    ests = {}
+    for ran in (0, 1):
+        m.prgram[0x10170] = ran                 # SS_REG+16
+        poner()
+        ests[ran] = g = ver()
+        fotogramas(m, 5)
+        pulsar(m, 0x14)
+        comprobar(ver() == g, f'{k}.NES: guardar en la ranura {ran + 1} no cambia la CHR, las nametables ni el mapper')
+        o = ran * (96 if n == 30 else 48) * 512
+        s_ = bloque_sd(m, f'EDFC/STATES/{k}.sst')[o:]
+        comprobar(s_[:4] == b'N8ST' and s_[0x2000:0x4000] == g[0][:0x2000] and (n == 77 or s_[0x6000:0xC000] == g[0][0x2000:])
+                  and s_[0xA00:0x1200] == g[1][:0x800] and (nts == 0x800 or s_[0x4000:0x4800] == g[1][0x800:]),
+                  f'{k}.NES: la CHR-RAM y las nametables, en la ranura {ran + 1} de la SD')
+    for ran in (0, 1, 0):
+        m.prgram[0x10170] = ran
+        poner()
+        m.prgram[0x2000:0x8000] = rnd.randbytes(0x6000)
+        fotogramas(m, 5)
+        pulsar(m, 0x18)
+        comprobar(ver() == ests[ran], f'{k}.NES: cargar la ranura {ran + 1} repone la CHR-RAM, las nametables y el mapper')
+    if n == 77:
+        comprobar(bytes(m.chr[:0x10000]) == rom_g, f'{k}.NES: la CHR-ROM, sin tocar')
+    poner()                                     # el menú y vuelta al juego: nada cambia (y no se escriben los bancos 1-3)
+    g = ver()
+    m.prgram[0x2000:0x8000] = rnd.randbytes(0x6000)
+    fotogramas(m, 5)
+    fotogramas(m, 3, 0x28)
+    p_ = pantalla_ss(m)
+    tecla_menu(m, 0x40)
+    acabar(m)
+    comprobar('ranura' in p_ and ver() == g, f'{k}.NES: abrir el menú y volver al juego no cambia nada')
+    if n == 30:
+        m.prgram[0x10164] = 0                   # sin archivo: error y todo igual
+        for c_ in (0x14, 0x18):
+            fotogramas(m, 5)
+            fotogramas(m, 3, c_)
+            p_ = pantalla_ss(m)
+            acabar(m)
+            comprobar('Error de la SD' in p_ and ver() == g, f'{k}.NES: sin archivo, «Error de la SD» y el juego sigue igual')
+        m.prgram[0x10164] = 1
+        m.prgram[0x10170] = 0
+        lba30 = int.from_bytes(m.prgram[0x10165:0x10169], 'little') + 80
+        class SDrota30(m.sd.__class__):
+            def _datos(self, b):
+                return [0xFF, 0x08] if b == lba30 else super()._datos(b)
+        m.sd.__class__ = SDrota30
+        fotogramas(m, 5)
+        fotogramas(m, 3, 0x18)
+        p_ = pantalla_ss(m)
+        acabar(m)
+        comprobar('Error de la SD' in p_ and ver() == g, f'{k}.NES: un sector ilegible en los bancos 1-3: error y la CHR-RAM como estaba')
+
 # ================================================================== 10g. fase 4b: un disco FDS
 # un disco FDS (fds_ovl.s encadena el overlay de los save states)
 import zlib                          # noqa: E402

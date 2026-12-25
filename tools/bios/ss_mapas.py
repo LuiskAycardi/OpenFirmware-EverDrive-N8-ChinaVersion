@@ -1510,11 +1510,16 @@ class Jaleco78(CNROM):
 
 # ----------------------------------------------------------------------------------------------- fase 5c
 class Latch(Uno):
-    """94 (UN1ROM) y 188 (Karaoke Studio): el último dato escrito en $8000-$FFFF; 97 (Irem TAM-S1): en $8000-$BFFF."""
-    numeros = (94, 97, 188)
+    """94 (UN1ROM), 188 (Karaoke Studio) y 77 (Napoleon Senki): el último dato escrito en $8000-$FFFF; 97 (Irem TAM-S1): en
+    $8000-$BFFF; 30 (UNROM 512): en $C000-$FFFF si la cabecera dice que hay pila (la flash), y si no, en $8000-$FFFF."""
+    numeros = (94, 97, 188, 77, 30)
 
     def ve(self, a):
-        return _rom(a) and not (self.m == 97 and a >= 0xC000)
+        return _rom(a) and not (self.m == 97 and a >= 0xC000) and not (self.m == 30 and self.cfg & 2 and a < 0xC000)
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0xC000 if mapper == 30 else 0x8000, ('b', 0))]
 
 
 class VRC3(Mapa):

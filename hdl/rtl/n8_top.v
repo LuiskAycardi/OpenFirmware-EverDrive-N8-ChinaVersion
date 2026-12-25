@@ -130,6 +130,7 @@ module n8_top (
     wire        os_mode, m2_ok, mem_off, map_reset;
     wire        ss_os;              // save states: modo SS (ss_motor.v): mapa de la CPU del OS en mitad del juego
     wire        os_map = os_mode || ss_os;
+    wire [1:0]  ss_chr_b;           // save states: banco de CHR-RAM en el modo SS
     wire        ss_vista, ss_al_os; // save states: modo SS con la fuente del OS en la CHR; volver al menú del OS
     // Los mappers del juego no ven las escrituras de la CPU en el modo SS (fase 2): el OS corre ahí con su zona de trabajo en
     // $D580 (variables y código automodificable), que tocaría los registros del mapper (el serie del MMC1, el latch del MMC3).
@@ -529,7 +530,7 @@ module n8_top (
 `ifdef N8_RBF_102
     `N8_MAPPER_DS_SS(mapper_n163, m019, bus_019, do_019, doe_019, snd_019, sst_019, swe_019, si_019)
     // fase 4, lote 1: mappers de un solo registro (mapper_latch.v)
-    // (como N8_MAPPER_XD, con la exportación de los save states: 94, 97 y 188)
+    // (como N8_MAPPER_XD, con la exportación de los save states: 94, 97, 188, 77 y 30)
     wire [26:0] bus_400;
     wire [7:0]  do_400, doe_400, sst_400;
     mapper_latch m400 (
@@ -810,7 +811,7 @@ module n8_top (
                     (mapper_id == 8'd30 && !cfg[0]);
     wire nt_ram = !os_mode && cfg[3] && !mir_flag && ppu_a[13];
     // Modo SS (save states): las nametables lineales, $2000-$27FF = las dos páginas de la CIRAM (y $2800-$2FFF, otra vez),
-    // sea cual sea el espejo del mapper: el OS las lee y escribe enteras (con 4 pantallas, no: la fase 1 no las admite).
+    // sea cual sea el espejo del mapper: el OS las lee y escribe enteras. Con 4 pantallas (30 y 77), las cuatro de la RAM extra en $2000-$2FFF.
     wire ss_nt  = ss_os && ppu_a[13] && !nt_ram;
     // Y los patrones (fase 2): $0000-$1FFF = los 8 KiB de CHR del juego tal cual (la CHR-RAM, que el MMC1 y el MMC3 ponen en
     // bancos: por el mapa del juego se leería desordenada o incompleta), escribibles solo si son RAM (cfg[7]); con la vista
@@ -818,10 +819,20 @@ module n8_top (
     // (principal.s: subir_fuente, con REG_CHR = 0), en las dos tablas y sin escribir.
     wire ss_chr = ss_os && !ppu_a[13];
     // El TQROM (119) tiene CHR-ROM y, aparte, 8 KiB de CHR-RAM en 0x7C000 (mapper_mmc3.v): el modo SS ve esa RAM.
+    // Igual el 77, con 6 KiB en 0x7C800-0x7DFFF (mapper_latch.v). En el 30 (32 KiB de CHR-RAM), el OS elige el banco de 8 KiB.
+    // (en la simulación están todos los RBF a la vez)
+    wire ss_tq  = 1'b0
 `ifdef N8_RBF_100
-    wire ss_tq  = (mapper_id == 12'd119);
+                  || (mapper_id == 12'd119)
+`endif
+`ifdef N8_RBF_102
+                  || (mapper_id == 12'd77)
+`endif
+                  ;
+`ifdef N8_RBF_102
+    wire [1:0] ss_ch = (mapper_id == 12'd30) ? ss_chr_b : 2'd0;
 `else
-    wire ss_tq  = 1'b0;
+    wire [1:0] ss_ch = 2'd0;
 `endif
 
     // ------------------------------------------------------------ selección
@@ -834,7 +845,7 @@ module n8_top (
     wire [18:10] s_prg_a  = os_map  ? os_prg_a      : prg_low_map ? g_prg_a : {g_prg_a[18:13], cpu_a[12:10]};
     wire [18:10] s_chr_a  = os_mode ? os_chr_a      :
                             nt_ram  ? {NT_RAM_BANK, ppu_a[11:10]} :
-                            ss_chr  ? (ss_vista ? {7'h7F, ppu_a[11:10]} : {{5{ss_tq}}, 1'b0, ppu_a[12:10]}) : g_chr_a;
+                            ss_chr  ? (ss_vista ? {7'h7F, ppu_a[11:10]} : {{4{ss_tq}}, ss_tq | ss_ch[1], ss_ch[0], ppu_a[12:10]}) : g_chr_a;
     // 188 (Karaoke Studio): con la ROM del casete elegida ($8000-$BFFF en los bancos 8-15) y una PRG de menos de
     // 256 KB no hay casete: bus abierto (si no, la ROM interna repetida parece un casete y el juego lista canciones
     // de más).
@@ -936,7 +947,8 @@ module n8_top (
 `endif
 `ifdef N8_RBF_102
         8'd19:        ss_map = sst_019;     // fase 4b
-        8'd94, 8'd97, 8'd188: ss_map = {120'd0, sst_400};     // fase 5c
+        8'd94, 8'd97, 8'd188,
+        8'd77, 8'd30: ss_map = {120'd0, sst_400};     // fase 5c (77 y 30: 5d)
 `endif
 `ifdef N8_RBF_104
         8'd73:        ss_map = {80'd0, sst_408};    // fase 5c
@@ -977,10 +989,10 @@ module n8_top (
         .clk(clk), .m2(m2), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw),
         .os_mode(os_mode), .mem_off(mem_off), .ss_cfg(ss_cfg), .map_exp(ss_map), .snd_we(ss_snd_we), .snd_i(ss_snd_i),
         .ss_os(ss_os), .dout(ss_dout), .drive(ss_drive), .vec_now(ss_vec),
-        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .espia00(ss_espia00) );
+        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .ss_chr_b(ss_chr_b), .espia00(ss_espia00) );
 `else
     assign ss_os = 1'b0;
-    assign ss_vista = 1'b0, ss_al_os = 1'b0;
+    assign ss_vista = 1'b0, ss_al_os = 1'b0, ss_chr_b = 2'd0;
     wire [7:0] ss_dout = 8'd0;
     wire       ss_drive = 1'b0, ss_vec = 1'b0, ss_espia00 = 1'b0;
 `endif

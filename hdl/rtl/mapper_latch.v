@@ -110,7 +110,7 @@ module mapper_latch (
     output wire        chr_raw,    // 1 = chr_a sin la máscara del OS (CHR-RAM extra del 77)
     output wire [7:0]  cpu_dout,
     output wire [7:0]  cpu_doe,
-    output wire [7:0]  sst         // save states (94, 97 y 188): el último dato escrito
+    output wire [7:0]  sst         // save states (94, 97, 188, 77 y 30): el último dato escrito
 );
 
     // ------------------------------------------------------------ registros

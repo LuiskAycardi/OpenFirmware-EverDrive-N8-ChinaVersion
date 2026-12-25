@@ -71,6 +71,10 @@ ss_preparar:
         cmp     #78
         beq     :+
         cmp     #154                    ; (y en el 154, la marca de «espejo del mapper» de Devil Man)
+        beq     :+
+        cmp     #30                     ; (en el 30 y el 77 las cuatro se guardan: ss_res.s, nt_extra)
+        beq     :+
+        cmp     #77
         bne     @no
 :
         lda     l_chr8                  ; CHR de 512 KiB: no (pisaría el banco 127, la fuente del menú dentro del juego)
@@ -392,6 +396,8 @@ archivo:
 @n:     stx     SS_REG+17
 @ok:    lda     l_mapper                ; con la RAM grande caben la mitad de las ranuras (con una sola, ninguna: sin archivo)
         cmp     #5
+        beq     :+
+        cmp     #30
         beq     :+
         cmp     #254
         bne     @si
