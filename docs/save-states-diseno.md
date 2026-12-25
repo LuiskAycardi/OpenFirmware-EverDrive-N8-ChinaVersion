@@ -1216,4 +1216,15 @@ música es la que sigue a cada carga, comparada con la de después de guardar.
 - En Napoleon Senki el menú tarda 1,4-1,7 s en verse (cuatro medidas).
 - Metroid (FDS), lanzado lo primero con la Famicom recién encendida: bien. Van 4 arranques en frío con 1 en negro.
 
-**NES**: pendiente.
+**NES, 24-12-2026 (la misma SD)**: los dos bien, con los mismos juegos y el mismo ciclo, dos cargas en cada uno, en la ranura que
+no usó la Famicom.
+
+| Mapper | Juego | Resultado en la NES |
+|---|---|---|
+| 77 | Napoleon Senki | bien; nivel x0,99-1,00, espectro 0,90-0,91 |
+| 30 | Black Box Challenge | bien; nivel x1,00, espectro 0,97-0,98 |
+| 30 | Twin Dragons, Demo 3 | bien; nivel x1,00, espectro 0,96-0,97 |
+| 30 | Battle Kid 2 | bien; nivel x1,02-1,03, espectro 1,00 |
+
+Los cuatro estados guardados en la Famicom cargan en la NES (cargados desde el título o los logos). El cruce contrario no se ha probado en
+estos dos mappers.
