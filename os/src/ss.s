@@ -57,17 +57,31 @@
 
         .segment "EEPOVL"               ; (detrás de eeprom.s, que lleva la cabecera y la tabla de saltos)
         .export ss_preparar
-ss_admitidos:                           ; la misma lista que ss_mapas_num: aquel overlay no está cargado al lanzar
-        ss_mapas_lista
+        ss_grupo2                       ; ss_admitidos (los del overlay 4 y detrás los de aquí), los números internos y las tablas
+ss_num:     .byte 0                     ; el mapper: l_mapper o, de 256 en adelante, su número interno
 
 ss_preparar:
-        lda     l_n20                   ; mappers de 256 en adelante: no
+        lda     l_n20
         and     #$0F
+        beq     @bajo
+        cmp     #1                      ; de 256 a 511, los de ss_alias; de 512 en adelante, ninguno
         bne     @no
+        lda     l_mapper
+        ldx     #SS_ALIAS_N
+        beq     @no
+@al:    cmp     ss_alias_de - 1,x
+        beq     @es
+        dex
+        bne     @al
+@no:    rts
+@es:    lda     ss_alias_a - 1,x
+        bne     @num
+@bajo:  lda     l_mapper
+@num:   sta     ss_num
         lda     l_cfg                   ; 4 pantallas: no (las nametables no están en la CIRAM)
         and     #$08
         beq     :+
-        lda     l_mapper                ; (en el 78 ese bit de la cabecera es el espejo de Holy Diver)
+        lda     ss_num                  ; (en el 78 ese bit de la cabecera es el espejo de Holy Diver)
         cmp     #78
         beq     :+
         cmp     #154                    ; (y en el 154, la marca de «espejo del mapper» de Devil Man)
@@ -80,13 +94,13 @@ ss_preparar:
         lda     l_chr8                  ; CHR de 512 KiB: no (pisaría el banco 127, la fuente del menú dentro del juego)
         cmp     #64
         bcs     @no
-        lda     l_mapper
-        ldx     #SS_MAPAS_N - 1
-@m:     cmp     ss_admitidos,x
+        lda     ss_num
+        ldx     #SS_TODOS_N             ; (1..N: son más de 128)
+@m:     cmp     ss_admitidos - 1,x
         beq     @si
         dex
-        bpl     @m
-@no:    rts
+        bne     @m
+        rts
 @si:    cmp     #5                      ; el MMC5 con CHR-RAM (ningún juego comercial): no, ese sitio de la ranura es de su banco 4
         bne     :+
         lda     l_chr8
@@ -98,6 +112,19 @@ ss_preparar:
         lda     SS_VER
         cmp     #MOTOR_VER
         bne     @no
+        cpx     #SS_MAPAS_N + 1         ; la tabla de reposición: las del grupo 1 están en el overlay 4; las otras, al banco 8
+        bcc     @reg
+        lda     ss_g2_lo - SS_MAPAS_N - 1,x
+        sta     sd_ptr
+        lda     ss_g2_hi - SS_MAPAS_N - 1,x
+        sta     sd_ptr+1
+        ldy     #SS_TABLA_N - 1         ; (el largo de la mayor: lo que sobre no se lee)
+@t:     lda     (sd_ptr),y
+        sta     SS_TABLA,y
+        dey
+        cpy     #$FF
+        bne     @t
+@reg:
         ; el registro del banco 8: juego, sesión nueva, sin archivo (de momento)
         lda     SS_REG
         cmp     #'N'
@@ -116,7 +143,7 @@ ss_preparar:
         sta     SS_REG+16               ; la ranura 1
         lda     #1
         sta     SS_REG+17
-        lda     l_mapper
+        lda     ss_num  
         sta     SS_REG+9
         lda     l_n20
         sta     SS_REG+10
@@ -190,7 +217,7 @@ motor:
 @z:     sta     SS_COPIA - 1,x
         dex
         bne     @z
-        lda     l_mapper                ; y, en el MMC5, los valores con que se enciende el chip (el juego puede no escribirlos)
+        lda     SS_REG+9                ; y, en el MMC5, los valores con que se enciende el chip (el juego puede no escribirlos)
         cmp     #5
         bne     :+
         ldx     #3                      ; $5100 = 3, $5102 = 1, $5103 = 2, $5104 = 3; $5117 = $FF
@@ -202,7 +229,7 @@ motor:
         stx     SS_COPIA + $12
         lda     #$FF
         sta     SS_COPIA + $27
-:       lda     l_mapper                ; y en el FDS, $408A = $E8 (la velocidad de las envolventes)
+:       lda     SS_REG+9                ; y en el FDS, $408A = $E8 (la velocidad de las envolventes)
         cmp     #254
         bne     :+
         lda     #$E8
@@ -394,7 +421,7 @@ archivo:
         bcs     @n
         dex
 @n:     stx     SS_REG+17
-@ok:    lda     l_mapper                ; con la RAM grande caben la mitad de las ranuras (con una sola, ninguna: sin archivo)
+@ok:    lda     SS_REG+9                ; con la RAM grande caben la mitad de las ranuras (con una sola, ninguna: sin archivo)
         cmp     #5
         beq     :+
         cmp     #30

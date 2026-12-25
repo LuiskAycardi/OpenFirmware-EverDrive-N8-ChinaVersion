@@ -93,6 +93,27 @@ DIRS.update({77: P_ROM, 30: P_ROM + [(0xBFFF, None), (0xC000, None)]})
 # fase 5e (en el 96, además, por dónde pasa la PPU)
 DIRS.update({13: P_ROM, 28: [(0x5000, None), (0x5FFF, None), (0x4FFF, None), (0x6000, None)] + 2 * P_ROM,
              96: P_ROM + [('P', x) for x in (0x2000, 0x2123, 0x22C0, 0x2FFF, 0x0123, 0x1FFF, 0x3F00, 0x3100, 0x0000)]})
+# fase 6a. ('L', dirección) = una lectura de la CPU
+_r = random.Random(0x6A)
+_AL = [(0x8000 | _r.randrange(0x8000), None) for _ in range(120)]        # los que guardan la dirección
+DIRS.update({m_: _AL for m_ in (15, 58, 61, 200, 201, 202, 212, 213, 214, 216, 227, 229, 231, 242, 221)})
+DIRS.update({m_: P_ROM for m_ in (107, 149, 177, 203, 60)})
+DIRS.update({
+    38: [(0x7000, None), (0x7FFF, None), (0x6FFF, None), (0x8000, None)], 101: [(0x6000, None), (0x7FFF, None), (0x5FFF, None), (0x8000, None)],
+    145: [(0x4100, None), (0x5100, None), (0x7F00, None), (0x6100, None), (0x6000, None), (0x8100, None)],
+    240: [(0x4020, None), (0x5000, None), (0x5FFF, None), (0x6000, None), (0x8000, None)],
+    57: [(0x8000, None), (0x8800, None), (0xF7FF, None), (0xFFFF, None)],
+    31: [(0x5000 + i, None) for i in range(8)] + [(0x5FF8 + i, None) for i in range(8)] + [(0x4FFF, None), (0x8000, None)],
+    246: [(0x6000 + i, None) for i in range(8)] + [(0x67F8 + i, None) for i in range(8)] + [(0x6800, None), (0x7001, None), (0x8000, None)],
+    51: [(0x6000, None), (0x7FFF, None), (0x8000, None), (0xA000, None), (0xC000, None), (0xDFFF, None), (0xE000, None)],
+    108: [(0x8000 + 0x1000 * i, None) for i in range(8)] + [(0x9000, None), (0xB000, None)],
+    164: [(0x5000, None), (0x5100, None), (0x5200, None), (0x5300, None), (0x5C00, None), (0x4F00, None), (0x8000, None)],
+    171: [(0xF000, None), (0xF080, None), (0xFF7F, None), (0xFFFF, None), (0xE080, None)],
+    175: [(0x8000, None), (0xA000, None), (0xA001, None), (0x8001, None), ('L', 0xFFFC), ('L', 0xFFFD)],
+    190: [(0x8000, None), (0x9FFF, None), (0xC000, None), (0xDFFF, None)] + [(0xA000 + i, None) for i in range(4)] +
+         [(0xE000 + i, None) for i in range(4)],
+    244: P_ROM,
+})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -106,7 +127,7 @@ CONFIG = {13: [(0x01, 0x80, 0)], 28: [(0x00, 0x80, 0), (0x01, 0x80, 0)], 96: [(0
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 # rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
-VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
+VUELTAS = {**{m_: 4 for m_ in (15, 51, 108, 175, 190, 212, 221, 227, 244)}, 60: 2, 157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
 
 
 def internos(m, mod, snd):
@@ -185,6 +206,10 @@ def main():
                         mod.ppu_leer(k)
                         out.append('        ppu_leer(14\'h%04X);' % k)
                         continue
+                    if a == 'L':
+                        mod.leer(k)
+                        out.append('        cpu_read(16\'h%04X);' % k)
+                        continue
                     v = rnd.randrange(256) if k is None else rnd.randrange(256) & k
                     esc(a, v | (mas[0] if mas else 0))
 
@@ -233,6 +258,7 @@ def main():
             ver_eep('modo SS')
 
             def repone(lista):
+                mod.repon = True
                 for a, v in lista:
                     if v is None:
                         mod.leer(a)
@@ -240,6 +266,7 @@ def main():
                     else:
                         mod.escribir(a, v)
                         out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))   # (el lda # de en medio)
+                mod.repon = False
             pv = ss_mapas.escrituras_previas(m, guardado, snd, ahora=mod.exportar())
             for i in range(0, len(pv), 30):               # (en trozos, como los programas de la M4K)
                 out.append('        cpu_write(16\'h43F6, 8\'h00); check(dut.ss_os === 1\'b0, "%s: previo, fuera del modo SS");' % nombre)

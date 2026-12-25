@@ -131,6 +131,7 @@ module n8_top (
     wire        ss_os;              // save states: modo SS (ss_motor.v): mapa de la CPU del OS en mitad del juego
     wire        os_map = os_mode || ss_os;
     wire [1:0]  ss_chr_b;           // save states: banco de CHR-RAM en el modo SS
+    wire        ss_repon;           // save states: un programa de la M4K repone los registros del mapper
     wire        ss_vista, ss_al_os; // save states: modo SS con la fuente del OS en la CHR; volver al menú del OS
     // Los mappers del juego no ven las escrituras de la CPU en el modo SS (fase 2): el OS corre ahí con su zona de trabajo en
     // $D580 (variables y código automodificable), que tocaría los registros del mapper (el serie del MMC1, el latch del MMC3).
@@ -530,10 +531,10 @@ module n8_top (
 `ifdef N8_RBF_102
     `N8_MAPPER_DS_SS(mapper_n163, m019, bus_019, do_019, doe_019, snd_019, sst_019, swe_019, si_019)
     // fase 4, lote 1: mappers de un solo registro (mapper_latch.v)
-    // (como N8_MAPPER_XD, con la exportación de los save states: 94, 97, 188, 77, 30, 13, 28 y 96)
+    // (como N8_MAPPER_XD, con la exportación de los save states)
     wire [26:0] bus_400;
     wire [7:0]  do_400, doe_400;
-    wire [39:0] sst_400;
+    wire [63:0] sst_400;
     mapper_latch m400 (
         .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2),
         .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]),
@@ -541,7 +542,7 @@ module n8_top (
         .prg_a(bus_400[25:17]), .chr_a(bus_400[16:8]), .prg_rom_en(bus_400[7]), .prg_ram_en(bus_400[6]),
         .prg_wr(bus_400[5]), .chr_en(bus_400[4]), .chr_wr(bus_400[3]), .ciram_en(bus_400[2]),
         .ciram_a10(bus_400[1]), .irq(bus_400[0]), .chr_raw(bus_400[26]), .cpu_dout(do_400), .cpu_doe(doe_400),
-        .sst(sst_400) );
+        .repon(ss_repon), .sst(sst_400) );
     // fase 4, lote 2: variantes del MMC3 (segunda instancia, GRUPO 1)
     `N8_MAPPER_XD(mapper_mmc3b, m404, bus_404, do_404, doe_404)
 `endif
@@ -832,8 +833,10 @@ module n8_top (
 `endif
                   ;
 `ifdef N8_RBF_102
+    wire ss_51 = (mapper_id == 12'd51);     // solo lleva CHR-RAM, diga lo que diga la cabecera (mapper_latch.v)
     wire [1:0] ss_ch = ss_chr_b;
 `else
+    wire ss_51 = 1'b0;
     wire [1:0] ss_ch = 2'd0;
 `endif
 
@@ -857,7 +860,7 @@ module n8_top (
     wire s_prg_wr         = os_map  ? os_prg_wr     : g_prg_wr;
     wire s_chr_en         = os_mode ? os_chr_en     : nt_ram ? 1'b1       : ss_nt ? 1'b0      : ss_chr ? 1'b1 : g_chr_en;
     wire s_chr_wr         = os_mode ? os_chr_wr     : nt_ram ? !ppu_wr_n  : ss_nt ? 1'b0      :
-                            ss_chr  ? ((cfg[7] || ss_tq) && !ss_vista && !ppu_wr_n) : g_chr_wr;
+                            ss_chr  ? ((cfg[7] || ss_tq || ss_51) && !ss_vista && !ppu_wr_n) : g_chr_wr;
     wire s_ciram_en       = os_mode ? os_ciram_en   : nt_ram ? 1'b0       : ss_nt ? 1'b1      : ss_chr ? 1'b0 : g_ciram_en;
     wire s_ciram_a10      = os_mode ? os_ciram_a10  : ss_nt  ? ppu_a[10]  : g_ciram_a10;
     wire s_irq            = os_map  ? 1'b0          : g_irq;
@@ -951,7 +954,10 @@ module n8_top (
         8'd19:        ss_map = sst_019;     // fase 4b
         8'd94, 8'd97, 8'd188,
         8'd77, 8'd30,
-        8'd13, 8'd28, 8'd96: ss_map = {88'd0, sst_400};     // fase 5c (77 y 30: 5d; 13, 28 y 96: 5e)
+        8'd13, 8'd28, 8'd96,                // fase 5c (77 y 30: 5d; 13, 28 y 96: 5e)
+        8'd15, 8'd31, 8'd38, 8'd51, 8'd57, 8'd58, 8'd60, 8'd61, 8'd101, 8'd107, 8'd108, 8'd145, 8'd149,   // fase 6a
+        8'd164, 8'd171, 8'd175, 8'd177, 8'd190, 8'd200, 8'd201, 8'd202, 8'd203, 8'd212, 8'd213, 8'd214,
+        8'd216, 8'd221, 8'd227, 8'd229, 8'd231, 8'd240, 8'd242, 8'd244, 8'd246: ss_map = {64'd0, sst_400};
 `endif
 `ifdef N8_RBF_104
         8'd73:        ss_map = {80'd0, sst_408};    // fase 5c
@@ -992,9 +998,10 @@ module n8_top (
         .clk(clk), .m2(m2), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw),
         .os_mode(os_mode), .mem_off(mem_off), .ss_cfg(ss_cfg), .map_exp(ss_map), .snd_we(ss_snd_we), .snd_i(ss_snd_i),
         .ss_os(ss_os), .dout(ss_dout), .drive(ss_drive), .vec_now(ss_vec),
-        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .ss_chr_b(ss_chr_b), .espia00(ss_espia00) );
+        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .ss_chr_b(ss_chr_b), .repon(ss_repon), .espia00(ss_espia00) );
 `else
     assign ss_os = 1'b0;
+    assign ss_repon = 1'b0;
     assign ss_vista = 1'b0, ss_al_os = 1'b0, ss_chr_b = 2'd0;
     wire [7:0] ss_dout = 8'd0;
     wire       ss_drive = 1'b0, ss_vec = 1'b0, ss_espia00 = 1'b0;

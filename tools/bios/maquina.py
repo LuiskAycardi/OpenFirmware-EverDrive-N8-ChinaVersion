@@ -258,7 +258,9 @@ class Maquina:
     def mapper_reiniciar(self):
         # el modelo del mapper del juego (tools/bios/ss_mapas.py: el mismo que comprueba el banco hdl/sim/tb_ss_mapas.v)
         cfg = (self.fpga.get(133, 0) & 0x80) | (self.fpga.get(134, 0) & 0x7F)
-        self.mapa = ss_mapas.modelo(self.mapper, cfg, self.fpga.get(141, 0) >> 4) if self.mapper != 0xFF else None
+        # (reg 141: bits 3-0 = los 11-8 del mapper, NES 2.0; self.mapper es solo el byte bajo)
+        n = (self.fpga.get(141, 0) & 15) << 8 | self.mapper
+        self.mapa = ss_mapas.modelo(n, cfg, self.fpga.get(141, 0) >> 4) if self.mapper != 0xFF else None
         self.ult_strobe = 0
         self.map_escrituras = []       # las escrituras del juego que ve el mapper (dirección, dato)
 
@@ -278,6 +280,7 @@ class Maquina:
             r = self.mapa.espia(a, v)                        # el espía copia en la M4K ($4200 + lo)
             if r is not None and self.ss_on() and self.ss_juego():
                 self.m4k[r[0]] = r[1]
+            self.mapa.repon = self.ss_est == 2 and not self.ss_os   # el programa de la M4K (la señal repon del motor)
             self.mapa.escribir(a, v)
 
     def mapper_exportar(self):

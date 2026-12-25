@@ -26,11 +26,15 @@ prog_poner:
 @m:     cmp     ss_mapas_num,x
         beq     @si
         dex
-        bne     @m                      ; (siempre está: se admitió al lanzar)
+        bpl     @m
+        lda     #<SS_TABLA              ; no está: es de las del overlay 2, que ss.s dejó en el banco 8 al lanzar
+        sta     sd_ptr
+        lda     #>SS_TABLA
+        bne     @hi
 @si:    lda     ss_mapas_lo,x
         sta     sd_ptr
         lda     ss_mapas_hi,x
-        sta     sd_ptr+1
+@hi:    sta     sd_ptr+1
         jsr     lee
         sta     ss_especial
         lda     pon_mapa
@@ -182,8 +186,20 @@ interpreta:
         dex
         beq     @o                      ; $82: byte | dirección baja, en dirección alta:00
         dex
-        bne     @par
-        jsr     lee                     ; $83: n bytes seguidos de la copia
+        beq     @sec
+        dex
+        beq     @par
+        ldy     m_i                     ; $85: el byte j en la dirección | los bytes i e i + 1
+        lda     O_MAP,y
+        ora     e_lo
+        sta     e_lo
+        lda     O_MAP+1,y
+        ora     e_hi
+        sta     e_hi
+        jsr     lee
+        lda     O_MAP,y
+        jmp     @esc
+@sec:   jsr     lee                     ; $83: n bytes seguidos de la copia
         sta     m_nuevo
         jsr     lee                     ; (0: siempre a la misma dirección)
         pha

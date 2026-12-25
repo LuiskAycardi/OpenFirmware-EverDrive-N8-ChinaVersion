@@ -460,6 +460,9 @@ for n in (FASE3 + ['79n'])[k_::n_]:
             if a_ == 'P':                       # una lectura de la PPU (los latches del MMC2/MMC4)
                 m.mapa.ppu_leer(msk)
                 continue
+            if a_ == 'L':                       # una lectura de la CPU (el 175)
+                m.mapa.leer(msk)
+                continue
             v_ = rnd.randrange(256) & (0xFF if msk is None else msk)
             m.mapper_escribir(a_, v_ | (mas[0] if mas else 0))
     if n == 19:                                 # (las cuatro nametables, escritas al empezar, como los juegos)

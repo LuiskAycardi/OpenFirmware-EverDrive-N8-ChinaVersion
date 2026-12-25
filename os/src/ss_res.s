@@ -1202,12 +1202,14 @@ leer_mando:
         rts
 
 ; ¿Hay CHR-RAM que guardar? Z = 1 si la cabecera no trae CHR-ROM o es el TQROM (119), que tiene las dos: la FPGA enseña su
-; RAM en el modo SS. Igual en el 77.
+; RAM en el modo SS. Igual en el 77. El 51 solo lleva CHR-RAM, diga lo que diga la cabecera (mapper_latch.v).
 hay_chr_ram:
         lda     r_reg+12
         beq     :+
         lda     r_reg+9
         cmp     #119
+        beq     :+
+        cmp     #51
         beq     :+
         cmp     #77
 :       rts

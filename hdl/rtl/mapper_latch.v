@@ -110,7 +110,8 @@ module mapper_latch (
     output wire        chr_raw,    // 1 = chr_a sin la máscara del OS (CHR-RAM extra del 77)
     output wire [7:0]  cpu_dout,
     output wire [7:0]  cpu_doe,
-    output wire [39:0] sst         // save states: el último dato escrito (94, 97, 188, 77, 30 y 13); 28 y 96, abajo
+    input  wire        repon,      // save states: escribe un programa de la M4K (60, 108 y 175; ss_motor.v)
+    output wire [63:0] sst         // save states: los registros de cada mapper (abajo)
 );
 
     // ------------------------------------------------------------ registros
@@ -189,7 +190,7 @@ module mapper_latch (
                 endcase
                 8'd108: if (wr8) begin                                                   // A12 = 0 o $F000-$FFFF
                     if (!cpu_a[12] || cpu_a[14:12] == 3'b111) begin p108 <= cpu_d; r[1] <= cpu_d; end
-                    else r[1] <= {7'd0, cpu_d[0]};
+                    else r[1] <= {cpu_d[7:1] & {7{repon}}, cpu_d[0]};
                 end
                 8'd164: if (wr45 && cpu_a[12] && cpu_a[9:8] == 2'b00) begin              // ($addr & $7300)
                     if (cpu_a[8] == 1'b0) b164[3:0] <= cpu_d[3:0];
@@ -200,6 +201,7 @@ module mapper_latch (
                 8'd175: begin
                     if (wr8 && cpu_a == 15'h0000) r[2] <= {7'd0, cpu_d[2]};               // $8000: mirroring
                     if (wr8 && cpu_a == 15'h2000) r[0] <= {4'd0, cpu_d[3:0]};             // $A000
+                    if (wr8 && repon && cpu_a == 15'h2001) r[1] <= {4'd0, cpu_d[3:0]};    // (save states)
                     if (!romsel_n && cpu_rw && cpu_a == 15'h7FFC) r[1] <= r[0];            // lectura de $FFFC
                 end
                 8'd178: if (romsel_n && !cpu_rw && cpu_a[14:11] == 4'b1001) r[cpu_a[1:0]] <= cpu_d;   // $4800-$4FFF
@@ -219,8 +221,13 @@ module mapper_latch (
     reg [7:0] idle60 = 8'd0;
     reg       parado = 1'b0;
     reg [1:0] cnt60 = 2'd0;
+    reg [1:0] p60 = 2'd0;                      // save states: el contador que pone el programa de la M4K, y su aviso
+    reg       t60 = 1'b0;
+    reg [2:0] t60s = 3'd0;
+    always @(negedge m2) if (map_id == 8'd60 && wr8 && repon) begin p60 <= cpu_d[1:0]; t60 <= !t60; end
     always @(posedge clk) begin
         m2s <= {m2s[0], m2};
+        t60s <= {t60s[1:0], t60};
         if (rst) begin idle60 <= 0; parado <= 0; cnt60 <= 0; end
         else if (m2s[1] != m2s[0]) begin
             idle60 <= 8'd0;
@@ -230,6 +237,7 @@ module mapper_latch (
             idle60 <= idle60 + 8'd1;
             if (idle60 == 8'd128) parado <= 1'b1;
         end
+        if (!rst && t60s[2] != t60s[1]) cnt60 <= p60;
     end
 
     // ---- 96: A9-A8 de la última entrada de la PPU en $2000-$2FFF (clk, señales sincronizadas)
@@ -504,11 +512,30 @@ module mapper_latch (
     assign cpu_dout = (map_id == 8'd188) ? 8'h03 : 8'h80;
     assign cpu_doe  = (map_id == 8'd212 && win_6000 && cpu_rw && !cpu_a[4]) ? 8'h80 :
                       (map_id == 8'd188 && win_6000 && cpu_rw)               ? 8'h07 : 8'h00;
-    // Save states. 28: 0 {D7, D0 de $5000}, 1 {mirroring de pantalla única (D4), CHR}, 2 PRG interno, 3 modo, 4 PRG externo. El
-    // mirroring va en el sitio del D4 de R0: el OS escribe R0 el último y queda como estaba (mapper_latch lo toma de la última
-    // escritura de R0, R1 o R2). 96: 0 el dato, 1 las A9-A8 de la última entrada de la PPU en las nametables.
-    assign sst = (map_id == 8'd28) ? {4'd0, o28[3:0], 2'd0, r[2][5:0], 4'd0, r[1][3:0],
-                                      3'd0, mb28, 2'd0, r[0][1:0], sel28[1], 6'd0, sel28[0]} :
-                                     {30'd0, inner96 & {2{map_id == 8'd96}}, d};
+    // Save states: lo que se exporta (tools/bios/ss_mapas.py). 28: 0 {D7, D0 de $5000}, 1 {mirroring de pantalla única (D4), CHR},
+    // 2 PRG interno, 3 modo, 4 PRG externo. El mirroring va en el sitio del D4 de R0: el OS escribe R0 el último y queda como estaba
+    // (mapper_latch lo toma de la última escritura de R0, R1 o R2). 96: 0 el dato, 1 las A9-A8 de la última entrada de la PPU en
+    // las nametables. Fase 6a: los que guardan la dirección, 0 el dato y 1-2 la dirección; 244, ya permutados.
+    reg [63:0] sst_r;
+    always @(*) begin
+        case (map_id)
+            8'd28:   sst_r = {28'd0, o28[3:0], 2'd0, r[2][5:0], 4'd0, r[1][3:0], 3'd0, mb28, 2'd0, r[0][1:0], sel28[1], 6'd0, sel28[0]};
+            8'd96:   sst_r = {54'd0, inner96, d};
+            8'd15, 8'd58, 8'd61, 8'd200, 8'd201, 8'd202, 8'd212, 8'd213, 8'd214, 8'd216, 8'd227, 8'd229, 8'd231, 8'd242,
+            8'd221:  sst_r = {37'd0, r[0][2:0], 1'b0, a, d};           // (r[0] solo lo escribe el 221)
+            8'd31, 8'd246: sst_r = {r246[7], r246[6], r246[5], r246[4], r246[3], r246[2], r246[1], r246[0]};
+            8'd51:   sst_r = {52'd0, r[0][3:0], 3'd0, r[1][1], 2'd0, !r[1][0], 1'b0};
+            8'd57:   sst_r = {48'd0, d2, d};
+            8'd60:   sst_r = {62'd0, cnt60};
+            8'd108:  sst_r = {48'd0, r[1], p108};
+            8'd164:  sst_r = {56'd0, b164};
+            8'd171:  sst_r = {48'd0, r[1], r[0]};
+            8'd175:  sst_r = {44'd0, r[1][3:0], 4'd0, r[0][3:0], 5'd0, r[2][0], 2'd0};
+            8'd190:  sst_r = {24'd0, r[3][7:2], ~r[3][1:0], r[2][7:2], ~r[2][1], r[2][0], r[1][7:1], ~r[1][0], r[0], d};
+            8'd244:  sst_r = {48'd0, 5'd1, c244, 6'd0, p244};
+            default: sst_r = {56'd0, d};
+        endcase
+    end
+    assign sst = sst_r;
 
 endmodule

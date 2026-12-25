@@ -17,7 +17,8 @@ consola; y el de SALIDA (`tabla` y lo especial), que ya sigue al juego: ahí van
 Una tabla es una lista de entradas:
   ('w', dir, origen)   escribir en dir. origen: ('b', i) el byte i exportado; ('d', i, n) el byte i >> n (los bits de más, el
                        chip no los mira); ('k', c) la constante c; ('o', i) el byte i | (dir & $FF), escrito en dir & $FF00;
-                       ('s', lo) el byte $4200 + lo de la copia (lo que guardó el espía de la FPGA: lo = $30-$BF).
+                       ('s', lo) el byte $4200 + lo de la copia (lo que guardó el espía de la FPGA: lo = $30-$BF);
+                       ('a', i, j) el byte j, escrito en dir | byte i | byte i + 1 << 8 (fase 6a: los mappers que guardan la dirección).
   ('si', i, mascara)   si (byte i & mascara) == 0, se salta la entrada siguiente.
 Solo en los previos:
   ('sec', dir, lo, n, paso)    n escrituras de la copia desde lo, en dir, dir + paso...
@@ -26,10 +27,14 @@ Solo en los previos:
                                modulador), 3 MMC5 (la ExRAM) y 4 MMC5 ($2000 sin el NMI: el tamaño de los sprites)
 La copia va en la cabecera del bloque, +112..+255 ($4230-$42BF).
 Codificación para el OS: dir alta, dir baja, origen: $00-$7F byte (bits 3-0) >> n (bits 6-4); $80 c: constante; $81 lo: copia;
-$82 i: byte | dir baja; $83 lo n paso; $84 i0 lo n. Condición: $00, máscara, byte. Especial: $01, código. Fin: $FF.
+$82 i: byte | dir baja; $83 lo n paso; $84 i0 lo n; $85 i j: el byte j en dir | bytes i, i + 1. Condición: $00, máscara, byte. Especial: $01, código. Fin: $FF.
 `especial`: lo que el residente hace además, después de la tabla: 0 nada, 1 MMC1 (el serie), 2 MMC3 (R0-R7 y lo demás);
 3 MMC2/MMC4: al restaurar (también tras guardar) lee por $2007 $0FD8/$0FE8 y $1FD8/$1FE8 para dejar los latches como
 estaban (los mueven las lecturas de la PPU del modo SS); 4 el 96: igual, con una lectura de $2xD8 desde fuera de las nametables.
+
+Fase 6a: las tablas de las clases con `grupo` = 2 van en el overlay 2, y al lanzar ss.s copia la del juego al banco 8 (SS_TABLA); las
+demás siguen en el overlay 4. Los mappers de 256 en adelante llevan en el OS un número interno de un byte (ALIAS). `repon`: el
+programa de la M4K está escribiendo (señal del motor, ss_motor.v): algunos registros solo se pueden escribir así.
 """
 
 ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2, ESP_OEKA = 0, 1, 2, 3, 4
@@ -58,6 +63,8 @@ class Mapa:
     numeros = ()
     especial = ESP_NADA
     sin_comparar = ()
+    grupo = 1                       # 2: su tabla va en el overlay 2 (fase 6a en adelante)
+    repon = False                   # el programa de la M4K está escribiendo (lo ponen maquina.py y gen_ss_mapas.py)
 
     def __init__(self, mapper, cfg=0, sub=0):
         self.m, self.cfg, self.sub = mapper, cfg, sub
@@ -1614,12 +1621,252 @@ class VRC3(Mapa):
         return ([('w', 0xF000, ('b', 0))] + recarga(4) + [('w', 0xC000, ('k', 2)), ('w', 0xC000, ('b', 3))] + recarga(1))
 
 
+# ----------------------------------------------------------------------------------------------- fase 6a: mapper_latch.v
+class Dato(Uno):
+    """El último dato: 38 en $7000-$7FFF, 101 en $6000-$7FFF, 145 en $4100-$7FFF con A8, 240 en $4020-$5FFF y los demás en la ROM."""
+    numeros = (38, 101, 107, 145, 149, 177, 203, 240)
+    grupo = 2
+
+    def ve(self, a):
+        return {38: 0x7000 <= a < 0x8000, 101: _w6000(a), 145: 0x4000 <= a < 0x8000 and a & 0x100 != 0,
+                240: 0x4020 <= a < 0x6000}.get(self.m, _rom(a))
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', {38: 0x7000, 101: 0x6000, 145: 0x5100, 240: 0x5000}.get(mapper, 0x8000), ('b', 0))]
+
+
+class Direccion(Mapa):
+    """Multicarts que guardan la dirección de la escritura. 0 el dato (solo le importa al 15), 1-2 la dirección (A14-A0)."""
+    numeros = (15, 58, 61, 200, 201, 202, 212, 213, 214, 216, 227, 229, 231, 242)
+    grupo = 2
+
+    def reiniciar(self):
+        self.a = self.d = 0
+
+    def escribir(self, a, v):
+        if _rom(a):
+            self.a, self.d = a & 0x7FFF, v
+
+    def bytes(self):
+        return [self.d, self.a & 0xFF, self.a >> 8]
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0x8000, ('a', 1, 0))]
+
+
+class NTDEC221(Direccion):
+    """221. Como los de arriba, el modo en $8000-$BFFF; 3 el banco interior (A2-A0 de una escritura en $C000-$FFFF)."""
+    numeros = (221,)
+
+    def reiniciar(self):
+        self.a = self.d = self.r = 0
+
+    def escribir(self, a, v):
+        if a >= 0xC000:
+            self.r = a & 7
+        else:
+            super().escribir(a, v)
+
+    def bytes(self):
+        return super().bytes() + [self.r]
+
+    @staticmethod
+    def tabla(mapper):
+        return Direccion.tabla(mapper) + [('w', 0xC000, ('a', 3, 0))]
+
+
+class Registros(Mapa):
+    """Mappers cuyos registros exportados se reponen tal cual, cada uno en su dirección (dirs: byte a byte)."""
+    dirs = ()
+    inicial = None
+
+    def reiniciar(self):
+        self.r = list(self.inicial or [0] * len(self.dirs))
+
+    def bytes(self):
+        return self.r
+
+    @classmethod
+    def tabla(cls, mapper):
+        return [('w', d, ('b', i)) for i, d in enumerate(cls.dirs)]
+
+
+class GK57(Registros):
+    """57. $8000 (A11 = 0) y $8800 (A11 = 1)."""
+    numeros = (57,)
+    grupo = 2
+    dirs = (0x8000, 0x8800)
+
+    def escribir(self, a, v):
+        if _rom(a):
+            self.r[a >> 11 & 1] = v
+
+
+class Ventanas8(Registros):
+    """31 (INL NSF: ocho ventanas de 4 KiB, $5000-$5FFF)."""
+    numeros = (31,)
+    grupo = 2
+    dirs = tuple(range(0x5000, 0x5008))
+    inicial = [0, 0, 0, 0xFF, 0, 0, 0, 0xFF]            # (la 3 es la del 246; el 31 comparte registros con él)
+
+    def escribir(self, a, v):
+        if 0x5000 <= a < 0x6000:
+            self.r[a & 7] = v
+
+
+class FengShenBang(Ventanas8):
+    """246. $6000-$67FF, A2-A0."""
+    numeros = (246,)
+    dirs = tuple(range(0x6000, 0x6008))
+
+    def escribir(self, a, v):
+        if 0x6000 <= a < 0x6800:
+            self.r[a & 7] = v
+
+
+class BMC51(Registros):
+    """51. 0 el modo como se escribe en $6000 (D4 y D1), 1 el banco ($8000-$FFFF; en $C000-$DFFF también el D4 del modo)."""
+    numeros = (51,)
+    grupo = 2
+    dirs = (0x6000, 0x8000)
+    inicial = [2, 0]
+
+    def escribir(self, a, v):
+        if _w6000(a):
+            self.r[0] = v & 0x12
+        elif _rom(a):
+            self.r[1] = v & 15
+            if a & 0x6000 == 0x4000:
+                self.r[0] = self.r[0] & 2 | v & 0x10
+
+
+class Reset60(Registros):
+    """60. El juego del multicart (lo cambia el botón RESET); solo el programa de la M4K lo puede escribir."""
+    numeros = (60,)
+    grupo = 2
+    dirs = (0x8000,)
+
+    def escribir(self, a, v):
+        if _rom(a) and self.repon:
+            self.r[0] = v & 3
+
+
+class FDS108(Registros):
+    """108. 0 el banco de $6000, 1 el de la CHR: con A12 = 0 o en $F000 los dos; en las demás, solo el segundo con D0 (el programa
+    de la M4K, entero)."""
+    numeros = (108,)
+    grupo = 2
+    dirs = (0x8000, 0x9000)
+    inicial = [0xFF, 0]
+
+    def escribir(self, a, v):
+        if not _rom(a):
+            return
+        if not a & 0x1000 or a >= 0xF000:
+            self.r = [v, v]
+        else:
+            self.r[1] = v if self.repon else v & 1
+
+
+class Waixing164(Registros):
+    """164. $5000 los bits 3-0 y $5100 los 7-4."""
+    numeros = (164,)
+    grupo = 2
+    inicial = [0x0F]
+
+    def escribir(self, a, v):
+        if 0x5000 <= a < 0x6000 and not a & 0x200:
+            self.r[0] = self.r[0] & 0x0F | (v & 15) << 4 if a & 0x100 else self.r[0] & 0xF0 | v & 15
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0x5000, ('b', 0)), ('w', 0x5100, ('d', 0, 4))]
+
+
+class Kaiser171(Registros):
+    """171. $F000 y $F080 (A7)."""
+    numeros = (171,)
+    grupo = 2
+    dirs = (0xF000, 0xF080)
+
+    def escribir(self, a, v):
+        if a >= 0xF000:
+            self.r[a >> 7 & 1] = v
+
+
+class Kaiser175(Registros):
+    """175. 0 el espejo (D2 de $8000), 1 el registro de $A000, 2 el banco en uso (el registro, al leer $FFFC; $A001 para el
+    programa de la M4K)."""
+    numeros = (175,)
+    grupo = 2
+    dirs = (0x8000, 0xA000, 0xA001)
+
+    def escribir(self, a, v):
+        if a == 0x8000:
+            self.r[0] = v & 4
+        elif a == 0xA000:
+            self.r[1] = v & 15
+        elif a == 0xA001 and self.repon:
+            self.r[2] = v & 15
+
+    def leer(self, a):
+        if a == 0xFFFC:
+            self.r[2] = self.r[1]
+
+
+class MagicKid190(Registros):
+    """190. 0 PRG (D3 = el grupo: $C000-$DFFF), 1-4 CHR de 2 KiB ($A000/$E000, A1-A0; al encender, lineal)."""
+    numeros = (190,)
+    grupo = 2
+    inicial = [0, 0, 1, 2, 3]
+
+    def escribir(self, a, v):
+        if _rom(a):
+            if a & 0x2000:
+                self.r[1 + (a & 3)] = v
+            else:
+                self.r[0] = v & 7 | (8 if a & 0x4000 else 0)
+
+    @staticmethod
+    def tabla(mapper):
+        return ([('w', 0x8000, ('b', 0)), ('si', 0, 8), ('w', 0xC000, ('b', 0))] +
+                [('w', 0xA000 + i, ('b', 1 + i)) for i in range(4)])
+
+
+class Decathlon244(Registros):
+    """244. 0 PRG y 1 CHR (con D3), ya permutados: con D6-D4 = 0 la placa no los cambia."""
+    numeros = (244,)
+    grupo = 2
+    dirs = (0x8000, 0x8000)
+    inicial = [0, 8]
+    CHR = ((2, 1, 0), (2, 0, 1), (1, 2, 0), (0, 2, 1), (0, 1, 2), (1, 0, 2))       # (qué bit va a D2, D1 y D0)
+
+    def escribir(self, a, v):
+        if not _rom(a):
+            return
+        if v & 8:
+            m = v >> 4 & 7
+            p = self.CHR[m] if m < 6 else None
+            self.r[1] = 8 | (~v & 7 if p is None else sum((v >> b & 1) << 2 - i for i, b in enumerate(p)))
+        else:
+            q = (v & 1) << 1 | v >> 1 & 1 if v & 0x20 else v & 3
+            self.r[0] = q ^ (3 if v & 0x10 else 0)
+
+
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
             MMC2, VRC24, SS88006, FME7, Namco210, BandaiFCG, Datach, RAMBO1, VRC6, VRC7, N163, MMC5, FDS,
             VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78, Latch, VRC3,
-            CPROM, Action53, OekaKids]
+            CPROM, Action53, OekaKids,
+            Dato, Direccion, NTDEC221, GK57, Ventanas8, FengShenBang, BMC51, Reset60, FDS108, Waixing164, Kaiser171, Kaiser175,
+            MagicKid190, Decathlon244]
+
+# El número de un byte con que el OS y la cabecera de los estados conocen los mappers de 256 en adelante (los dos números internos son
+# de mappers sin RBF). l_n20 (el byte 8 de la cabecera, que también va en el estado) los distingue de todos modos.
+ALIAS = {286: 29, 319: 63}
 
 ADMITIDOS = {0: None}
 for _f in FAMILIAS:
@@ -1670,6 +1917,8 @@ def _origen(e, b, snd):
         return d, x
     if t == 's':
         return d, snd[x - COPIA]
+    if t == 'a':
+        return d | b[x] | b[x + 1] << 8, b[o[2]]
     return d & 0xFF00, b[x] | (d & 0xFF)
 
 
@@ -1707,7 +1956,7 @@ def codificar_tabla(t):
             assert 0x4000 <= d and (o[0] in 'ks' or o[1] < 16)
             out += [d >> 8, d & 0xFF]
             out += {'b': lambda: [o[1]], 'd': lambda: [o[2] << 4 | o[1]], 'k': lambda: [0x80, o[1]], 's': lambda: [0x81, o[1]],
-                    'o': lambda: [0x82, o[1]]}[o[0]]()
+                    'o': lambda: [0x82, o[1]], 'a': lambda: [0x85, o[1], o[2]]}[o[0]]()
     return out + [0xFF]
 
 

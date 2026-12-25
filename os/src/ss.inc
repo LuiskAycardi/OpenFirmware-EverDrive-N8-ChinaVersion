@@ -2,6 +2,8 @@
 ; instalar y código residente). GPL-3.0-or-later. Ver docs/save-states-diseno.md.
 
 REG_RAM   = 129
+SS_TABLA  = $6600               ; banco 8: la tabla de reposición del mapper del juego, si es de las del overlay 2 (ss.s la copia al
+                                ; lanzar; hasta entonces es el búfer de un sector de gg.s y fds_ovl.s, que ya han acabado)
 OPC_SS    = $6131               ; N8OP +17: save states (0/1) y +18 su suma + $A5 (opciones.s)
 SS_REG    = $6160               ; banco 8: "N8SS", +4 1 = archivo usable, +5..+8 su primer sector, +9 mapper, +10 byte 8,
                                 ; +11 cfg, +12 CHR, +13 PRG, +14 sesión (sube en cada lanzamiento), +15 1 = la FPGA ve
