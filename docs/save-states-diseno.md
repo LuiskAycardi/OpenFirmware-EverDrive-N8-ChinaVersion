@@ -1001,7 +1001,7 @@ cada uno, y también iguales al HDL anterior a la 4b.
 
 ## Plan de la fase 5: los mappers con licencia que faltan (24-12-2026, aprobado por el usuario)
 Mismo motor, mismo bloque (versión 2) y mismas teclas. Los cuatro lotes están hechos (ver «Fase 5a» a «Fase 5d»); con el 5d
-va también el 30, que este plan dejaba fuera.
+va también el 30, que este plan dejaba fuera, y con el 5e, el 13, el 28 y el 96.
 
 ### Cobertura
 Juegos de la colección con cabecera de `~/Documents`, por nombre único y sin contar *Unl*, *Pirate*, *Aftermarket*, betas ni
@@ -1228,3 +1228,36 @@ no usó la Famicom.
 
 Los cuatro estados guardados en la Famicom cargan en la NES (cargados desde el título o los logos). El cruce contrario no se ha probado en
 estos dos mappers.
+
+## Fase 5e: lo implementado (24-12-2026)
+Los mappers 13 (CPROM: Videomation), 28 (Action 53) y 96 (Oeka Kids), los tres del 102.RBF y a petición del usuario. Mismo bloque (versión 2) y
+mismas teclas; el OS y el 102.RBF van juntos. Son 81 mappers con save states. Ninguno de los tres tiene PRG-RAM.
+
+- **CHR-RAM**: los bits 2-1 de `$43F7` eligen el banco de 8 KiB que se ve en el modo SS, como en el 30. El **28 y el 96** (32 KiB) usan la
+  ranura grande: **2 ranuras**, y sin archivo, «Error de la SD». El **13** (16 KiB) guarda sus otros 8 KiB en los sectores 32-47, el sitio de la
+  PRG-RAM: ranura normal, **4 ranuras**, y sin archivo guarda en la PRG-RAM.
+- **13**: el último dato escrito, en `$8000`.
+- **28**: cinco bytes: el registro elegido en `$5000` (D7 y D0), CHR, PRG interno, modo y PRG externo. El espejo de pantalla única lo cambia
+  la última escritura de CHR, PRG interno o modo, así que se exporta en el D4 de CHR y al cargar CHR se escribe el último: 9 escrituras.
+- **96**: el último dato y las A9-A8 con que la PPU entró en las nametables, que eligen el banco de `$0000-$0FFF`. No las mueve la CPU: el
+  residente las repone (especial 4) leyendo por `$2007` `$2xD8` o `$2xE8`, con la PPU en `$0000` justo antes. El `$2006` con que se
+  repone el scroll no las vuelve a mover. También tras guardar o salir del menú: las lecturas del modo SS las cambian.
+- **Los Oeka Kids no abren el menú**: los dos juegos escriben en `$4016`, pero nunca lo leen: solo leen la tableta por `$4017`. El motor ve la
+  combinación en las lecturas de `$4016` del propio juego, así que con ellos no hay forma de guardar ni de cargar. El estado del 96 está
+  hecho y probado en el PC, pero hoy ningún juego de la colección lo puede usar.
+
+### Pruebas en el PC
+- `tb_ss_mapas`: vectores de los tres (el 28, 16 rondas; el 96, con la PPU entrando y saliendo de las nametables) y pruebas dirigidas de los
+  bancos, de la salida del 96 y de que sus A9-A8 no salen en los demás mappers del módulo. Mutaciones: 14 de 14 en la FPGA y 11 de 11 en
+  el OS. `make sim` entero: sin fallos.
+- `probar_ss.py`: 543 bien (apartado 10i, ampliado); `probar_os.py`: 802 bien; las dos con el binario preparado para la consola (1.3.0.49).
+- Quartus: 102, 73 % (3342 LE); ninguna holgura negativa. Los demás RBF no cambian de función y no se han recompilado.
+- **El modelo del PC daba el NMI en mitad de la salida**: lo da cada N instrucciones, y al cambiar la duración del código cayó dentro del
+  programa de salida en 5 mappers ajenos a este lote (115, 80, 157, 159...). En la consola no cae ahí: el residente enciende el NMI justo después
+  de ver el VBlank y borrar su bandera. Corregido en `maquina.py` solo para ese tramo.
+- Mesen2, 400 fotogramas, con y sin save states: iguales entre sí los diez juegos, y a Mesen2 nueve (Videomation, Volshebnaya Palitra, los dos
+  Oeka Kids, NESDev '19 Compo Cart, Action 53 Function 16, Double Action 53, Miroh y Minekart Madness). En Filthy Kitchen, Mesen2 se queda
+  en una pantalla lisa y nuestro HDL llega al título, igual que con el RTL de antes de este lote. Los Oeka Kids no pasan de una pantalla fija.
+
+### Pruebas en consola
+Pendientes en la Famicom y en la NES: el 13 y el 28. El 96 no se puede probar ahí (el menú no se abre).
