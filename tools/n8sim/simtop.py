@@ -50,9 +50,9 @@ def generate(text, keep):
             continue
         extras = [e.strip() for e in extra.split(",") if e.strip()]
         decl = [f"wire [26:0] {bus} = 27'd0;"]
-        # las variantes de los save states: _T, _TP y _TR (la exportación, último argumento, se declara antes en el top: sin la
-        # instancia queda en Z y no se usa) y _SS (más el aviso y el índice del espía, también declarados por la macro)
-        suf = re.search(r"_(TR|TP|T|SS)$", macro)
+        # las variantes de los save states: _T, _TP, _TR, _PR y _SR (la exportación y, en _SR, el espía se declaran antes en el top: sin la
+        # instancia quedan en Z y no se usan) y _SS (más el aviso y el índice del espía, también declarados por la macro)
+        suf = re.search(r"_(TR|TP|T|SS|PR|SR)$", macro)
         if suf:
             macro = macro[:suf.start()]
             if suf.group(1) == "SS":

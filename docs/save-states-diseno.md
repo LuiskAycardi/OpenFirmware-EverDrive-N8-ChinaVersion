@@ -1289,9 +1289,9 @@ necesita nada: quedan **118**. El reparto es por el circuito que comparten en el
   tienen un acumulador que hay que rehacer con una secuencia. El 151 usa el módulo del 75, que ya se exporta.
 
 ### Tanda 6b: familia del MMC3 (33)
-- `mapper_mmc3b` (102), 19: 12, 44, 45, 49, 52, 74, 134, 182, 187, 191, 196, 197, 198, 199, 205, 238, 245, 249 y 250.
+- `mapper_mmc3b` (104; en el 102 hasta la fase 6b), 19: 12, 44, 45, 49, 52, 74, 134, 182, 187, 191, 196, 197, 198, 199, 205, 238, 245, 249 y 250.
 - `mapper_mmc3c` (105), 10: 114, 121, 165, 192, 194, 195, 208, 215, 219 y 248.
-- Con módulo propio o alias, 4: 220 (alias del 4, en el 100), 116 y 176 (105) y 268 (104).
+- Con módulo propio o alias, 4: 220 (alias del 4, en el 100), 116 (102; en el 105 hasta la fase 6b), 176 (105) y 268 (104).
 - El núcleo del MMC3 ya se guarda y se repone (4, 115, 119, 189...): falta lo añadido por cada placa. El 165 cambia de banco con lo que lee la
   PPU, como el MMC2. Los difíciles, al final: 176 y 268, con hasta 256 KiB de CHR-RAM (el 176, además, 32 KiB de PRG-RAM), que no caben
   en la ranura grande. Sin decidir: admitirlos solo cuando el juego use 8 KiB.
@@ -1364,3 +1364,25 @@ Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que c
 - Metroid (FDS), lanzado lo primero con la consola fría: bien (1 fallo en 6 arranques en total).
 
 **NES.** Pendiente.
+
+## Fase 6b: lo implementado (25-12-2026)
+Save states en los 33 mappers de la tanda 6b. Con ellos son 174 de los 199 que carga el firmware para jugar. Faltan los 25 de la 6c.
+
+### En la FPGA
+- **Reposición sin cruces.** En las placas con MMC3 el programa de la M4K escribe con `repon` a 1: los puertos `$8000-$E001` llegan al
+  núcleo sin el cruce de direcciones y datos de cada placa, y los registros añadidos se escriben en `$5000-$5005`. Así se reponen también
+  los que el juego ya ha bloqueado (45, 52, 219, 268).
+- **Exportación.** Los registros añadidos ocupan los bytes 13-15 y los que cada placa deja libres del MMC3.
+- **116 y 176.** No caben en 16 bytes: R0-R7 (R0-R11 en el 176) y el latch de la IRQ van por la copia del espía, con sus valores de
+  encendido puestos por el motor al lanzar. Se reponen en `$5000-$501E`.
+- **176.** Su CHR-RAM está en la mitad alta de la SRAM CHR (`0x40000`), y el modo de los save states enseña ese banco. Ahora respeta el
+  tamaño que declara la cabecera: con 8 KiB, los bits de banco que sobran se ignoran.
+- **Reparto de los RBF.** `mapper_mmc3b` pasa del 102 al 104 y el 116, del 105 al 102.
+- **Dos fallos corregidos de paso.** El 249 no escribía nunca su registro de `$5000`, y el 238 tomaba como suyas las escrituras de
+  `$4000-$401F` (mando y APU); ahora solo las de `$4020-$7FFF`, como Mesen2.
+
+### En el OS
+- El 176 usa la ranura grande, de 48 KiB, por sus 32 KiB de PRG-RAM: tiene 2 ranuras.
+- El 176 y el 268 se admiten con CHR-ROM o con 8 KiB de CHR-RAM declarados en la cabecera NES 2.0. Con más CHR-RAM, o sin declararla, el
+  juego se lanza sin save states. El número interno del 268 es el 62.
+- Siguen sin save states los juegos con 512 KiB de CHR-ROM: los que hay del 12, 134 y 197, y parte de los del 45, 121, 187 y 215.

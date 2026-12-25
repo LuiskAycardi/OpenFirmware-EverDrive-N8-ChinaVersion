@@ -212,7 +212,7 @@ def internos(m, mod, snd):
     elif m == 116:                                # R0-R7 y el latch del MMC3
         r = [('m116.mr[%d]' % i, s(0x40 + i + (6 if i > 5 else 0))) for i in range(8)] + [('m116.ilatch', s(0x4E))]
     elif m == 176:
-        r = [('m176.r%d' % i, s(0x40 + i)) for i in range(12)] + [('m176.irq_latch', s(0x4E))]
+        r = [('m176.r%d' % i, s(0x40 + i)) for i in range(12)] + [('m176.irq_latch', s(0x4E)), ('m176.wramwp', mod.b[5] >> 6 & 1)]
     elif m == 254:
         r = [('m254.sonido.onda[%d]' % i, s(0x40 + i) & 63) for i in range(64)]
         # (la pareja p son los pasos 2p y 2p + 1 si el paso es par: en estos vectores lo es siempre)
@@ -225,6 +225,9 @@ def internos(m, mod, snd):
               ('m254.sonido.v_sube', c(0) >> 6 & 1), ('m254.sonido.m_vel', c(4) & 63), ('m254.sonido.m_off', c(4) >> 7),
               ('m254.sonido.m_sube', c(4) >> 6 & 1)]
     return r
+
+
+FASE_6B = ('MMC3x220', 'MMC3b', 'Somari116', 'FK23C', 'Coolboy')
 
 
 def vuelta(m, cfg, r133, sub, rnd):
@@ -293,6 +296,8 @@ def vuelta(m, cfg, r133, sub, rnd):
     if m == 19:                                   # (los juegos escriben las cuatro al empezar: una vez escrita, el chip
         for i in range(4):                        # no vuelve a seguir la cabecera)
             esc(0xC000 + 0x800 * i, rnd.randrange(256))
+    if type(mod).__name__ in FASE_6B:             # los valores de encendido
+        comprobar(mod.exportar(), 'al lanzar')
     escribir(60)
     guardado = mod.exportar()
     snd_guardado = list(snd)
