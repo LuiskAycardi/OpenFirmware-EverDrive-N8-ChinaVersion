@@ -41,6 +41,7 @@
 `ifndef N8_RBF_119
 `ifndef N8_RBF_121
 `ifndef N8_RBF_122
+`ifndef N8_RBF_124
 `ifndef N8_RBF_120
 `define N8_RBF_100
 `define N8_RBF_101
@@ -74,9 +75,10 @@
 `endif
 `endif
 `endif
+`endif
 
 // N8_SS: el motor de los save states (ss_motor.v) va en los RBF de juegos (100-106) y en el del FDS (254); no en los del
-// reproductor NSF (107-109), los del fork (111-118), el de prueba de los save states (120; el 110 del autor) ni el
+// reproductor NSF (107-109 y 124), los del fork (111-118), el de prueba de los save states (120; el 110 del autor) ni el
 // del OS (255). Sin macro de RBF (simulación) va también. Va antes del bloque de N8_C5, que define N8_RBF_103 (el MMC5
 // con la caché no lleva el motor: no cabría con él).
 `ifdef N8_RBF_100
@@ -925,6 +927,11 @@ module n8_top (
     // $5FF6/$5FF7. El OS lo carga para los NSF que declaran el FDS (docs/reproductor-nsf.md).
     `N8_MAPPER_DS(mapper_nsf_fds, m031, bus_031, do_031, doe_031, snd_031)
 `endif
+`ifdef N8_RBF_124
+    // 124.RBF: el reproductor NSF con el VRC6, el MMC5, el N163 y el FDS a la vez (sin el 5B) y la memoria del 107. El OS
+    // lo carga para los NSF que declaran el FDS y alguno de los otros tres (docs/reproductor-nsf.md).
+    `N8_MAPPER_DS(mapper_nsf_multi, m031, bus_031, do_031, doe_031, snd_031)
+`endif
 `ifdef N8_RBF_112
     // 112.RBF: multijuego (ROMs de más de 512 KiB de PRG por trozos; el 228 = Action 52) y la vuelta suave de la
     // prueba F0 (mapper 766, con el NROM). El 228 normal (hasta 512 KiB) sigue en el 101.RBF.
@@ -1209,6 +1216,9 @@ module n8_top (
 `ifdef N8_RBF_109
             8'd31:                             g = bus_031;
 `endif
+`ifdef N8_RBF_124
+            8'd31:                             g = bus_031;
+`endif
 `ifdef N8_RBF_112
             8'd228:                            g = bus_228mj;
 `endif
@@ -1296,6 +1306,9 @@ module n8_top (
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_109
+            8'd31: begin g_dout=do_031; g_doe=doe_031; end
+`endif
+`ifdef N8_RBF_124
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_254
@@ -1662,6 +1675,9 @@ module n8_top (
 `endif
 `ifdef N8_RBF_109
             8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd1;    end   // NSF con el FDS
+`endif
+`ifdef N8_RBF_124
+            8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd0;    end   // mezcla del NSF
 `endif
 `ifdef N8_RBF_254
             8'd254:       begin snd_on = 1'b1; snd_level = snd_254; snd_chip = 3'd1;    end
