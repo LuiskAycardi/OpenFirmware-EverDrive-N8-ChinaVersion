@@ -87,6 +87,19 @@ module tb_ss_mapas;
         end
     endtask
 
+    task arrancar1(input [11:0] mapper);        // como arrancar, con el RESET corto sin volver al menú
+        begin
+            os_reg(8'd132, 8'd1);
+            os_reg(8'd133, 8'd0);
+            os_reg(8'd134, 8'h01);
+            os_reg(8'd136, 8'd1);
+            os_reg(8'd141, {4'd0, mapper[11:8]});
+            os_reg(8'd144, 8'h01);
+            os_reg(8'd131, mapper[7:0]);
+            cpu_read(16'h0000);
+        end
+    endtask
+
     integer partes, parte, c73;
     reg [15:0] g73, t73;
     reg [7:0]  m5e;
@@ -297,7 +310,6 @@ module tb_ss_mapas;
         arrancar(12'd173, 8'h01, 8'h00, 4'd0);
         cpu_write(16'h5102, 8'h00); cpu_write(16'h5101, 8'h01);      // invertir = 1: Y = bit 4 de lo escrito (0)
         check(dut.m132.y === 1'b0, "173: Y a 0 antes del gancho");
-
         gancho;
         leer(16'h43E8); leer(16'h43F8);            // (A8 = 1 y A1-A0 = 0: para el chip sería leer su registro)
         leer_esperar(16'h43ED, 8'h02, "173: las lecturas del gancho no mueven Y");
@@ -329,6 +341,19 @@ module tb_ss_mapas;
         cpu_write(16'h43F6, 8'h00);
         salida;
         back_to_menu;
+        // ================================================= 60: solo los resets y el programa de la M4K mueven el contador
+        // (la última: con el registro 136 a 1, back_to_menu no vuelve al menú)
+        arrancar1(12'd60);
+        cpu_write(16'h8000, 8'h03); cpu_write(16'hFFFF, 8'h02);
+        cpu_read(16'h0000); cpu_read(16'h0000);
+        check(dut.m400.cnt60 === 2'd0, "60: las escrituras del juego no cuentan");
+        #4000; cpu_read(16'h0000); cpu_read(16'h0000);               // M2 parado más de 2,56 us: un reset
+        check(dut.m400.cnt60 === 2'd1, "60: un reset suma 1");
+        dut.m400.p60 = 2'd2; dut.m400.t60 = !dut.m400.t60;           // (como lo deja el programa de la salida)
+        cpu_read(16'h0000); cpu_read(16'h0000);
+        check(dut.m400.cnt60 === 2'd2, "60: repuesto");
+        #4000; cpu_read(16'h0000); cpu_read(16'h0000);
+        check(dut.m400.cnt60 === 2'd3, "60: repuesto y un reset, el siguiente");
 
         if (errors == 0) $display("tb_ss_mapas: OK");
         else $display("tb_ss_mapas: %0d FALLARON", errors);

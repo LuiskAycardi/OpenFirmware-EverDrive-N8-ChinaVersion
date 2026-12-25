@@ -144,7 +144,7 @@ CONFIG = {13: [(0x01, 0x80, 0)], 28: [(0x00, 0x80, 0), (0x01, 0x80, 0)], 96: [(0
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 # rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
-VUELTAS = {**{m_: 3 for m_ in (36, 132, 136, 147, 172, 173, 156, 234, 286)}, **{m_: 4 for m_ in (15, 51, 108, 175, 190, 212, 221, 227, 244)}, 60: 2, 157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
+VUELTAS = {157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
 
 
 def internos(m, mod, snd):
@@ -183,6 +183,147 @@ def internos(m, mod, snd):
     return r
 
 
+def vuelta(m, cfg, r133, sub, rnd):
+    """Un bloque del banco: (líneas, los registros guardados, los que había al cargar)."""
+    out = []
+    nombre = 'm%d c%02X' % (m, cfg | (r133 & 0x80))
+    mod = ss_mapas.modelo(m, cfg | (r133 & 0x80), sub)
+    con_copia = type(mod).espia is not ss_mapas.Mapa.espia
+    snd = ss_mapas.copia_vacia(m)                 # la copia del espía, que el OS prepara al lanzar
+
+    def poner_copia(c):
+        for i, b in enumerate(c):
+            out.append('        cpu_write(16\'h%04X, 8\'h%02X);' % (0x4200 + ss_mapas.COPIA + i, b))
+    # (cada bloque es independiente: +partes=N +parte=K corre 1 de cada N, para repartirlo entre procesos)
+    out.append('        if (partes < 2 || @BLOQUE@ % partes == parte) begin')
+    if con_copia:
+        poner_copia(snd)                          # (en el modo OS)
+    if m == 96:                                   # (la PPU fuera de las nametables, donde la dejó el bloque anterior o no)
+        out.append('        ppu_leer(14\'h0000);')
+    out.append('        arrancar(12\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
+
+    def esc(a, v):                                # una escritura del juego: el espía de sonido y el mapper
+        r = mod.espia(a, v)
+        if r is not None:
+            snd[r[0] - ss_mapas.COPIA] = r[1]
+        mod.escribir(a, v)
+        out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
+
+    def escribir(n):
+        for _ in range(n):
+            a, k, *mas = rnd.choice(DIRS[m])
+            if a == 'P':
+                mod.ppu_leer(k)
+                out.append('        ppu_leer(14\'h%04X);' % k)
+                continue
+            if a == 'L':
+                mod.leer(k)
+                out.append('        cpu_read(16\'h%04X);' % k)
+                continue
+            v = rnd.randrange(256) if k is None else rnd.randrange(256) & k
+            esc(a, v | (mas[0] if mas else 0))
+        if m == 60:                               # (al juego solo lo mueve el reset: se pone a mano)
+            mod.r[0] = rnd.randrange(4)
+            out.append('        dut.m400.p60 = 2\'d%d; dut.m400.t60 = !dut.m400.t60; cpu_read(16\'h0000); cpu_read(16\'h0000);' % mod.r[0])
+
+    def comprobar(esperado, que):
+        out.append('        gancho;')
+        fuera = ss_mapas.ADMITIDOS[m].sin_comparar
+        for i, b in enumerate(esperado):
+            if i in fuera:
+                continue
+            a = 0x43E8 + i if i < 8 else 0x43D8 + i - 8
+            out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s byte %d");' % (a, b, nombre, que, i))
+        if con_copia:                                  # la copia del espía, $4230-$42BF
+            for i, b in enumerate(snd):
+                out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s copia %d");' % (0x4230 + i, b, nombre, que, i))
+        for x, b in internos(m, mod, snd):
+            out.append('        check(dut.%s === %d, "%s %s %s");' % (x, b, nombre, que, x.split('.', 1)[1]))
+        out.append('        fuera;')
+
+    if m == 19:                                   # (los juegos escriben las cuatro al empezar: una vez escrita, el chip
+        for i in range(4):                        # no vuelve a seguir la cabecera)
+            esc(0xC000 + 0x800 * i, rnd.randrange(256))
+    escribir(60)
+    guardado = mod.exportar()
+    snd_guardado = list(snd)
+    comprobar(guardado, 'exporta')
+    escribir(40)                                  # lo que hay al cargar
+    al_cargar = mod.exportar()
+    # como el OS: en el gancho, la copia a la M4K en el modo SS; los programas previos salen de él ($43F6), escriben y
+    # vuelven a entrar ($43F5); al final, el programa de salida. El espía no ve nada de esto.
+    snd[:] = snd_guardado
+    out.append('        gancho; cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: entra en el modo SS");' % nombre)
+    if con_copia:
+        poner_copia(snd)
+    if m in (16, 157, 159):                       # las EEPROM del Bandai: su ventana en el modo SS, como ss_prog.s
+        eep = [(0x5400 + rnd.randrange(128), rnd.randrange(256)), (0x5500 + rnd.randrange(128), rnd.randrange(256))]
+        # el protocolo de las dos a punto de grabar un byte: un flanco de más en las líneas al reponer lo estropearía
+        eep += [(0x55C0, 0xB2), (0x55C1, 0x18), (0x55C2, 0xA0), (0x55C3, 0x35), (0x55C4, rnd.randrange(256)),
+                (0x55C8, 0xB2), (0x55C9, 0x08), (0x55CA, 0x00), (0x55CB, 0x47), (0x55CC, rnd.randrange(256))]
+        for a, v in eep:
+            out.append('        cpu_write(16\'h%04X, 8\'h%02X);' % (a, v))
+    else:
+        eep = []
+
+    def ver_eep(que):
+        for a, v in eep + ([(0x5580, 0xA5)] if eep else []):
+            out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s EEPROM %04X");' % (a, v, nombre, que, a))
+    ver_eep('modo SS')
+
+    def repone(lista):
+        mod.repon = True
+        for a, v in lista:
+            if v is None:
+                mod.leer(a)
+                out.append('        cpu_read(16\'h%04X);' % a)
+            else:
+                mod.escribir(a, v)
+                out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))   # (el lda # de en medio)
+        mod.repon = False
+    pv = ss_mapas.escrituras_previas(m, guardado, snd, ahora=mod.exportar())
+    for i in range(0, len(pv), 30):               # (en trozos, como los programas de la M4K)
+        out.append('        cpu_write(16\'h43F6, 8\'h00); check(dut.ss_os === 1\'b0, "%s: previo, fuera del modo SS");' % nombre)
+        repone(pv[i:i + 30])
+        out.append('        cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: previo, otra vez dentro");' % nombre)
+        out.append('        cpu_write(16\'h8000, 8\'h5A); cpu_write(16\'h5104, 8\'h5A); cpu_write(16\'h4089, 8\'h5A);'
+                   '   // en el modo SS el mapper no ve nada')
+    out.append('        cpu_write(16\'h43F6, 8\'h00);')
+    repone(ss_mapas.escrituras(m, guardado, snd) + ss_mapas.escrituras_especial(m, guardado))
+    out.append('        salida;')
+    for a in ss_mapas.lecturas_ppu(m, guardado):
+        mod.ppu_leer(a)
+        out.append('        ppu_leer(14\'h%04X);' % a)
+    assert ss_mapas.comparables(m, mod.exportar()) == ss_mapas.comparables(m, guardado), \
+        'el modelo del mapper %d no se repone con su tabla' % m
+    comprobar(guardado, 'repuesto')
+    if eep:
+        out.append('        gancho; cpu_write(16\'h43F5, 8\'h00);')
+        ver_eep('repuesto')
+        out.append('        cpu_write(16\'h43F6, 8\'h00); salida;')
+    out.append('        back_to_menu;')
+    out.append('        end')
+    return out, guardado, al_cargar
+
+
+def elegir(m, cfg, r133, sub):
+    """Las vueltas de un mapper del grupo 2 (fase 6): las justas para que cada bit que se exporta se guarde a 0 y a 1, y las dos
+    veces con el valor contrario al cargar. Lo que no salga en 200 sorteos es que no cambia nunca."""
+    candidatas, todo = [], set()
+    for semilla in range(200):
+        lineas, g, c = vuelta(m, cfg, r133, sub, random.Random(m << 16 | semilla))
+        fuera = ss_mapas.ADMITIDOS[m].sin_comparar
+        ve = {(i, b, g[i] >> b & 1) for i in range(len(g)) for b in range(8) if (g[i] ^ c[i]) >> b & 1 and i not in fuera}
+        candidatas.append((ve, lineas))
+        todo |= ve
+    while True:
+        ve, lineas = max(candidatas, key=lambda x: len(x[0] & todo))
+        yield lineas
+        todo -= ve
+        if not todo:
+            return
+
+
 def main():
     out = ['// Generado por hdl/tools/gen_ss_mapas.py desde tools/bios/ss_mapas.py: no editar.']
     bloque = 0
@@ -190,122 +331,15 @@ def main():
         if m == 0:
             continue
         assert m in DIRS, 'faltan direcciones del mapper %d' % m
-        rnd = random.Random(0x5353 + m)                   # (propia: añadir un mapper no cambia los vectores de los demás)
-        for cfg, r133, sub in CONFIG.get(m, [(0x01, 0x00, 0)]) * VUELTAS.get(m, 1):
-            nombre = 'm%d c%02X' % (m, cfg | (r133 & 0x80))
-            mod = ss_mapas.modelo(m, cfg | (r133 & 0x80), sub)
-            con_copia = type(mod).espia is not ss_mapas.Mapa.espia
-            snd = ss_mapas.copia_vacia(m)                 # la copia del espía, que el OS prepara al lanzar
-
-            def poner_copia(c):
-                for i, b in enumerate(c):
-                    out.append('        cpu_write(16\'h%04X, 8\'h%02X);' % (0x4200 + ss_mapas.COPIA + i, b))
-            # (cada bloque es independiente: +partes=N +parte=K corre 1 de cada N, para repartirlo entre procesos)
-            out.append('        if (partes < 2 || %d %% partes == parte) begin' % bloque)
+        configs = CONFIG.get(m, [(0x01, 0x00, 0)])
+        if ss_mapas.ADMITIDOS[m].grupo == 2:
+            vueltas = [v for c in configs for v in elegir(m, *c)]
+        else:
+            rnd = random.Random(0x5353 + m)               # (propia: añadir un mapper no cambia los vectores de los demás)
+            vueltas = [vuelta(m, *c, rnd)[0] for c in configs * VUELTAS.get(m, 1)]
+        for lineas in vueltas:
+            out += [l.replace('@BLOQUE@', str(bloque)) for l in lineas]
             bloque += 1
-            if con_copia:
-                poner_copia(snd)                          # (en el modo OS)
-            if m == 96:                                   # (la PPU fuera de las nametables, donde la dejó el bloque anterior o no)
-                out.append('        ppu_leer(14\'h0000);')
-            out.append('        arrancar(12\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
-
-            def esc(a, v):                                # una escritura del juego: el espía de sonido y el mapper
-                r = mod.espia(a, v)
-                if r is not None:
-                    snd[r[0] - ss_mapas.COPIA] = r[1]
-                mod.escribir(a, v)
-                out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))
-
-            def escribir(n):
-                for _ in range(n):
-                    a, k, *mas = rnd.choice(DIRS[m])
-                    if a == 'P':
-                        mod.ppu_leer(k)
-                        out.append('        ppu_leer(14\'h%04X);' % k)
-                        continue
-                    if a == 'L':
-                        mod.leer(k)
-                        out.append('        cpu_read(16\'h%04X);' % k)
-                        continue
-                    v = rnd.randrange(256) if k is None else rnd.randrange(256) & k
-                    esc(a, v | (mas[0] if mas else 0))
-
-            def comprobar(esperado, que):
-                out.append('        gancho;')
-                fuera = ss_mapas.ADMITIDOS[m].sin_comparar
-                for i, b in enumerate(esperado):
-                    if i in fuera:
-                        continue
-                    a = 0x43E8 + i if i < 8 else 0x43D8 + i - 8
-                    out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s byte %d");' % (a, b, nombre, que, i))
-                if con_copia:                                  # la copia del espía, $4230-$42BF
-                    for i, b in enumerate(snd):
-                        out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s copia %d");' % (0x4230 + i, b, nombre, que, i))
-                for x, b in internos(m, mod, snd):
-                    out.append('        check(dut.%s === %d, "%s %s %s");' % (x, b, nombre, que, x.split('.', 1)[1]))
-                out.append('        fuera;')
-
-            if m == 19:                                   # (los juegos escriben las cuatro al empezar: una vez escrita, el chip
-                for i in range(4):                        # no vuelve a seguir la cabecera)
-                    esc(0xC000 + 0x800 * i, rnd.randrange(256))
-            escribir(60)
-            guardado = mod.exportar()
-            snd_guardado = list(snd)
-            comprobar(guardado, 'exporta')
-            escribir(40)                                  # lo que hay al cargar
-            # como el OS: en el gancho, la copia a la M4K en el modo SS; los programas previos salen de él ($43F6), escriben y
-            # vuelven a entrar ($43F5); al final, el programa de salida. El espía no ve nada de esto.
-            snd[:] = snd_guardado
-            out.append('        gancho; cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: entra en el modo SS");' % nombre)
-            if con_copia:
-                poner_copia(snd)
-            if m in (16, 157, 159):                       # las EEPROM del Bandai: su ventana en el modo SS, como ss_prog.s
-                eep = [(0x5400 + rnd.randrange(128), rnd.randrange(256)), (0x5500 + rnd.randrange(128), rnd.randrange(256))]
-                # el protocolo de las dos a punto de grabar un byte: un flanco de más en las líneas al reponer lo estropearía
-                eep += [(0x55C0, 0xB2), (0x55C1, 0x18), (0x55C2, 0xA0), (0x55C3, 0x35), (0x55C4, rnd.randrange(256)),
-                        (0x55C8, 0xB2), (0x55C9, 0x08), (0x55CA, 0x00), (0x55CB, 0x47), (0x55CC, rnd.randrange(256))]
-                for a, v in eep:
-                    out.append('        cpu_write(16\'h%04X, 8\'h%02X);' % (a, v))
-            else:
-                eep = []
-
-            def ver_eep(que):
-                for a, v in eep + ([(0x5580, 0xA5)] if eep else []):
-                    out.append('        leer_esperar(16\'h%04X, 8\'h%02X, "%s %s EEPROM %04X");' % (a, v, nombre, que, a))
-            ver_eep('modo SS')
-
-            def repone(lista):
-                mod.repon = True
-                for a, v in lista:
-                    if v is None:
-                        mod.leer(a)
-                        out.append('        cpu_read(16\'h%04X);' % a)
-                    else:
-                        mod.escribir(a, v)
-                        out.append('        cpu_write(16\'h%04X, 8\'h%02X); cpu_read(16\'h0000);' % (a, v))   # (el lda # de en medio)
-                mod.repon = False
-            pv = ss_mapas.escrituras_previas(m, guardado, snd, ahora=mod.exportar())
-            for i in range(0, len(pv), 30):               # (en trozos, como los programas de la M4K)
-                out.append('        cpu_write(16\'h43F6, 8\'h00); check(dut.ss_os === 1\'b0, "%s: previo, fuera del modo SS");' % nombre)
-                repone(pv[i:i + 30])
-                out.append('        cpu_write(16\'h43F5, 8\'h00); check(dut.ss_os === 1\'b1, "%s: previo, otra vez dentro");' % nombre)
-                out.append('        cpu_write(16\'h8000, 8\'h5A); cpu_write(16\'h5104, 8\'h5A); cpu_write(16\'h4089, 8\'h5A);'
-                           '   // en el modo SS el mapper no ve nada')
-            out.append('        cpu_write(16\'h43F6, 8\'h00);')
-            repone(ss_mapas.escrituras(m, guardado, snd) + ss_mapas.escrituras_especial(m, guardado))
-            out.append('        salida;')
-            for a in ss_mapas.lecturas_ppu(m, guardado):
-                mod.ppu_leer(a)
-                out.append('        ppu_leer(14\'h%04X);' % a)
-            assert ss_mapas.comparables(m, mod.exportar()) == ss_mapas.comparables(m, guardado), \
-                'el modelo del mapper %d no se repone con su tabla' % m
-            comprobar(guardado, 'repuesto')
-            if eep:
-                out.append('        gancho; cpu_write(16\'h43F5, 8\'h00);')
-                ver_eep('repuesto')
-                out.append('        cpu_write(16\'h43F6, 8\'h00); salida;')
-            out.append('        back_to_menu;')
-            out.append('        end')
     open(sys.argv[1], 'w').write('\n'.join(out) + '\n')
 
 

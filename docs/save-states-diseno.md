@@ -1308,3 +1308,27 @@ necesita nada: quedan **118**. El reparto es por el circuito que comparten en el
 - **Mappers de más de 255** (268, 286 y 319): la lista de admitidos del OS guarda el número en un byte.
 - **RBF**: el 101 (76 %) y el 102 (73 %) reciben casi toda la 6a; el límite es el 85 %. Se mide al hacerlo.
 - El menú solo se abre si el juego lee `$4016`; con tableta, teclado o pistola puede no abrirse, como en los Oeka Kids.
+
+## Fase 6a: lo implementado (25-12-2026)
+Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que carga el firmware para jugar.
+
+### En la FPGA
+- Cada mapper exporta sus registros por `sst` (hasta 11 bytes, el 112), como en las fases anteriores. `ss_map` (en `n8_top.v`) elige la fuente también
+  con los números de más de 255.
+- **`repon`** (nueva salida de `ss_motor.v`): vale 1 mientras el programa de la M4K escribe en el mapper. Con ella se repone lo que un juego no
+  puede escribir: el contador de resets del 60, el banco que el 175 aplica al leer `$FFFC`, los dos registros del 108 por separado y los
+  bancos del 234, que un juego cambia leyendo la ROM.
+- **`gancho`**: 1 mientras corre el código de los save states. Con ella, sus lecturas no mueven el bit Y de los TXC ni los bancos del 234.
+- Las escrituras en `$4200-$43FF` solo se ocultan al mapper dentro del gancho. Antes se ocultaban siempre que hubiera save states, y el 36
+  tiene ahí su registro de CHR.
+- El 51 solo lleva CHR-RAM, diga lo que diga la cabecera: se guarda y se repone siempre.
+
+### En el OS
+- Las tablas de los mappers nuevos van en el **overlay 2** (macro `ss_grupo2`). Al lanzar, `ss.s` copia la del juego al banco 8
+  (`SS_TABLA`, `$6600`), y `ss_prog.s` la usa si el mapper no está entre los de las fases anteriores.
+- **Mappers de más de 255**: `ALIAS` les da un número interno de un byte (286 → 29, 319 → 63), que es el que va en la cabecera del estado.
+- Origen nuevo en las tablas, `('a', i, j)`: la dirección sale de los bytes guardados. Lo usan los multicarts que se programan con la dirección.
+- El 137 se admite con la marca de 4 pantallas (The Great Wall la usa como «espejo del mapper»), igual que ya pasaba con el 78 y el 154.
+- Siguen sin save states los juegos con 512 KiB de CHR-ROM, porque el menú necesita el banco 127 para su fuente: Action 52 (228), Maxi 15
+  (234), Fengshenbang (246), Rumble Station (46), Fighting Hero III (112) y Janggun-ui Adeul (156).
+- El 60 solo cambia de juego con la opción de RESET que se queda en el juego; con la otra, el RESET vuelve al menú.
