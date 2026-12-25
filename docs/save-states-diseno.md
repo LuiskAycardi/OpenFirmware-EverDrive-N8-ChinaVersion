@@ -1166,4 +1166,10 @@ sigue se compara con la de después de guardar (nivel y parecido del espectro).
 - En Kaiketsu Yanchamaru el menú no se abrió dos veces, mientras moría el personaje y en «GAME OVER». Se atribuye a que el juego no lee ahí
   el mando (el motor v5 lo toma de esas lecturas); no se ha comprobado con una traza.
 
-**Faltan** la Famicom y el cruce de estados entre consolas.
+**Famicom, 24-12-2026 (la misma SD)**: los seis bien, con los mismos juegos y el mismo ciclo, en la ranura 2: nivel x0,98-1,01 y
+espectro 0,94-0,98 en los seis (en el 97, comparando dos cargas entre sí). Los seis estados guardados en la NES (ranura 1) cargan en
+la Famicom.
+
+- Metroid (FDS), lanzado lo primero con la Famicom recién encendida: bien. Van 3 arranques en frío con 1 en negro; sigue abierto.
+
+**Falta** cargar en la NES los estados guardados en la Famicom.
