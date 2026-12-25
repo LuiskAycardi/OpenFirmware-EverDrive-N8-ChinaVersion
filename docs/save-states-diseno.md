@@ -1172,4 +1172,4 @@ la Famicom.
 
 - Metroid (FDS), lanzado lo primero con la Famicom recién encendida: bien. Van 3 arranques en frío con 1 en negro; sigue abierto.
 
-**Falta** cargar en la NES los estados guardados en la Famicom.
+El cruce contrario (estados de la Famicom en la NES) no se ha probado en este lote: el usuario lo dejó así.
