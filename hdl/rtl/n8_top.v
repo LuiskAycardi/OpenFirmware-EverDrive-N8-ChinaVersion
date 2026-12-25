@@ -24,6 +24,7 @@
 `ifndef N8_RBF_108
 `ifndef N8_RBF_109
 `ifndef N8_RBF_110
+`ifndef N8_RBF_124
 `define N8_RBF_100
 `define N8_RBF_101
 `define N8_RBF_102
@@ -45,9 +46,10 @@
 `endif
 `endif
 `endif
+`endif
 
 // N8_SS: el motor de los save states (ss_motor.v) va en los RBF de juegos (100-106) y en el del FDS (254); no en los del
-// reproductor NSF (107-109), el de prueba (110) ni el del OS (255). Sin macro de RBF (simulación) va también.
+// reproductor NSF (107-109 y 124), el de prueba (110) ni el del OS (255). Sin macro de RBF (simulación) va también.
 `ifdef N8_RBF_100
 `define N8_SS
 `endif
@@ -711,6 +713,11 @@ module n8_top (
     // $5FF6/$5FF7. El OS lo carga para los NSF que declaran el FDS (docs/reproductor-nsf.md).
     `N8_MAPPER_DS(mapper_nsf_fds, m031, bus_031, do_031, doe_031, snd_031)
 `endif
+`ifdef N8_RBF_124
+    // 124.RBF: el reproductor NSF con los seis chips a la vez (VRC6, VRC7, FDS, MMC5, N163 y 5B) y la memoria del 107. El
+    // OS lo carga para los NSF que declaran varios chips que no caben juntos en los otros (docs/reproductor-nsf.md).
+    `N8_MAPPER_DS(mapper_nsf_multi, m031, bus_031, do_031, doe_031, snd_031)
+`endif
 `ifdef N8_RBF_254
     // 254.RBF: Famicom Disk System (BIOS del usuario parcheada por el OS; docs/fds-diseno.md)
     `N8_MAPPER_DS_SS(mapper_fds, m254, bus_254, do_254, doe_254, snd_254, sst_254, swe_254, si_254)   // con el sonido del FDS (snd_fds.v)
@@ -837,6 +844,9 @@ module n8_top (
 `ifdef N8_RBF_109
             8'd31:                             g = bus_031;
 `endif
+`ifdef N8_RBF_124
+            8'd31:                             g = bus_031;
+`endif
 `ifdef N8_RBF_254
             8'd254:                            g = bus_254;
 `endif
@@ -886,6 +896,9 @@ module n8_top (
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_109
+            8'd31: begin g_dout=do_031; g_doe=doe_031; end
+`endif
+`ifdef N8_RBF_124
             8'd31: begin g_dout=do_031; g_doe=doe_031; end
 `endif
 `ifdef N8_RBF_254
@@ -1243,6 +1256,9 @@ module n8_top (
 `endif
 `ifdef N8_RBF_109
             8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd1;    end   // NSF con el FDS
+`endif
+`ifdef N8_RBF_124
+            8'd31:        begin snd_on = 1'b1; snd_level = snd_031; snd_chip = 3'd0;    end   // mezcla del NSF
 `endif
 `ifdef N8_RBF_254
             8'd254:       begin snd_on = 1'b1; snd_level = snd_254; snd_chip = 3'd1;    end
