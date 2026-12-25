@@ -50,6 +50,13 @@ def generate(text, keep):
             continue
         extras = [e.strip() for e in extra.split(",") if e.strip()]
         decl = [f"wire [26:0] {bus} = 27'd0;"]
+        # las variantes de los save states: _T, _TP y _TR (la exportación, último argumento, se declara antes en el top: sin la
+        # instancia queda en Z y no se usa) y _SS (más el aviso y el índice del espía, también declarados por la macro)
+        suf = re.search(r"_(TR|TP|T|SS)$", macro)
+        if suf:
+            macro = macro[:suf.start()]
+            if suf.group(1) == "SS":
+                decl += [f"wire [127:0] {extras[-3]} = 128'd0;", f"wire {extras[-2]} = 1'b0;", f"wire [7:0] {extras[-1]} = 8'd0;"]
         if macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_XDP", "N8_MAPPER_XDSM"):
             decl += [f"wire [7:0] {extras[0]} = 8'd0;", f"wire [7:0] {extras[1]} = 8'd0;"]
         elif macro == "N8_MAPPER_S":
@@ -61,8 +68,10 @@ def generate(text, keep):
             decl += [f"wire [7:0] {extras[2]} = 8'd0;", f"wire [7:0] {extras[3]} = 8'd0;"]
         if macro == "N8_MAPPER_M5":
             decl += [f"wire [7:0] {extras[3]} = 8'd0;", f"wire [7:0] {extras[4]} = 8'd0;"]
+            decl += [f"wire [127:0] {extras[5]} = 128'd0;", f"wire {extras[6]} = 1'b0;", f"wire [7:0] {extras[7]} = 8'd0;"]
         out.append(ind + " ".join(decl) + "   // (banco: instancia quitada)")
-    if not found and keep != "bus_000":
+    # (las instancias escritas sin macro, como bus_400 o bus_004, se quedan siempre)
+    if not found and keep != "bus_000" and f"({keep}[25:17])" not in text:
         sys.exit(f"no hay ninguna instancia con {keep}")
     return "\n".join(out) + "\n"
 
