@@ -1268,3 +1268,43 @@ mismas teclas; el OS y el 102.RBF van juntos. Son 81 mappers con save states. Ni
   un lienzo vacío, Miroh sobre otro laberinto y Streemerz desde la pantalla de título del recopilatorio. El cruce contrario no se ha probado.
 - El 96 no se puede probar en consola (el menú no se abre).
 - Metroid (FDS), primer juego tras encender la Famicom: bien. Van 5 arranques en frío y un solo fallo (pantalla negra), sin explicar.
+
+## Plan de la fase 6: los mappers sin licencia que faltan, en tres tandas (25-12-2026, propuesta)
+De los 200 mappers que carga el firmware, 81 tienen save states y 119 no. Uno de ellos, el 239, es nuestra placa de prueba (110.RBF) y no
+necesita nada: quedan **118**. El reparto es por el circuito que comparten en el HDL, que es lo que decide el trabajo. ROMs: las de
+`~/Documents`, por nombre único.
+
+| Tanda | Qué tienen en común | Mappers | ROMs |
+|---|---|---|---|
+| **6a** | registros sencillos, sin IRQ y con 8 KiB de PRG-RAM y CHR-RAM como mucho | 60 | 307 |
+| **6b** | un MMC3 (o un clon) con registros añadidos | 33 | 308 |
+| **6c** | IRQ propia, o memoria que no cabe en el estado de hoy | 25 | 134 |
+
+### Tanda 6a: registros sencillos (60)
+- `mapper_latch` (102), 34: 15, 31, 38, 51, 57, 58, 60, 61, 101, 107, 108, 145, 149, 164, 171, 175, 177, 190, 200, 201, 202, 203, 212, 213,
+  214, 216, 221, 227, 229, 231, 240, 242, 244 y 246.
+- Sachen y TXC (101), 14: 36, 132, 133, 136, 137, 138, 139, 141, 143, 147, 150, 172, 173 y 243.
+- Sueltos, 12: 41, 46, 112, 151, 156, 193, 228 y 241 (101); 234, 286 y 319 (104); 59 (105).
+- Con truco: el 60 cambia de juego con el reset y el 175 aplica el banco al leer `$FFFC` (no se reponen con escrituras normales); los TXC
+  tienen un acumulador que hay que rehacer con una secuencia. El 151 usa el módulo del 75, que ya se exporta.
+
+### Tanda 6b: familia del MMC3 (33)
+- `mapper_mmc3b` (102), 19: 12, 44, 45, 49, 52, 74, 134, 182, 187, 191, 196, 197, 198, 199, 205, 238, 245, 249 y 250.
+- `mapper_mmc3c` (105), 10: 114, 121, 165, 192, 194, 195, 208, 215, 219 y 248.
+- Con módulo propio o alias, 4: 220 (alias del 4, en el 100), 116 y 176 (105) y 268 (104).
+- El núcleo del MMC3 ya se guarda y se repone (4, 115, 119, 189...): falta lo añadido por cada placa. El 165 cambia de banco con lo que lee la
+  PPU, como el MMC2. Los difíciles, al final: 176 y 268, con hasta 256 KiB de CHR-RAM (el 176, además, 32 KiB de PRG-RAM), que no caben
+  en la ranura grande. Sin decidir: admitirlos solo cuando el juego use 8 KiB.
+
+### Tanda 6c: IRQ propia o memoria extra (25)
+- IRQ por ciclos de CPU, 11: 27, 183 y 252 (módulo del VRC4, que ya se exporta; 100); 40, 42, 50, 106, 142 y 56 (104); 83 y 253 (105).
+- IRQ por líneas, 7: 91, 117 y 222 (104); 35, 90, 209 y 211 (105).
+- Especiales, 7: 168 (IRQ y 64 KiB de CHR-RAM), 178 (32 KiB de PRG-RAM), 103 (dos páginas de PRG-RAM), 111 (32 KiB de CHR-RAM, con las
+  nametables dentro), 99 (4 pantallas, VS System), 186 (BIOS y RAM por bancos) y 105 (temporizador de 30 bits que no se repone con escrituras).
+
+### Antes de empezar
+- **Sitio en el OS**: cada mapper gasta 3 bytes de lista y su tabla. Con 118 más, la estimación es de 1,3 a 1,6 KiB, y el overlay 4 tiene 724
+  bytes libres: hay que hacer sitio antes de la 6a, o leer las tablas de la SD.
+- **Mappers de más de 255** (268, 286 y 319): la lista de admitidos del OS guarda el número en un byte.
+- **RBF**: el 101 (76 %) y el 102 (73 %) reciben casi toda la 6a; el límite es el 85 %. Se mide al hacerlo.
+- El menú solo se abre si el juego lee `$4016`; con tableta, teclado o pistola puede no abrirse, como en los Oeka Kids.
