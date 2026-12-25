@@ -271,6 +271,15 @@ module tb_ss_mapas;
             back_to_menu;
         end
 
+        // y en los demás mappers del módulo, por donde pase la PPU no se exporta nada
+        arrancar(8'd97, 8'h01, 8'h80, 4'd0);
+        ppu_leer(14'h0000); ppu_leer(14'h2300);
+        gancho;
+        leer_esperar(16'h43E9, 8'h00, "97: las A9-A8 del 96 no salen");
+        fuera;
+        ppu_a = 14'h0000;
+        back_to_menu;
+
         if (errors == 0) $display("tb_ss_mapas: OK");
         else $display("tb_ss_mapas: %0d FALLARON", errors);
         $finish;
