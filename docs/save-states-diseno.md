@@ -1149,4 +1149,21 @@ los tres RBF van juntos.
 - Mesen2, 11 juegos, 1500 fotogramas: con y sin save states, iguales en los 11. Contra Mesen2, 10 idénticos; Devil Man difiere en 32 fotogramas sueltos entre el 577 y
   el 734, igual que con la FPGA de antes del 5c (760 fotogramas comparados): no viene de los save states. Sin investigar.
 
-**Falta la consola**: un juego de cada mapper, en la NES y en la Famicom.
+### Pruebas en consola
+**NES, 24-12-2026 (OS 1.3.0.38)**: los seis bien. En cada uno se guarda, se cambia la escena y se carga, dos veces; la música que
+sigue se compara con la de después de guardar (nivel y parecido del espectro).
+
+| Mapper | Juego | Resultado en la NES |
+|---|---|---|
+| 119 | Pin Bot | bien, con la bola en movimiento; gráficos de CHR-ROM y CHR-RAM correctos |
+| 154 | Devil Man | bien, jugando; nivel x0,99-1,00, espectro 0,93-0,95; sin parpadeos con la escena quieta |
+| 94 | Senjou no Ookami | bien, jugando y en la demostración; nivel x0,99-1,00, espectro 0,96 |
+| 97 | Kaiketsu Yanchamaru | bien, jugando y en el título; música medida desde «PLAYER 1 START»: nivel x1,01, espectro 0,93 |
+| 188 | Karaoke Studio | bien, en plena canción; nivel x1,01-1,04, espectro 0,95-0,96 |
+| 73 | Salamander | bien, jugando; la barra de estado (IRQ) no cambia tras cargar; espectro 0,90-0,97 |
+
+- La pantalla queda en negro 1-1,5 s al cargar (cinco cargas medidas en el 119).
+- En Kaiketsu Yanchamaru el menú no se abrió dos veces, mientras moría el personaje y en «GAME OVER». Se atribuye a que el juego no lee ahí
+  el mando (el motor v5 lo toma de esas lecturas); no se ha comprobado con una traza.
+
+**Faltan** la Famicom y el cruce de estados entre consolas.
