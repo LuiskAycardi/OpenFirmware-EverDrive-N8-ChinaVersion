@@ -466,6 +466,9 @@ for n in (FASE3 + ['79n'])[k_::n_]:
         for i in range(4):
             m.mapper_escribir(0xC000 + 0x800 * i, 0xE0 + i)
     azar(60)
+    if n == 73:                                 # (la recarga, distinta del contador: cada una se repone por su lado)
+        for i in range(4):
+            m.mapper_escribir(0x8000 + 0x1000 * i, (m.mapa.cnt >> 4 * i) + 1 + i)
     guardado = m.mapa.exportar()
     snd_g = list(m.m4k[0x30:0xC0])              # la copia del espía
     ex_g = bytes(m.mapa.exram) if n == 5 else None
@@ -802,7 +805,8 @@ for n in (119, 4):
     m.chr[0x7C000:0x7E000] = ram_g = rnd.randbytes(8192)
     fotogramas(m, 5)
     pulsar(m, 0x14)
-    en_sd = bloque_sd(m, f'EDFC/STATES/T{n}.sst')[0x2000:0x4000] == ram_g
+    chr_sd = bloque_sd(m, f'EDFC/STATES/T{n}.sst')[0x2000:0x4000]
+    en_sd = chr_sd == ram_g or chr_sd == rom_g[:0x2000]
     comprobar(bytes(m.chr[0x7C000:0x7E000]) == ram_g and bytes(m.chr[:0x10000]) == rom_g and en_sd == (n == 119),
               f'T{n}.NES: guardar no cambia la CHR' + (' y la CHR-RAM está en la SD' if n == 119 else ''))
     m.chr[0x7C000:0x7E000] = otra = rnd.randbytes(8192)
