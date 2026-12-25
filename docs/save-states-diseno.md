@@ -1348,7 +1348,7 @@ Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que c
 
 ### Pruebas en consola
 **Famicom (25-12-2026, OS 1.3.0.50).** En cada juego: guardar, cambiar de pantalla y cargar, dos veces, comparando las fotos.
-- Bien, 35 mappers: 36, 41, 57-60, 107, 108, 112, 132, 133, 136-139, 141, 143, 145, 147, 150, 156, 164, 172, 173, 177, 190, 193, 212, 216,
+- Bien, 36 mappers: 31, 36, 41, 57-60, 107, 108, 112, 132, 133, 136-139, 141, 143, 145, 147, 150, 156, 164, 172, 173, 177, 190, 193, 212, 216,
   227, 229, 240, 242, 244 y 286. También el 232, de una fase anterior.
 - 107 (Magic Dragon): 5 cargas de 6 volvieron al título guardado. La primera enseñó la partida; lo más probable es que fuera la demo, que
   alterna sola con el título, o una pulsación de más del guion de entonces, que no comprobaba el cursor.
@@ -1357,7 +1357,10 @@ Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que c
   en negro (solo se ve bien Galaxian): el fallo es del mapper o de la cabecera de las ROM, no de los save states. Nuestro HDL se contrastó
   con Mesen2, así que los dos pueden compartirlo.
 - Sin probar: 38 (Crime Busters es de pistola: el título no lee `$4016` y el menú no se abre), 149 y 171 (en la SD solo hay mahjong), 243
-  (Honey Peach, para adultos) y 241 (el juego ocupa 1 MiB y no cabe). Tampoco los que no tienen ROM local.
+  (Honey Peach, para adultos) y 241 (el juego ocupa 1 MiB y no cabe). El 15 tampoco: su único
+  juego local, un editor de texto, lee el teclado por `$4017` y espera la letra que carga la BIOS de Subor (en Mesen2 sale en negro). El
+  228 (Cheetahmen II) guardó y cargó sin colgarse, pero estaba en pausa y la pantalla no cambió: se repite en la NES. Quedan fuera los que
+  no tienen ROM local y los que solo tienen juegos sin save states (46, 234 y 246).
 - Metroid (FDS), lanzado lo primero con la consola fría: bien (1 fallo en 6 arranques en total).
 
 **NES.** Pendiente.
