@@ -1264,4 +1264,7 @@ mismas teclas; el OS y el 102.RBF van juntos. Son 81 mappers con save states. Ni
   y desaparece lo pintado después de guardar. **28**: Miroh (piezas, personaje y puntuación) y Streemerz, dentro de Action 53 Function 16
   (posición y scroll; el sonido tras cargar es el de después de guardar, correlación 0,997 o más).
 - Videomation abre su barra de herramientas con el Select de la combinación: es del juego, y Select la cierra.
-- **Famicom**: pendientes el 13 y el 28. El 96 no se puede probar en consola (el menú no se abre).
+- **Famicom, 25-12-2026** (la misma SD): los mismos tres juegos, bien. Las partidas guardadas en la NES cargan en la Famicom: Videomation sobre
+  un lienzo vacío, Miroh sobre otro laberinto y Streemerz desde la pantalla de título del recopilatorio. El cruce contrario no se ha probado.
+- El 96 no se puede probar en consola (el menú no se abre).
+- Metroid (FDS), primer juego tras encender la Famicom: bien. Van 5 arranques en frío y un solo fallo (pantalla negra), sin explicar.
