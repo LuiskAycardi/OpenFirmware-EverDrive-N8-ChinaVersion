@@ -23,7 +23,10 @@ module mapper_misc4 (
  output wire prg_wr, output reg [18:10] chr_a,
  output reg chr_en,chr_wr,ciram_en,ciram_a10,
  output wire irq, output reg chr_raw,
- output reg [7:0] cpu_dout,cpu_doe
+ output reg [7:0] cpu_dout,cpu_doe,
+    input  wire        repon,       // save states: escribe un programa de la M4K (ss_motor.v)
+    input  wire        gancho,
+    output wire [15:0] sst         // save states (tools/bios/ss_mapas.py)
 );
  reg vs_bank;
  reg [7:0] gt,outer_bank,inner_bank,ram_bank,bios_bank,tape_ctrl;
@@ -41,7 +44,9 @@ module mapper_misc4 (
   end else case(map_id)
    99: if(romsel_n && !cpu_rw && cpu_a==15'h4016) vs_bank<=cpu_d[2];
    111: if(romsel_n && cpu_a[14] && cpu_a[12]) gt<=cpu_d;
-   234: if(!romsel_n) begin
+   234: if(repon) begin                    // save states: $8000 y $8001, sin el bloqueo
+    if(!romsel_n && !cpu_rw) begin if(cpu_a[0]) inner_bank<=cpu_d; else outer_bank<=cpu_d; end
+   end else if(!romsel_n && !gancho) begin
     if(cpu_a>=15'h7f80 && cpu_a<=15'h7f9f && outer_bank[5:0]==0) outer_bank<=cpu_d;
     if(cpu_a>=15'h7fe8 && cpu_a<=15'h7ff7) inner_bank<=cpu_d;
    end
@@ -125,4 +130,6 @@ module mapper_misc4 (
  end
  assign prg_wr=prg_ram_en && !cpu_rw;
  assign irq=1'b0;
+ assign sst={inner_bank,outer_bank};   // el 234
+
 endmodule

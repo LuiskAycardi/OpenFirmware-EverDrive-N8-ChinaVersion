@@ -64,6 +64,7 @@ class Mapa:
     especial = ESP_NADA
     sin_comparar = ()
     grupo = 1                       # 2: su tabla va en el overlay 2 (fase 6a en adelante)
+    gancho = False                  # el NMI enganchado: las lecturas no son del juego
     repon = False                   # el programa de la M4K está escribiendo (lo ponen maquina.py y gen_ss_mapas.py)
 
     def __init__(self, mapper, cfg=0, sub=0):
@@ -1282,8 +1283,8 @@ class FDS(Mapa):
 
 # ----------------------------------------------------------------------------------------------- fase 5a (101.RBF)
 class VRC1(Mapa):
-    """75. 0-2 PRG, 3 $9000 (espejo y los bits altos de las dos CHR), 4-5 los 4 bits bajos de cada CHR."""
-    numeros = (75,)
+    """75 y 151 (el mismo chip, en las placas VS). 0-2 PRG, 3 $9000 (espejo y los bits altos de las dos CHR), 4-5 los 4 bits bajos de cada CHR."""
+    numeros = (75, 151)
 
     def reiniciar(self):
         self.r = [0, 0, 0, 0 if self.cfg & 1 else 1, 0, 0]
@@ -1855,6 +1856,282 @@ class Decathlon244(Registros):
             self.r[0] = q ^ (3 if v & 0x10 else 0)
 
 
+# ----------------------------------------------------------------------------------------------- fase 6a: 101, 104 y 105.RBF
+class Sachen8259(Mapa):
+    """137, 138, 139, 141 (8259) y 150, 243 (74LS374N). 0-3 los ocho registros de 3 bits (dos por byte), 4 el elegido."""
+    numeros = (137, 138, 139, 141, 150, 243)
+    grupo = 2
+
+    def reiniciar(self):
+        self.r, self.sel = [0] * 8, 0
+
+    def escribir(self, a, v):
+        if 0x4000 <= a < 0x8000 and a & 0x100:
+            if a & 1:
+                self.r[self.sel] = v & 7
+            else:
+                self.sel = v & 7
+
+    def bytes(self):
+        return [self.r[i] | self.r[i + 1] << 4 for i in (0, 2, 4, 6)] + [self.sel]
+
+    @staticmethod
+    def tabla(mapper):
+        t = []
+        for i in range(8):
+            t += [('w', 0x5100, ('k', i)), ('w', 0x5101, ('d', i >> 1, 4) if i & 1 else ('b', i >> 1))]
+        return t + [('w', 0x5100, ('b', 4))]
+
+
+class Sachen133(Mapa):
+    """133. {PRG, CHR} de $4100 (A14 = 1, A13 = 0 y A8 = 1: también en $C100)."""
+    numeros = (133,)
+    grupo = 2
+
+    def reiniciar(self):
+        self.b = 0
+
+    def escribir(self, a, v):
+        if a & 0x6100 == 0x4100:
+            self.b = v & 7
+
+    def bytes(self):
+        return [self.b]
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0x5100, ('b', 0))]
+
+
+class TXC(Registros):
+    """36, 132, 136, 147, 172, 173 y 143 (que no tiene registros). 0 acumulador, 1 inversor, 2 intermedio, 3 salida, 4 la CHR del
+    36, 5 {Y, invertir, incrementar}. El programa de la M4K los escribe directamente en $5100-$5105."""
+    numeros = (36, 132, 136, 143, 147, 172, 173)
+    grupo = 2
+    dirs = tuple(range(0x5100, 0x5106))
+
+    def reiniciar(self):
+        self.jv = self.m in (172, 136, 147)
+        self.k = 15 if self.jv else 7
+        self.r = [0, 0, 0, 0, 0, 2 if self.jv else 0]
+
+    def cable(self, v):
+        if self.m == 172:
+            return sum((v >> i & 1) << 5 - i for i in range(6))
+        return {136: v & 63, 147: (v & 3) << 6 | v >> 2, 36: v >> 4 & 3}.get(self.m, v & 15)
+
+    def regs(self, a):
+        return (0x4100 if self.m == 36 else 0x4020) <= a < 0x6000
+
+    def escribir(self, a, v):
+        r, k = self.r, self.k
+        if self.m == 143:
+            return
+        if self.repon:
+            if self.regs(a) and a & 0x100 and a & 7 < 6:
+                r[a & 7] = v & 7 if a & 7 == 5 else v
+            return
+        if not self.regs(a) and not _rom(a):
+            return
+        w, inv, inc = self.cable(v), r[5] >> 1 & 1, r[5] & 1
+        if _rom(a):
+            r[3] = r[1] & 0xF0 | r[0] & 15 if self.jv else (r[1] >> 3 & 1) << 4 | r[0] & 15
+        elif a & 0x100:
+            i = a & 3
+            if i == 0:
+                r[0] = (r[0] + 1 if inc else (r[0] & ~k | r[2] & k) ^ (0xFF if inv else 0)) & 0xFF
+            elif i == 1:
+                inv = w & 1
+            elif i == 2:
+                r[2], r[1] = w & k, w & ~k & 0xFF
+            else:
+                inc = w & 1
+        if self.m == 36 and a & 0xF200 == 0x4200:
+            r[4] = v
+        r[5] = (0 if inv and not w & 16 else 4) | inv << 1 | inc
+
+    def leer(self, a):
+        if self.m != 143 and not self.gancho and self.regs(a) and a & 0x103 == 0x100:      # la lectura también fija Y
+            r = self.r
+            inv = r[5] >> 1 & 1
+            v = r[0] & self.k | (r[1] ^ (0xFF if inv else 0)) & ~self.k
+            r[5] = r[5] & 3 | (0 if inv and not v & 16 else 4)
+
+    @classmethod
+    def tabla(cls, mapper):
+        return [] if mapper == 143 else super().tabla(mapper)
+
+
+class Caltron41(Mapa):
+    """41. 0 los bits bajos de la CHR (solo se escriben con A2 = 1 en el otro registro), 1 la dirección (A5-A0) de $6000-$67FF."""
+    numeros = (41,)
+    grupo = 2
+
+    def reiniciar(self):
+        self.a = self.b = 0
+
+    def escribir(self, a, v):
+        if 0x6000 <= a < 0x6800:
+            self.a = a & 63
+        elif _rom(a) and self.a & 4:
+            self.b = v & 3
+
+    def bytes(self):
+        return [self.b, self.a]
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0x6004, ('k', 0)), ('w', 0x8000, ('b', 0)), ('w', 0x6000, ('a', 1, 0))]
+
+
+class Rumble46(Registros):
+    """46. 0 $8000-$FFFF, 1 $6000-$7FFF."""
+    numeros = (46,)
+    grupo = 2
+    dirs = (0x8000, 0x6000)
+
+    def escribir(self, a, v):
+        if a >= 0x6000:
+            self.r[a < 0x8000] = v
+
+
+class Action52(Direccion):
+    """228. 0 el dato (D1-D0), 1-2 la dirección (A13-A5 y A3-A0)."""
+    numeros = (228,)
+
+    def escribir(self, a, v):
+        if _rom(a):
+            self.a, self.d = a & 0x3FEF, v & 3
+
+
+class Dato241(Uno):
+    """241. El último dato en $8000-$FFFF."""
+    numeros = (241,)
+    grupo = 2
+
+
+class NTDEC112(Mapa):
+    """112. 0-7 los registros, 8 el elegido, 9 $C000, 10 el espejo."""
+    numeros = (112,)
+    grupo = 2
+
+    def reiniciar(self):
+        self.r = [0] * 11
+
+    def escribir(self, a, v):
+        if _rom(a) and not a & 1:
+            i = a >> 13 & 3
+            if i == 1:
+                self.r[self.r[8]] = v
+            else:
+                self.r[(8, 0, 9, 10)[i]] = v & (7, 0, 0xFF, 1)[i]
+
+    def bytes(self):
+        return self.r
+
+    @staticmethod
+    def tabla(mapper):
+        t = []
+        for i in range(8):
+            t += [('w', 0x8000, ('k', i)), ('w', 0xA000, ('b', i))]
+        return t + [('w', 0x8000, ('b', 8)), ('w', 0xC000, ('b', 9)), ('w', 0xE000, ('b', 10))]
+
+
+class Daou156(Mapa):
+    """156. 0-7 los bytes bajos de la CHR, 8 los bits altos, 9 PRG, 10 el espejo (2, sin escribir: solo lo pone la M4K)."""
+    numeros = (156,)
+    grupo = 2
+
+    def reiniciar(self):
+        self.r = [0] * 10 + [2]
+
+    def escribir(self, a, v):
+        if not 0xC000 <= a < 0xC020:
+            return
+        a &= 31
+        i = a & 3 | a >> 1 & 4
+        if a < 16 and not a & 4:
+            self.r[i] = v
+        elif a < 16:
+            self.r[8] = self.r[8] & ~(1 << i) | (v & 1) << i
+        elif a == 0x10:
+            self.r[9] = v & 31
+        elif a == 0x14:
+            self.r[10] = v & (3 if self.repon else 1)
+
+    def bytes(self):
+        return self.r
+
+    @staticmethod
+    def tabla(mapper):
+        return ([('w', 0xC000 | i & 3 | (i & 4) << 1, ('b', i)) for i in range(8)] +
+                [('w', 0xC004 | i & 3 | (i & 4) << 1, ('d', 8, i)) for i in range(8)] +
+                [('w', 0xC010, ('b', 9)), ('w', 0xC014, ('b', 10))])
+
+
+class NTDEC193(Registros):
+    """193. $6000-$7FFF, A1-A0: tres de CHR (D7-D1) y el de PRG."""
+    numeros = (193,)
+    grupo = 2
+    dirs = tuple(range(0x6000, 0x6004))
+
+    def escribir(self, a, v):
+        if _w6000(a):
+            self.r[a & 3] = v & (0x3F if a & 3 == 3 else 0xFE)
+
+
+class Maxi15(Registros):
+    """234. 0 el banco exterior ($FF80-$FF9F; bloqueado si ya tiene D5-D0), 1 el interior ($FFE8-$FFF7). El juego los pone con lecturas
+    de la ROM; el programa de la M4K, en $8000 y $8001 (en las tablas, $FF de dirección alta es el final)."""
+    numeros = (234,)
+    grupo = 2
+    dirs = (0x8000, 0x8001)
+
+    def escribir(self, a, v):
+        if self.repon:
+            if _rom(a):
+                self.r[a & 1] = v
+        elif 0xFF80 <= a < 0xFFA0 and not self.r[0] & 63:
+            self.r[0] = v
+        elif 0xFFE8 <= a < 0xFFF8:
+            self.r[1] = v
+
+
+class BS5(Registros):
+    """286. 0-3 las páginas de PRG, 4-7 las de CHR: el juego las pone con la dirección; el programa de la M4K, con el dato."""
+    numeros = (286,)
+    grupo = 2
+    dirs = tuple(0xA000 + 0x400 * i for i in range(4)) + tuple(0x8000 + 0x400 * i for i in range(4))
+    inicial = [0x3F] * 4 + [0xFF] * 4
+
+    def escribir(self, a, v):
+        i = a >> 10 & 3
+        if 0x8000 <= a < 0x9000:
+            self.r[4 + i] = v if self.repon else a & 31
+        elif 0xA000 <= a < 0xB000 and (self.repon or a & 16):
+            self.r[i] = v & 63 if self.repon else a & 15
+
+
+class HP898F(Registros):
+    """319. A2 elige el registro, en $6000-$7FFF y $E000-$FFFF."""
+    numeros = (319,)
+    grupo = 2
+    dirs = (0x6000, 0x6004)
+
+    def escribir(self, a, v):
+        if a & 0x6000 == 0x6000:
+            self.r[a >> 2 & 1] = v
+
+
+class T3H59(Direccion):
+    """59. 1 la dirección (A7-A0; con A8 = 1 la CPU no lee la ROM, ni el vector del NMI: al guardar siempre es 0)."""
+    numeros = (59,)
+
+    def escribir(self, a, v):
+        if _rom(a):
+            self.a = a & 0xFF
+
+
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
@@ -1862,7 +2139,8 @@ FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             VRC1, IremG101, IremH3001, TaitoX1005, TaitoX1017, Sunsoft4, Sunsoft3, Sunsoft2, Jaleco72, Jaleco78, Latch, VRC3,
             CPROM, Action53, OekaKids,
             Dato, Direccion, NTDEC221, GK57, Ventanas8, FengShenBang, BMC51, Reset60, FDS108, Waixing164, Kaiser171, Kaiser175,
-            MagicKid190, Decathlon244]
+            MagicKid190, Decathlon244,
+            Sachen8259, Sachen133, TXC, Caltron41, Rumble46, Action52, Dato241, NTDEC112, Daou156, NTDEC193, Maxi15, BS5, HP898F, T3H59]
 
 # El número de un byte con que el OS y la cabecera de los estados conocen los mappers de 256 en adelante (los dos números internos son
 # de mappers sin RBF). l_n20 (el byte 8 de la cabecera, que también va en el estado) los distingue de todos modos.
@@ -1953,7 +2231,7 @@ def codificar_tabla(t):
             out += [d >> 8, d & 0xFF, 0x84, i0, lo, n]
         else:
             _, d, o = e
-            assert 0x4000 <= d and (o[0] in 'ks' or o[1] < 16)
+            assert 0x4000 <= d < 0xFF00 and (o[0] in 'ks' or o[1] < 16)
             out += [d >> 8, d & 0xFF]
             out += {'b': lambda: [o[1]], 'd': lambda: [o[2] << 4 | o[1]], 'k': lambda: [0x80, o[1]], 's': lambda: [0x81, o[1]],
                     'o': lambda: [0x82, o[1]], 'a': lambda: [0x85, o[1], o[2]]}[o[0]]()

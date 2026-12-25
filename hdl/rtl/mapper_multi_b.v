@@ -37,7 +37,8 @@ module mapper_multi_b (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    output wire [23:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     wire M41 = (map_id == 8'd41), M46 = (map_id == 8'd46), M228 = (map_id == 8'd228);
@@ -91,5 +92,8 @@ module mapper_multi_b (
     assign irq = 1'b0;
     wire mir_h = M41 ? ra[5] : M228 ? a13 : !cfg[0];
     assign ciram_a10 = mir_h ? ppu_a[11] : ppu_a[10];
+
+    // 41 y 46: 0 rb, 1 ra; 241: 0 rb; 228: 0 el dato, 1-2 la dirección de la escritura
+    assign sst = M228 ? {2'd0, a13, ra, 1'b0, a228[3:0], 6'd0, d228} : {8'd0, ra, rb};
 
 endmodule

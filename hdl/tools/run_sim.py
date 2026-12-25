@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 # bancos que se reparten solos con +partes=N +parte=K
-PARTES={'tb_ss_mapas':5,'tb_eeprom_direct':3}
+PARTES={'tb_ss_mapas':21,'tb_eeprom_direct':3}
 
 
 def correr(tarea):
@@ -26,7 +26,8 @@ def main():
  tareas=[]
  for a in sys.argv[1:]:
   n=PARTES.get(Path(a).stem,1)
-  tareas+=[(a,[f'+partes={n}',f'+parte={k}'] if n>1 else []) for k in range(n)]
+  # (tb_ss_mapas: lo que va detrás de los vectores, solo en la parte 0)
+  tareas+=[(a,([f'+partes={n}',f'+parte={k}'] if n>1 else [])+(['+solo_vec'] if k and Path(a).stem=='tb_ss_mapas' else [])) for k in range(n)]
  with cf.ThreadPoolExecutor(jobs) as pool:
   for stem,code,output,secs in pool.map(correr,tareas):
    print(f'== {stem} ({secs:.0f} s)',flush=True)

@@ -103,12 +103,16 @@ def rom_juego(mapper=0, semilla=0):
     prg[0x3FFA:] = bytes([DIRS['nmi'] & 0xFF, DIRS['nmi'] >> 8, 0x00, 0xC0, DIRS['irq'] & 0xFF, DIRS['irq'] >> 8])
     prg[0x2000] = semilla
     cab = bytes([0x4E, 0x45, 0x53, 0x1A, 1, 0, (mapper & 15) << 4 | 0x01, mapper & 0xF0]) + bytes(8)   # CHR-RAM, vertical
+    if mapper > 255:                           # NES 2.0: los bits 11-8, 8 KiB de PRG-RAM y 8 de CHR-RAM
+        cab = cab[:7] + bytes([cab[7] | 8, mapper >> 8, 0, 7, 7]) + bytes(4)
     return cab + bytes(prg)
 
 # ------------------------------------------------------------------ la SD
-maprout = bytearray([0xFF]) * 512
+maprout = bytearray([0xFF]) * 1024               # (el sector 1: los de 256 en adelante)
 for mp in ss_mapas.ADMITIDOS:                  # (en la consola el FCG va al 103: aquí da igual, el RBF es de mentira)
-    maprout[mp] = 100
+    maprout[mp if mp < 256 else mp + 256] = 100
+for mp in (285, 542):                          # (10j: con RBF, pero sin save states)
+    maprout[mp + 256] = 100
 (t / 'edfc/MAPROUT.BIN').write_bytes(maprout)
 rbf100 = bytes((i * 7 + 1) & 0xFF for i in range(51200))
 Maquina.RBF_EEPROM = staticmethod(lambda cfg: bytes(cfg[:64]) == rbf100[:64])   # la ventana de las EEPROM (16, 157 y 159)
@@ -439,16 +443,17 @@ for k in range(0, len(FASE3), 8):
     img_ = imagen(f'ss10b{k}.img', {f'M{n}.NES': rom_sin_prgram(n) for n in FASE3[k:k + 8]}, states=True)
     for n in FASE3[k:k + 8]:
         imgs10b[n] = img_
-TROZOS = 5                                      # probar_par.py reparte los mappers entre 5 procesos (N8_TROZO=k/n)
+TROZOS = 7                                      # probar_par.py reparte los mappers entre 7 procesos (N8_TROZO=k/n)
 k_, n_ = (int(x) for x in os.environ.get('N8_TROZO', '0/1').split('/'))
-for n in (FASE3 + ['79n'])[k_::n_]:
+solo_ = os.environ.get('N8_MAPPERS')            # N8_MAPPERS=36,79n: solo esos (al desarrollar)
+for n in ([x if x == '79n' else int(x) for x in solo_.split(',')] if solo_ else FASE3 + ['79n'])[k_::n_]:
     rnd = random.Random(f'ss10b {n}')           # (una semilla por mapper: igual en serie que por partes)
     nes = n == '79n'
     n = 79 if nes else n
     Maquina.NES_APU_CIEGA = nes
     m, _ = arrancar(imgs10b[n])
     lanzar(m, f'M{n}')
-    comprobar(m.mapper == n, f'M{n}.NES: lanzado (mapper {m.mapper})')
+    comprobar(m.mapper == n & 0xFF, f'M{n}.NES: lanzado (mapper {m.mapper})')
     nom = f'M{n}.NES' + (' en la NES' if nes else '')
     if not m.fpga.get(144, 0) & 1:
         comprobar(False, f'{nom}: gancho activo')
@@ -817,6 +822,44 @@ for n in (119, 4):
     pulsar(m, 0x18)
     comprobar(bytes(m.chr[0x7C000:0x7E000]) == (ram_g if n == 119 else otra) and bytes(m.chr[:0x10000]) == rom_g,
               f'T{n}.NES: cargar ' + ('repone la CHR-RAM y no toca la CHR-ROM' if n == 119 else 'no toca la CHR'))
+
+# ================================================================== 10j. fase 6a: el 51 (CHR-RAM con una cabecera de CHR-ROM), el 137 y los números altos
+def rom_cab(n, chr8=0, f6=0):
+    r = bytearray(rom_sin_prgram(n))
+    r[5], r[6] = chr8, r[6] | f6
+    return bytes(r) + random.Random('chr').randbytes(8192 * chr8)
+imgJ = imagen('ss10j.img', {'J51.NES': rom_cab(51, 1), 'J137.NES': rom_cab(137, 1, 8), 'J132.NES': rom_cab(132, 1, 8), 'J286.NES': rom_cab(286, 1),
+                            'J542.NES': rom_cab(542), 'J285.NES': rom_cab(285)}, states=True)
+def lanzado(n):
+    m, _ = arrancar(imgJ)
+    ok = lanzar(m, f'J{n}.NES'[:-4])
+    return m, ok and m.mapper == n & 0xFF, m.fpga.get(144, 0) & 1
+m, ok, ss_ = lanzado(51)
+comprobar(ok and ss_, 'J51.NES: lanzado con los save states')
+m.correr(3000)
+rnd = random.Random('ss10j')
+m.chr[:0x2000] = ram_g = rnd.randbytes(8192)
+fotogramas(m, 5)
+pulsar(m, 0x14)
+comprobar(bloque_sd(m, 'EDFC/STATES/J51.sst')[0x2000:0x4000] == ram_g and bytes(m.chr[:0x2000]) == ram_g, 'J51.NES: su CHR-RAM se guarda aunque la cabecera diga CHR-ROM')
+m.chr[:0x2000] = rnd.randbytes(8192)
+fotogramas(m, 5)
+pulsar(m, 0x18)
+comprobar(bytes(m.chr[:0x2000]) == ram_g, 'J51.NES: y se repone')
+m, ok, ss_ = lanzado(137)
+comprobar(ok and ss_, 'J137.NES: con la marca de 4 pantallas (The Great Wall), los save states se admiten')
+m, ok, ss_ = lanzado(132)
+comprobar(ok and not ss_, 'J132.NES: con 4 pantallas de verdad, no')
+m, ok, ss_ = lanzado(286)
+comprobar(ok and ss_ and ss_reg(m)[9] == 29 and ss_reg(m)[10] == 1, 'J286.NES: su número interno (29) y el byte 8 de la cabecera, en SS_REG')
+m.correr(3000)
+fotogramas(m, 5)
+pulsar(m, 0x14)
+b_ = bloque_sd(m, 'EDFC/STATES/J286.sst')
+comprobar(b_[5] == 29 and b_[6] == 1, 'J286.NES: y en la cabecera del estado')
+for n in (285, 542):
+    m, ok, ss_ = lanzado(n)
+    comprobar(ok and not ss_, f'J{n}.NES: no está en la lista (el byte bajo es el del {n & 255}): sin save states')
 
 # ================================================================== 10i. fases 5d y 5e: 77, 30, 13, 28 y 96 (más CHR-RAM y las cuatro nametables)
 # 77: CHR-ROM y 6 KiB de CHR-RAM en 0x7C800. 30: 32 KiB de CHR-RAM, los bancos 1-3 en los sectores 48-95 (ranuras de 96, por los

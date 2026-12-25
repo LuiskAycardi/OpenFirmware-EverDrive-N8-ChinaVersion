@@ -114,6 +114,23 @@ DIRS.update({
          [(0xE000 + i, None) for i in range(4)],
     244: P_ROM,
 })
+_SACHEN = [(0x4100, None), (0x4101, None), (0x5D00, None), (0x7F01, None), (0x6101, None), (0x4000 | 0x20, None), (0x8101, None)]
+_TXC = [(0x4100, None)] * 4 + [(0x4101, None), (0x4102, None), (0x4102, None), (0x4103, None), (0x5D00, None), (0x4F02, None), (0x4220, None),
+        (0x4300, None), (0x8000, None), (0xFFFF, None), (0x5000, None), ('L', 0x4100), ('L', 0x5D00), ('L', 0x4101), (0x6100, None)]
+DIRS.update({m_: _SACHEN for m_ in (137, 138, 139, 141, 150, 243)})
+DIRS.update({m_: _TXC for m_ in (36, 132, 136, 143, 147, 172, 173)})
+DIRS.update({
+    151: _PAG, 241: P_ROM, 228: _AL, 59: [(a_ & ~0x100, k_) for a_, k_ in _AL],
+    133: [(0x4100, None), (0x5F00, None), (0xC100, None), (0xDFFF, None), (0x6100, None), (0x8100, None), (0x4020, None)],
+    41: [(0x6000 | _r.randrange(0x800), None) for _ in range(30)] + [(0x8000, None)] * 20 + [(0x6800, None), (0x7007, None)],
+    46: [(0x6000, None), (0x7FFF, None), (0x8000, None), (0xFFFF, None), (0x5FFF, None)],
+    112: [(0x8000, None), (0xA000, None), (0x9FFE, None), (0xBFFE, None), (0xC000, None), (0xE000, None), (0xA001, None), (0x8001, None)],
+    156: [(0xC000 + i, None) for i in range(21)] + [(0xC020, None), (0xC01F, None), (0x8000, None)],
+    193: [(0x6000 + i, None) for i in range(4)] + [(0x7FFC + i, None) for i in range(4)] + [(0x8000, None)],
+    234: [(0xFF80, 0xC0), (0xFF9F, None), (0xFFE8, None), (0xFFF7, None), (0xFFA0, None), (0xFFF8, None), (0xFFE7, None)],
+    286: [(x + 0x400 * _r.randrange(4) + _r.randrange(0x400), None) for x in (0x8000, 0xA000) * 12] + [(0x9000, None), (0xB010, None), (0xC010, None)],
+    319: [(0x6000, None), (0x6004, None), (0x7FFF, None), (0xE000, None), (0xFFF4, None), (0x8000, None), (0xC004, None)],
+})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -127,7 +144,7 @@ CONFIG = {13: [(0x01, 0x80, 0)], 28: [(0x00, 0x80, 0), (0x01, 0x80, 0)], 96: [(0
           25: [(0x00, 0, s) for s in (0, 1, 2, 3)], 18: [(0x00, 0, 0), (0x01, 0, 0)], 64: [(0x00, 0, 0), (0x01, 0, 0)]}
 
 # rondas de guardar y cargar: más en los que tienen bits sueltos (IRQ activa, envolventes...) que al azar pueden estar a 0
-VUELTAS = {**{m_: 4 for m_ in (15, 51, 108, 175, 190, 212, 221, 227, 244)}, 60: 2, 157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
+VUELTAS = {**{m_: 3 for m_ in (36, 132, 136, 147, 172, 173, 156, 234, 286)}, **{m_: 4 for m_ in (15, 51, 108, 175, 190, 212, 221, 227, 244)}, 60: 2, 157: 3, 159: 3, **{m_: 4 for m_ in (75, 32, 65, 80, 207, 82, 68, 67, 78)}, 89: 8, 93: 8, 72: 8, 92: 8, 73: 8, 154: 6, 97: 4, 94: 3, 188: 3, 77: 3, 30: 2, 13: 3, 28: 8, 96: 4, 254: 5}
 
 
 def internos(m, mod, snd):
@@ -190,7 +207,7 @@ def main():
                 poner_copia(snd)                          # (en el modo OS)
             if m == 96:                                   # (la PPU fuera de las nametables, donde la dejó el bloque anterior o no)
                 out.append('        ppu_leer(14\'h0000);')
-            out.append('        arrancar(8\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
+            out.append('        arrancar(12\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
 
             def esc(a, v):                                # una escritura del juego: el espía de sonido y el mapper
                 r = mod.espia(a, v)

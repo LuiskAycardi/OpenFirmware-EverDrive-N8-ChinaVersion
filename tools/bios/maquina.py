@@ -412,6 +412,7 @@ class Maquina:
         if a < 0x4020:
             return 0x40
         if a < 0x6000 and self.mapa is not None and not self.ss_os and not 0x4400 <= a < 0x4600:
+            self.mapa.gancho = self.ss_est != 0
             v = self.mapa.leer(a)                            # lo que conduce el chip (N163: la RAM interna; MMC5: la ExRAM)
             if v is not None:
                 self.map_escrituras.append((a, None))
@@ -514,7 +515,7 @@ class Maquina:
                 self._ppu_inc()
             return
         if (0x4020 <= a < 0x8000 and self.mapper != 0xFF and not self.ss_os and not self.configurando
-                and not (0x4200 <= a < 0x4400 and self.fpga.get(144, 0) & 1 and self.mapper != 254)   # la M4K (n8_top.v)
+                and not (0x4200 <= a < 0x4400 and self.ss_est != 0 and self.mapper != 254)   # en el gancho, la M4K (n8_top.v)
                 and not (a < 0x4200 and self.NES_APU_CIEGA)):                    # NES: el dato de $4000-$41FF no llega
             self.mapper_escribir(a, v)                       # registros del mapper en $4020-$7FFF (fase 3)
         if a < 0x4018 and (self.ss_juego() or self.mapper == 0xFF) and not self.NES_APU_CIEGA:

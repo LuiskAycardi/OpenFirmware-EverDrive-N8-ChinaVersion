@@ -46,7 +46,10 @@ module mapper_txc (
     output wire        ciram_a10,
     output wire        irq,
     output wire [7:0]  cpu_dout,
-    output wire [7:0]  cpu_doe
+    output wire [7:0]  cpu_doe,
+    input  wire        repon,       // save states: escribe un programa de la M4K (ss_motor.v)
+    input  wire        gancho,
+    output wire [47:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     wire M132 = (map_id == 8'd132), M173 = (map_id == 8'd173), M172 = (map_id == 8'd172),
@@ -89,6 +92,17 @@ module mapper_txc (
         end else if (!started) begin
             // primer ciclo de juego: map_id ya es el del juego (durante el reset vale $FF, el del OS)
             invf <= JV001; started <= 1'b1;               // el JV001 arranca con "invertir" a 1
+        end else if (repon) begin
+            // save states: la M4K escribe cada registro directamente en $5100-$5105
+            if (wr_lo && txc_lo) case (cpu_a[2:0])
+                3'd0: acc   <= cpu_d;
+                3'd1: inv   <= cpu_d;
+                3'd2: stg   <= cpu_d;
+                3'd3: outv  <= cpu_d;
+                3'd4: chr36 <= cpu_d;
+                3'd5: {y, invf, inc} <= cpu_d[2:0];
+                default: ;
+            endcase
         end else if (!M143) begin
             t_acc = acc; t_invf = invf;
             if (wr_lo || wr_hi) begin
@@ -105,7 +119,7 @@ module mapper_txc (
                 if (M36 && wr_lo && cpu_a[13:12] == 2'b00 && cpu_a[9]) chr36 <= cpu_d;   // A & $F200 = $4200
                 y <= !t_invf || wv[4];
                 acc <= t_acc; invf <= t_invf;
-            end else if (rd_reg) begin
+            end else if (rd_reg && !gancho) begin      // (el gancho y el modo SS leen $43xx y $45xx)
                 y <= !invf || rd_val[4];                       // la lectura también fija Y
             end
         end
@@ -155,5 +169,7 @@ module mapper_txc (
     assign irq      = 1'b0;
     // 172: mirroring = invertir (1 = V); el resto, cabecera
     assign ciram_a10 = M172 ? (invf ? ppu_a[10] : ppu_a[11]) : (cfg[0] ? ppu_a[10] : ppu_a[11]);
+
+    assign sst = {5'd0, y, invf, inc, chr36, outv, stg, inv, acc};
 
 endmodule

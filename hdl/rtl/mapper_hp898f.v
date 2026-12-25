@@ -30,7 +30,8 @@ module mapper_hp898f (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    output wire [15:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     reg [7:0] r0, r1;
@@ -59,5 +60,7 @@ module mapper_hp898f (
     assign ciram_en   = ppu_a[13];
     assign ciram_a10  = r1[7] ? ppu_a[10] : ppu_a[11];
     assign irq        = 1'b0;
+
+    assign sst = {r1, r0};
 
 endmodule

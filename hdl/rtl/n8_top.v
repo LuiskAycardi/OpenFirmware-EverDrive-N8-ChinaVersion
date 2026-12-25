@@ -132,14 +132,16 @@ module n8_top (
     wire        os_map = os_mode || ss_os;
     wire [1:0]  ss_chr_b;           // save states: banco de CHR-RAM en el modo SS
     wire        ss_repon;           // save states: un programa de la M4K repone los registros del mapper
+    wire        ss_gancho;          // save states: el NMI enganchado, hasta que vuelve el juego
     wire        ss_vista, ss_al_os; // save states: modo SS con la fuente del OS en la CHR; volver al menú del OS
     // Los mappers del juego no ven las escrituras de la CPU en el modo SS (fase 2): el OS corre ahí con su zona de trabajo en
     // $D580 (variables y código automodificable), que tocaría los registros del mapper (el serie del MMC1, el latch del MMC3).
-    // Fase 3: tampoco ven, con el gancho activo, las escrituras en $4200-$43FF (la M4K del motor): el sondeo escribe $43F0 y
-    // $43F4 en cada fotograma, que NINA-03/06 (79, 146), HES (113), 115 y 189 tomarían por su registro de $4100/$4120.
+    // Fase 3: tampoco ven, en el gancho, las escrituras en $4200-$43FF (la M4K del motor): el programa escribe $43F0-$43F6, que
+    // NINA-03/06 (79, 146), HES (113), 115 y 189 tomarían por su registro de $4100/$4120. Las del juego sí las ven (fase 6a: el
+    // 36 tiene su registro de CHR en $4200; hasta entonces se le ocultaban siempre).
     // El FDS (254) sí las ve: tiene ahí sus registros privados y no hay nada suyo en $4300-$43FF, lo único que escribe el
     // programa del gancho.
-    wire        ss_m4k_w = ss_cfg[0] && cpu_romsel_n && (cpu_a[14:9] == 6'b100001) && mapper_os != 8'd254;
+    wire        ss_m4k_w = ss_gancho && cpu_romsel_n && (cpu_a[14:9] == 6'b100001) && mapper_os != 8'd254;
     wire        map_rw = cpu_rw | ss_os | ss_m4k_w;
 
     wire [18:10] os_prg_a, os_chr_a;
@@ -386,6 +388,50 @@ module n8_top (
         .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]), .cpu_dout(DO), .cpu_doe(DOE), \
         .ppu_din(ppu_d), .ppu_dout(PDO), .ppu_doe(PDOE) );
 
+    // Fase 6a de los save states: la exportación (SST) y, en las _TR, `repon` (un programa de la M4K escribe en el mapper) y
+    // `gancho` (dentro del gancho o del modo SS: las lecturas no son del juego).
+`define N8_MAPPER_TR(MOD, INST, BUS, SST) \
+    wire [26:0] BUS; \
+    assign BUS[26] = 1'b0; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .repon(ss_repon), .gancho(ss_gancho), .sst(SST) );
+`define N8_MAPPER_D_TR(MOD, INST, BUS, DO, DOE, SST) \
+    wire [26:0] BUS; \
+    wire [7:0]  DO, DOE; \
+    assign BUS[26] = 1'b0; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .chr_size(chr_size), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .cpu_dout(DO), .cpu_doe(DOE), .repon(ss_repon), .gancho(ss_gancho), .sst(SST) );
+`define N8_MAPPER_XD_TR(MOD, INST, BUS, DO, DOE, SST) \
+    wire [26:0] BUS; \
+    wire [7:0]  DO, DOE; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .chr_size(chr_size), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]), .cpu_dout(DO), .cpu_doe(DOE), .repon(ss_repon), .gancho(ss_gancho), .sst(SST) );
+`define N8_MAPPER_XDP_T(MOD, INST, BUS, DO, DOE, PDO, PDOE, SST) \
+    wire [26:0] BUS; \
+    wire [7:0]  DO, DOE, PDO, PDOE; \
+    MOD INST ( \
+        .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(map_rw), .m2(m2), \
+        .ppu_a(ppu_a), .ppu_rd_n(ppu_rd_n), .ppu_wr_n(ppu_wr_n), .cfg(cfg), .rst(os_mode), .clk(clk), .map_id(mapper_id[7:0]), \
+        .chr_size(chr_size), \
+        .prg_a(BUS[25:17]), .chr_a(BUS[16:8]), .prg_rom_en(BUS[7]), .prg_ram_en(BUS[6]), \
+        .prg_wr(BUS[5]), .chr_en(BUS[4]), .chr_wr(BUS[3]), .ciram_en(BUS[2]), \
+        .ciram_a10(BUS[1]), .irq(BUS[0]), .chr_raw(BUS[26]), .cpu_dout(DO), .cpu_doe(DOE), \
+        .ppu_din(ppu_d), .ppu_dout(PDO), .ppu_doe(PDOE), .sst(SST) );
+
     // MMC5 (RBF 103): lectura de registros (DO/DOE) + sonido (SND) + conducción futura del bus PPU (PDO/PDOE).
 `define N8_MAPPER_M5(MOD, INST, BUS, DO, DOE, SND, PDO, PDOE, SST, SWE, SI) \
     wire [127:0] SST; \
@@ -507,26 +553,34 @@ module n8_top (
     wire [15:0] sst_089;
     wire [23:0] sst_072;
     wire [7:0] sst_078;
+    // fase 6a
+    wire [87:0] sst_112;
+    wire [39:0] sst_141;
+    wire [87:0] sst_156;
+    wire [47:0] sst_132;
+    wire [7:0]  sst_133;
+    wire [31:0] sst_193;
+    wire [23:0] sst_041;
     `N8_MAPPER_TP(mapper_rambo1,   m064, bus_064, sst_064)   // 64 y 158
     `N8_MAPPER_T(mapper_taitox1005, m080, bus_080, sst_080)   // 80 y 207
     `N8_MAPPER_T(mapper_taitox1017, m082, bus_082, sst_082)
     `N8_MAPPER_T(mapper_sunsoft4, m068, bus_068, sst_068)
     `N8_MAPPER_T(mapper_iremg101, m032, bus_032, sst_032)
-    `N8_MAPPER(mapper_ntdec112,    m112, bus_112)
-    `N8_MAPPER_T(mapper_vrc1, m075, bus_075, sst_075)
-    `N8_MAPPER(mapper_sachen8259,  m141, bus_141)   // 137, 138, 139, 141
-    `N8_MAPPER(mapper_daou156,     m156, bus_156)
+    `N8_MAPPER_T(mapper_ntdec112,  m112, bus_112, sst_112)
+    `N8_MAPPER_T(mapper_vrc1, m075, bus_075, sst_075)   // 75 y 151
+    `N8_MAPPER_T(mapper_sachen8259, m141, bus_141, sst_141)   // 137, 138, 139, 141
+    `N8_MAPPER_TR(mapper_daou156,  m156, bus_156, sst_156)
     `N8_MAPPER_S_SS(mapper_vrc6,   m024, bus_024, snd_024, sst_024, swe_024, si_024)   // 24 y 26, con su sonido
     `N8_MAPPER_TP(mapper_iremh3001, m065, bus_065, sst_065)
     `N8_MAPPER_T(mapper_sunsoft2, m089, bus_089, sst_089)   // 89 y 93
     `N8_MAPPER_D(mapper_sachen243, m243, bus_243, do_243, doe_243)   // 243 y 150
-    `N8_MAPPER_D(mapper_txc,       m132, bus_132, do_132, doe_132)   // 36, 132, 136, 143, 147, 172, 173
+    `N8_MAPPER_D_TR(mapper_txc,    m132, bus_132, do_132, doe_132, sst_132)   // 36, 132, 136, 143, 147, 172, 173
     `N8_MAPPER_T(mapper_jaleco72, m072, bus_072, sst_072)   // 72 y 92
-    `N8_MAPPER(mapper_sachen133,   m133, bus_133)
+    `N8_MAPPER_T(mapper_sachen133, m133, bus_133, sst_133)
     `N8_MAPPER_TP(mapper_sunsoft3, m067, bus_067, sst_067)
     `N8_MAPPER_SM_T(mapper_jaleco78, m078, bus_078, sst_078)
-    `N8_MAPPER(mapper_ntdec193,    m193, bus_193)
-    `N8_MAPPER(mapper_multi_b,     m041, bus_041)   // 41, 46, 228, 241
+    `N8_MAPPER_T(mapper_ntdec193,  m193, bus_193, sst_193)
+    `N8_MAPPER_T(mapper_multi_b,   m041, bus_041, sst_041)   // 41, 46, 228, 241
 `endif
 `ifdef N8_RBF_102
     `N8_MAPPER_DS_SS(mapper_n163, m019, bus_019, do_019, doe_019, snd_019, sst_019, swe_019, si_019)
@@ -572,9 +626,11 @@ module n8_top (
     `N8_MAPPER(mapper_kaiser56, m456, bus_456)
     `N8_MAPPER(mapper_scan4, m491, bus_491)
     `N8_MAPPER(mapper_nwc105, m405, bus_405)
-    `N8_MAPPER_XD(mapper_misc4, m499, bus_499, do_499, doe_499)
-    `N8_MAPPER(mapper_hp898f, m319, bus_319)   // NES 2.0 319 (HP-898F)
-    `N8_MAPPER(mapper_bs5, m286, bus_286)      // NES 2.0 286 (Waixing BS-5)
+    wire [15:0] sst_499, sst_319;           // fase 6a
+    wire [63:0] sst_286;
+    `N8_MAPPER_XD_TR(mapper_misc4, m499, bus_499, do_499, doe_499, sst_499)
+    `N8_MAPPER_T(mapper_hp898f, m319, bus_319, sst_319)   // NES 2.0 319 (HP-898F)
+    `N8_MAPPER_TR(mapper_bs5, m286, bus_286, sst_286)      // NES 2.0 286 (Waixing BS-5)
     `N8_MAPPER_SM(mapper_coolboy, m268, bus_268)   // NES 2.0 268 (Coolboy; submapper: PRG-RAM)
 `endif
 `ifdef N8_RBF_105
@@ -582,7 +638,8 @@ module n8_top (
     `N8_MAPPER_XD(mapper_mmc3c, m504, bus_504, do_504, doe_504)
     `N8_MAPPER(mapper35, m535, bus_535)
     `N8_MAPPER_X(mapper_fk23c, m176, bus_176)
-    `N8_MAPPER_XDP(mapper_pirate, m559, bus_559, do_559, doe_559, ppudo_559, ppudoe_559)   // 59, 83, 253
+    wire [23:0] sst_559;                    // fase 6a (el 59)
+    `N8_MAPPER_XDP_T(mapper_pirate, m559, bus_559, do_559, doe_559, ppudo_559, ppudoe_559, sst_559)   // 59, 83, 253
     `N8_MAPPER(mapper116, m116, bus_116)
 `endif
 `ifdef N8_RBF_106
@@ -931,7 +988,7 @@ module n8_top (
         8'd64, 8'd158: ss_map = sst_064;
         8'd24, 8'd26: ss_map = sst_024;     // fase 4a
         // fase 5a
-        8'd75:        ss_map = {80'd0, sst_075};
+        8'd75, 8'd151: ss_map = {80'd0, sst_075};    // (151: fase 6a)
         8'd32:        ss_map = {40'd0, sst_032};
         8'd65:        ss_map = {8'd0, sst_065};
         8'd80, 8'd207: ss_map = {40'd0, sst_080};
@@ -941,6 +998,16 @@ module n8_top (
         8'd89, 8'd93: ss_map = {112'd0, sst_089};
         8'd72, 8'd92: ss_map = {104'd0, sst_072};
         8'd78:        ss_map = {120'd0, sst_078};
+        // fase 6a. (Los registros del 243 y el 150 son los mismos que los del 8259, con las mismas escrituras: salen del otro módulo.)
+        8'd137, 8'd138, 8'd139, 8'd141,
+        8'd150, 8'd243: ss_map = {88'd0, sst_141};
+        8'd36, 8'd132, 8'd136, 8'd143, 8'd147,
+        8'd172, 8'd173: ss_map = {80'd0, sst_132};
+        8'd133:       ss_map = {120'd0, sst_133};
+        8'd112:       ss_map = {40'd0, sst_112};
+        8'd156:       ss_map = {40'd0, sst_156};
+        8'd193:       ss_map = {96'd0, sst_193};
+        8'd41, 8'd46, 8'd228, 8'd241: ss_map = {104'd0, sst_041};
 `endif
 `ifdef N8_RBF_106
         8'd85:        ss_map = sst_085;     // fase 4a
@@ -961,6 +1028,12 @@ module n8_top (
 `endif
 `ifdef N8_RBF_104
         8'd73:        ss_map = {80'd0, sst_408};    // fase 5c
+        8'd234:       ss_map = {112'd0, sst_499};   // fase 6a
+        12'd286:      ss_map = {64'd0, sst_286};
+        12'd319:      ss_map = {112'd0, sst_319};
+`endif
+`ifdef N8_RBF_105
+        8'd59:        ss_map = {104'd0, sst_559};   // fase 6a
 `endif
 `ifdef N8_RBF_254
         8'd254:       ss_map = sst_254;     // fase 4b
@@ -998,10 +1071,11 @@ module n8_top (
         .clk(clk), .m2(m2), .cpu_a(cpu_a), .cpu_d(cpu_d), .romsel_n(cpu_romsel_n), .cpu_rw(cpu_rw),
         .os_mode(os_mode), .mem_off(mem_off), .ss_cfg(ss_cfg), .map_exp(ss_map), .snd_we(ss_snd_we), .snd_i(ss_snd_i),
         .ss_os(ss_os), .dout(ss_dout), .drive(ss_drive), .vec_now(ss_vec),
-        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .ss_chr_b(ss_chr_b), .repon(ss_repon), .espia00(ss_espia00) );
+        .ss_vista(ss_vista), .ss_al_os(ss_al_os), .ss_chr_b(ss_chr_b), .repon(ss_repon), .gancho(ss_gancho), .espia00(ss_espia00) );
 `else
     assign ss_os = 1'b0;
     assign ss_repon = 1'b0;
+    assign ss_gancho = 1'b0;
     assign ss_vista = 1'b0, ss_al_os = 1'b0, ss_chr_b = 2'd0;
     wire [7:0] ss_dout = 8'd0;
     wire       ss_drive = 1'b0, ss_vec = 1'b0, ss_espia00 = 1'b0;

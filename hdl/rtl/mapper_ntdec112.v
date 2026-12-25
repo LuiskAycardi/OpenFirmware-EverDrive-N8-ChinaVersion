@@ -32,7 +32,8 @@ module mapper_ntdec112 (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    output wire [87:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     reg [2:0] sel;
@@ -91,5 +92,7 @@ module mapper_ntdec112 (
     assign ciram_en  = ppu_a[13];
     assign irq = 1'b0;
     assign ciram_a10 = mir_h ? ppu_a[11] : ppu_a[10];
+
+    assign sst = {7'd0, mir_h, outer, 5'd0, sel, r7, r6, r5, r4, r3, r2, r1, r0};
 
 endmodule

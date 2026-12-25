@@ -37,7 +37,8 @@ module mapper_sachen8259 (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    output wire [39:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     wire VA = (map_id == 8'd141), VC = (map_id == 8'd139), VD = (map_id == 8'd137);   // 138 = variante B (la de por defecto)
@@ -99,5 +100,8 @@ module mapper_sachen8259 (
     assign ciram_a10 = (m == 2'd0) ? (VD ? ppu_a[11] : ppu_a[10]) :
                        (m == 2'd1) ? (VD ? ppu_a[10] : ppu_a[11]) :
                        (m == 2'd2) ? (ppu_a[11:10] != 2'd0) : 1'b0;
+
+    // (también los del 243 y el 150: mapper_sachen243.v toma las mismas escrituras)
+    assign sst = {5'd0, sel, 1'b0, r7, 1'b0, r6, 1'b0, r5, 1'b0, r4, 1'b0, r3, 1'b0, r2, 1'b0, r1, 1'b0, r0};
 
 endmodule

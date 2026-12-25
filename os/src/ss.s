@@ -84,7 +84,9 @@ ss_preparar:
         lda     ss_num                  ; (en el 78 ese bit de la cabecera es el espejo de Holy Diver)
         cmp     #78
         beq     :+
-        cmp     #154                    ; (y en el 154, la marca de «espejo del mapper» de Devil Man)
+        cmp     #154                    ; (y en el 154, la marca de «espejo del mapper» de Devil Man; en el 137, la de The Great Wall)
+        beq     :+
+        cmp     #137
         beq     :+
         cmp     #30                     ; (en el 30 y el 77 las cuatro se guardan: ss_res.s, nt_extra)
         beq     :+

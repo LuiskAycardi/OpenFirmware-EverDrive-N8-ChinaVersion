@@ -74,15 +74,15 @@ module tb_ss_mapas;
             cpu_read(16'h0000);
         end
     endtask
-    task arrancar(input [7:0] mapper, input [7:0] cfg_v, input [7:0] r133, input [3:0] sub);
+    task arrancar(input [11:0] mapper, input [7:0] cfg_v, input [7:0] r133, input [3:0] sub);
         begin
             os_reg(8'd132, 8'd1);
             os_reg(8'd133, r133);
             os_reg(8'd134, cfg_v);
             os_reg(8'd136, 8'd0);
-            os_reg(8'd141, {sub, 4'd0});
+            os_reg(8'd141, {sub, mapper[11:8]});
             os_reg(8'd144, 8'h01);
-            os_reg(8'd131, mapper);
+            os_reg(8'd131, mapper[7:0]);
             cpu_read(16'h0000);
         end
     endtask
@@ -97,6 +97,10 @@ module tb_ss_mapas;
         if (!$value$plusargs("parte=%d", parte)) parte = 0;
         repeat (4) cpu_read(16'h0000);
 `include "ss_mapas_vec.vh"
+        if ($test$plusargs("solo_vec")) begin       // (al repartir los bloques: lo que sigue, solo una vez)
+            if (errors == 0) $display("tb_ss_mapas: OK"); else $display("tb_ss_mapas: %0d FALLARON", errors);
+            $finish;
+        end
 
         // ================================================= el gancho no toca los registros de $4100/$4120
         arrancar(8'd79, 8'h01, 8'h00, 4'd0);
@@ -278,6 +282,52 @@ module tb_ss_mapas;
         leer_esperar(16'h43E9, 8'h00, "97: las A9-A8 del 96 no salen");
         fuera;
         ppu_a = 14'h0000;
+        back_to_menu;
+
+        // ================================================= 36 (fase 6a): sus escrituras en $4200 llegan con los save states activos
+        arrancar(12'd36, 8'h01, 8'h07, 4'd0);
+        cpu_write(16'h4200, 8'h05);
+        cpu_write(16'h43F0, 8'h06);                // ($43xx no es su registro: A8 lo lleva al núcleo TXC)
+        expect_chr(14'h0123, 19'h0C123, "36: la CHR de $4200, o de $43F0 (A9 = 1)");
+        gancho;
+        leer_esperar(16'h43EC, 8'h06, "36: el $43F0 del gancho no toca la CHR");
+        fuera;
+        back_to_menu;
+        // ================================================= 173: el bit Y, que mueven las lecturas del juego, quieto en el gancho
+        arrancar(12'd173, 8'h01, 8'h00, 4'd0);
+        cpu_write(16'h5102, 8'h00); cpu_write(16'h5101, 8'h01);      // invertir = 1: Y = bit 4 de lo escrito (0)
+        check(dut.m132.y === 1'b0, "173: Y a 0 antes del gancho");
+
+        gancho;
+        leer(16'h43E8); leer(16'h43F8);            // (A8 = 1 y A1-A0 = 0: para el chip sería leer su registro)
+        leer_esperar(16'h43ED, 8'h02, "173: las lecturas del gancho no mueven Y");
+        cpu_write(16'h43F5, 8'h00);
+        cpu_read(16'h4500); cpu_read(16'h45F0);
+        check(dut.m132.y === 1'b0, "173: ni las del modo SS");
+        cpu_write(16'h43F6, 8'h00);
+        salida;
+        cpu_read(16'h4100);
+        check(dut.m132.y === 1'b1, "173: la del juego, sí");
+        back_to_menu;
+        // ================================================= 51: solo lleva CHR-RAM, aunque la cabecera diga CHR-ROM (cfg[7] = 0)
+        arrancar(12'd51, 8'h01, 8'h00, 4'd0);
+        gancho;
+        cpu_write(16'h43F5, 8'h00);
+        ppu_a = 14'h0456; ppu_wr_n = 1'b0; #200;
+        check(!chr_ce_n && !chr_we_n && chr_addr_now == 19'h00456, "51: modo SS, la CHR-RAM se escribe");
+        ppu_wr_n = 1'b1; #200;
+        cpu_write(16'h43F6, 8'h00);
+        salida;
+        back_to_menu;
+        // ================================================= 234: el modo SS lee la imagen del OS en $FF80-$FFF7 sin mover sus bancos
+        arrancar(12'd234, 8'h01, 8'h00, 4'd0);
+        cpu_write(16'hFF80, 8'h40); cpu_write(16'hFFE8, 8'h11);
+        gancho;
+        cpu_write(16'h43F5, 8'h00);
+        cpu_read(16'hFF80); cpu_read(16'hFFE8);
+        check(dut.m499.outer_bank === 8'h40 && dut.m499.inner_bank === 8'h11, "234: las lecturas del modo SS no cuentan");
+        cpu_write(16'h43F6, 8'h00);
+        salida;
         back_to_menu;
 
         if (errors == 0) $display("tb_ss_mapas: OK");

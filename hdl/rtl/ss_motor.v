@@ -87,6 +87,7 @@ module ss_motor (
     output wire        ss_al_os,    // al menú del OS ($43F7 bit 7)
     output wire [1:0]  ss_chr_b,    // modo SS: banco de 8 KiB de la CHR-RAM que ve la PPU ($43F7 bits 2-1; mappers 30, 28, 96 y 13)
     output wire        repon,       // un programa de la M4K escribe en el mapper (gancho, fuera del modo SS): fase 6a
+    output wire        gancho,      // el NMI enganchado (vector, programa, modo SS y salida)
     output wire        espia00      // pedir el modo 00 del CPLD en las lecturas de $4016 (n8_top pone el ciclo)
 );
 
@@ -252,6 +253,7 @@ module ss_motor (
     // Fase 6a: los registros que el juego no puede escribir (los cambia una lectura, el botón RESET...) los mappers los toman de
     // una escritura con esta señal. En el gancho nadie más escribe en $8000-$FFFF.
     assign repon    = est == SONDEO && !ss_os;
+    assign gancho   = est != REPOSO;
     assign ss_vista = ss_os && ctl[0];
     assign ss_al_os = ss_os && ctl[7];
     assign ss_chr_b = ctl[2:1];
