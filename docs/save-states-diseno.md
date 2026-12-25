@@ -1388,3 +1388,21 @@ Save states en los 33 mappers de la tanda 6b. Con ellos son 174 de los 199 que c
 - El 176 y el 268 se admiten con CHR-ROM o con 8 KiB de CHR-RAM declarados en la cabecera NES 2.0. Con más CHR-RAM, o sin declararla, el
   juego se lanza sin save states. El número interno del 268 es el 62.
 - Siguen sin save states los juegos con 512 KiB de CHR-ROM: los que hay del 12, 134 y 197, y parte de los del 45, 121, 187 y 215.
+
+### Pruebas en el PC
+- `tb_ss_mapas`: 338 bloques de la 6b bien. Se comprueban también los valores de encendido de los 33 mappers, los registros del 116 y el 176
+  que van por la copia y la protección de la PRG-RAM del 176. Mutaciones en la FPGA: 49 de 50; la otra es equivalente (el programa de
+  reposición nunca escribe `$8001` con el bit 3 del selector puesto, 199). Los 37 bancos del HDL, sin fallos.
+- OS 1.3.0.51: `probar_ss.py`, 782 bien (apartado 10k nuevo: el 176, y qué juegos del 176 y el 268 se admiten); `probar_os.py`, 802 bien.
+  Mutaciones: 11 de 11.
+- Quartus: 100, 74 %; 101, 81 %; 102, 83 %; 103, 58 %; 104, 82 %; 105, 80 %; 106, 85 % (3899 LE); 254, 78 %. Ninguna holgura negativa (la
+  menor, 0,215 ns).
+- Mesen2, 81 juegos, 400 fotogramas, sin guardar ni cargar: 71 idénticos, entre ellos los 7 del 249 y el del 238. Difieren 10: Dragon Ball
+  Z 5 (12), Kart Fighter (116), Panda Prince (121), Shenghuo Huizhang II v1.0 (165), Xinghe Zhanshi y Zhi Li Xiao Zhuang Yuan (176),
+  Fighter V y dos Mortal Kombat III (197) y Kuai Da Chuanshuo (208). Los 10 dan los mismos fotogramas con el HDL de antes de la 6b. Con el
+  motor de save states activo (`N8_SS=1`), un juego de cada uno de 25 mappers: los mismos fotogramas que sin él.
+- Sin comparar con Mesen2 por no caber en 512 KiB de PRG: 19 juegos, entre ellos los dos del 198.
+- Sin ROM local, probados solo con vectores: 44, 49, 52, 182, 205, 220 y 248.
+
+### Pruebas en consola
+Pendientes en la Famicom y en la NES.

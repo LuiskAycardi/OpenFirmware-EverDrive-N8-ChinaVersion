@@ -288,7 +288,7 @@ def build_instance_models(mappers, rtl_dir, jobs):
         mm = simtop.INST.match(line)
         if not mm:
             continue
-        macro, mod, bus = re.sub(r"_(TR|TP|T|SS)$", "", mm.group(2)), mm.group(3), mm.group(5)   # (variantes de los save states)
+        macro, mod, bus = re.sub(r"_(TR|TP|T|SS|PR|SR)$", "", mm.group(2)), mm.group(3), mm.group(5)   # (variantes de los save states)
         src = (rtl_dir / f"{mod}.v").read_text()
         uses_clk = "posedge clk" in src or "a12_filter" in src or "snd_5b" in src
         if uses_clk or macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_DS", "N8_MAPPER_XDP", "N8_MAPPER_XDSM"):
