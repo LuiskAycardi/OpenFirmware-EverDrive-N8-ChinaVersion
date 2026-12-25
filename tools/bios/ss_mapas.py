@@ -2395,6 +2395,233 @@ class MMC3b(MMC3):
         return [('w', 0x5000 + i, ('b', n)) for i, n in enumerate(cls.PUERTOS.get(mapper, ()))]
 
 
+class Somari116(Mapa):
+    """116 (102.RBF): VRC2, MMC3 y MMC1 en una placa. Bytes: ver mapper116.v; R0-R7 y el latch del MMC3, en la copia ($4240...)."""
+    numeros = (116,)
+    grupo = 2
+    INI = {0x41: 2, 0x42: 4, 0x43: 5, 0x44: 6, 0x45: 7, 0x47: 1, 0x48: 0xFE, 0x49: 0xFF, 0x4A: 0xFF, 0x4B: 0xFF, 0x4C: 0xFC, 0x4D: 0xFD}
+
+    def reiniciar(self):
+        self.modo = self.vp0 = self.vmir = self.ctl = self.mir = self.ien = self.buf = self.n = 0
+        self.vp1 = 1
+        self.vc = [0xFF] * 4 + [4, 5, 6, 7]
+        self.m1 = [0x0C, 0, 0, 0]
+
+    @classmethod
+    def copia_inicial(cls, mapper):
+        return cls.INI                          # (la misma para el 116 y el 176: ss.s)
+
+    def puerto(self, i, v):
+        if i < 8:
+            self.vc[i] = v
+        elif i == 8:
+            self.ien, self.mir, self.vp0 = v >> 7, v >> 6 & 1, v & 63
+        elif i == 9:
+            self.vmir, self.vp1 = v >> 6 & 1, v & 63
+        elif i == 10:
+            self.ctl, self.modo = v & 0xC7, v >> 3 & 7
+        elif i == 11:
+            self.n, self.m1[0] = v >> 5, v & 31
+        elif i < 15:
+            self.m1[i - 11] = v & 31
+        elif i == 15:
+            self.buf = v & 31
+
+    def escribir(self, a, v):
+        if a < 0x4000:
+            return
+        if self.repon and a < 0x8000:
+            if a >> 12 == 5:
+                self.puerto(a & 31, v)
+            return
+        if a < 0x8000:
+            if a & 0x100:
+                self.modo = v & 7
+                if a & 1:
+                    self.m1[0], self.m1[3], self.buf, self.n = 0x0C, 0, 0, 0
+            return
+        chip, p = self.modo & 3, a >> 12 & 7
+        if chip == 0:
+            if 0xB000 <= a <= 0xE003:
+                j = (a >> 11 & 6 | a >> 11 & 1 | a >> 1 & 1) + 2 & 7
+                self.vc[j] = v << 4 & 0xF0 | self.vc[j] & 15 if a & 1 else self.vc[j] & 0xF0 | v & 15
+            elif p == 0:
+                self.vp0 = v & 63
+            elif p == 2:
+                self.vp1 = v & 63
+            elif p == 1:
+                self.vmir = v & 1
+        elif chip == 1:
+            k = p & 6 | a & 1
+            if k == 0:
+                self.ctl = v & 0xC7
+            elif k == 2:
+                self.mir = v & 1
+            elif k >= 6:
+                self.ien = k & 1
+        elif v & 0x80:
+            self.m1[0] |= 0x0C
+            self.buf = self.n = 0
+        else:
+            self.buf |= (v & 1) << self.n
+            self.n += 1
+            if self.n == 5:
+                self.m1[p >> 1] = self.buf
+                self.buf = self.n = 0
+
+    def espia(self, a, v):
+        if _rom(a) and self.modo & 3 == 1:
+            k = a >> 12 & 6 | a & 1
+            if k == 1:
+                r = self.ctl & 7
+                return (0x40 + r + (6 if r > 5 else 0), v)
+            if k == 4:
+                return (0x4E, v)
+        return None
+
+    def bytes(self):
+        return self.vc + [self.ien << 7 | self.mir << 6 | self.vp0, self.vmir << 6 | self.vp1, self.ctl & 0xC0 | self.modo << 3 | self.ctl & 7,
+                          self.n << 5 | self.m1[0]] + self.m1[1:] + [self.buf]
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0x5000 + i, ('b', i)) for i in range(16)] + [('w', 0x5010 + j, ('s', 0x40 + j)) for j in (0, 1, 2, 3, 4, 5, 12, 13, 14)]
+
+
+class FK23C(Mapa):
+    """176 (105.RBF). Bytes: ver mapper_fk23c.v; R0-R11 y el latch de IRQ, en la copia ($4240-$424B, $424E)."""
+    numeros = (176,)
+    grupo = 2
+
+    def reiniciar(self):
+        self.b = [0x20, 0, 0, 0, 0, 0]
+        self.r = [0, 2, 4, 5, 6, 7, 0, 1, 0xFE, 0xFF, 0xFF, 0xFF]
+        self.ps = [0, 1, 0x3E, 0x3F]
+
+    @staticmethod
+    def copia_inicial(mapper):
+        return Somari116.INI
+
+    def bancos(self):
+        """Los bancos PRG siguen a los registros menos en los modos 5-7."""
+        b, r = self.b, self.r
+        modo, base = b[0] & 7, (b[3] & 0xC0) << 2 | b[1]
+        if modo > 4:
+            return
+        if modo == 3:
+            p = [base * 2, base * 2 + 1] * 2
+        elif modo == 4:
+            p = [(base & ~1) * 2 + i for i in range(4)]
+        else:
+            m = 0x3F >> modo
+            p = [(x | base * 2) if b[0] & 0x40 else (x & m | base * 2 & ~m) for x in ((r[6], r[7], r[8], r[9]) if b[0] & 0x40 else (r[6], r[7], 0xFE, 0xFF))]
+            if b[4] & 0x40:
+                p[0], p[2] = p[2], p[0]
+        self.ps = [x & 63 for x in p]
+
+    def reg(self):
+        s = self.b[4] >> 2 & 15
+        return s if self.b[0] & 0x40 else s & 7
+
+    def escribir(self, a, v):
+        b = self.b
+        if self.repon and a < 0x8000:
+            if a >> 12 == 5:
+                i = a & 31
+                if i < 6:
+                    b[i] = v & (0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0xF8)[i]
+                elif 16 <= i < 28:
+                    self.r[i - 16] = v
+        elif 0x5000 <= a < 0x6000:
+            if a & 16 and (b[5] & 0x40 or not b[5] & 0x20):
+                i = a & 3
+                if i == 0:
+                    b[0] = b[0] & 0xC0 | (not v & 0x40) << 5 | (v >> 5 & 1) << 4 | (v >> 4 & 1) << 3 | v & 7
+                    b[1] = b[1] & 0x7F | (v >> 3 & 1) << 7
+                    b[3] = b[3] & 0xBF | v >> 7 << 6
+                elif i == 1:
+                    b[1] = b[1] & 0x80 | v & 0x7F
+                elif i == 2:
+                    b[2], b[3] = v, b[3] & 0x4F | (v >> 6 & 1) << 7
+                else:
+                    b[0] = b[0] & 0x3F | (v >> 1 & 1) << 6 | (v >> 6 & 1 | v >> 2 & 1) << 7
+        elif _rom(a):
+            k = a >> 12 & 6 | a & 1
+            if b[0] & 0x80 and (a < 0xA000 or a >= 0xC000):
+                b[3] = b[3] & 0xCF | (v & 3) << 4
+            if k == 0:
+                b[4] = b[4] & 2 | (v & 0xC0) | (v & 15) << 2
+            elif k == 1 and self.reg() < 12:
+                self.r[self.reg()] = v
+            elif k == 2:
+                b[3] = b[3] & 0xF3 | (v & 3) << 2
+            elif k == 3:
+                on = v >> 5 & 1
+                b[3] = b[3] & 0xFC | (v & 3 if on else 0)
+                b[5] = v & 0xE0 | (v & 8) << 1 & (on << 4) | (v & 4) << 1 & (on << 3)
+            elif k >= 6:
+                b[4] = b[4] & ~2 | (k & 1) << 1
+        self.bancos()
+
+    def espia(self, a, v):
+        if _rom(a):
+            k = a >> 12 & 6 | a & 1
+            if k == 4:
+                return (0x4E, v)
+            if k == 1 and self.reg() < 12:
+                return (0x40 + self.reg(), v)
+        return None
+
+    def bytes(self):
+        return self.b + self.ps
+
+    @staticmethod
+    def tabla(mapper):
+        # primero, los bancos PRG puestos: con el modo extendido y la base a 0 son R6-R9; el modo guardado los deja o los rehace
+        t = [('w', 0x5001, ('k', 0)), ('w', 0x5003, ('k', 0)), ('w', 0x5004, ('k', 0)), ('w', 0x5000, ('k', 0x40))]
+        t += [('w', 0x5016 + i, ('b', 6 + i)) for i in range(4)] + [('w', 0x5000 + i, ('b', i)) for i in range(6)]
+        return t + [('w', 0x5010 + j, ('s', 0x40 + j)) for j in (*range(12), 14)]
+
+
+class Coolboy(Mapa):
+    """268 (104.RBF). Bytes: ver mapper_coolboy.v."""
+    numeros = (268,)
+    grupo = 2
+
+    def reiniciar(self):
+        self.r = [0, 2, 4, 5, 6, 7, 0, 1, 0, 0, 0 if self.cfg & 1 else 1, 0, 0, 0, 0, 0]
+
+    def escribir(self, a, v):
+        r = self.r
+        if self.repon and a < 0x8000:
+            if a >> 12 == 5 and a & 15 != 11:
+                r[a & 15] = v & 1 if a & 15 == 10 else v
+        elif _w6000(a):
+            if not r[15] & 0x80 or r[15] & 0x10:
+                r[12 + (a & 3)] = v
+        elif _rom(a):
+            k = a >> 12 & 6 | a & 1
+            if k == 0:
+                r[8] = r[8] & 0x38 | v & 0xC7
+            elif k == 1:
+                r[r[8] & 7] = v & (0xFE if r[8] & 7 < 2 else 0xFF)
+            elif k == 2:
+                r[10] = v & 1
+            elif k == 3:
+                r[8] = r[8] & 0xCF | v >> 2 & 0x30
+            elif k == 4:
+                r[9] = v
+            elif k >= 6:
+                r[8] = r[8] & 0xF7 | (k & 1) << 3
+
+    def bytes(self):
+        return self.r
+
+    @staticmethod
+    def tabla(mapper):
+        return [('w', 0x5000 + i, ('b', i)) for i in range(16) if i != 11]
+
+
 FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             ColorDreams, GxROM, Nina03, HES, Jaleco87, Sachen148, Bandai152, Sunsoft1, Jaleco86, Jaleco140, Bandai70,
             Camerica, Quattro, BNROM, Namco108, Taito33,
@@ -2404,11 +2631,11 @@ FAMILIAS = [UxROM, CNROM, AxROM, MMC1, MMC3,
             Dato, Direccion, NTDEC221, GK57, Ventanas8, FengShenBang, BMC51, Reset60, FDS108, Waixing164, Kaiser171, Kaiser175,
             MagicKid190, Decathlon244,
             Sachen8259, Sachen133, TXC, Caltron41, Rumble46, Action52, Dato241, NTDEC112, Daou156, NTDEC193, Maxi15, BS5, HP898F, T3H59,
-            MMC3x220, MMC3b]
+            MMC3x220, MMC3b, Somari116, FK23C, Coolboy]
 
 # El número de un byte con que el OS y la cabecera de los estados conocen los mappers de 256 en adelante (los dos números internos son
 # de mappers sin RBF). l_n20 (el byte 8 de la cabecera, que también va en el estado) los distingue de todos modos.
-ALIAS = {286: 29, 319: 63}
+ALIAS = {268: 62, 286: 29, 319: 63}
 
 ADMITIDOS = {0: None}
 for _f in FAMILIAS:

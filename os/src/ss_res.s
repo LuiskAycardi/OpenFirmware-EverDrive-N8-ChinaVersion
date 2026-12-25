@@ -179,12 +179,14 @@ r_programas:                            ; (en el residente: pisa el overlay 5, d
         sta     REG_SEL
 :       rts
 
-; Z = 1: mapper con la RAM grande (MMC5, FDS, 30, 28 y 96): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás. (Los
+; Z = 1: mapper con la RAM grande (MMC5, FDS, 176, 30, 28 y 96): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás. (Los
 ; tres últimos no tienen PRG-RAM: por ahí pasan los otros 24 KiB de su CHR-RAM, chr_extra.)
 es_grande:
         jsr     es_chr32
         beq     :+
         cmp     #5
+        beq     :+
+        cmp     #176
         beq     :+
         cmp     #254
 :       rts
@@ -1226,6 +1228,8 @@ hay_chr_ram:
         cmp     #195
         beq     :+
         cmp     #199
+        beq     :+
+        cmp     #176
 :       rts
 
 ; 30 y 77: las otras dos nametables de las 4 pantallas ($2800-$2FFF; sin ellas, un espejo) en el tercer banco de la zona, el de

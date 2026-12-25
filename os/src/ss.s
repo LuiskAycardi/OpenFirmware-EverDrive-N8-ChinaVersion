@@ -22,7 +22,7 @@
         .importzp sd_lba, sd_ptr
         .importzp nombre, dir_ent, clus, pp
         .importzp l_mapper, l_n20
-        .import l_cfg, l_chr8, l_prg16
+        .import l_cfg, l_chr8, l_cram, l_prg16
         .import pt_nom, pt_len, pt_lfn, pt_corto, pt_fin, pt_hash, corto_hash, pt_hallada, pt_col, pt_dclus, pt_eclus
         .import pt_clus, pt_tam, pt_sect_nueva, pt_ent, pt_sect, pt_eep, crear, igual_corto, igual_largo
         .import ent_carpeta, inc_lba, inc_clus4, ent_ptr
@@ -107,6 +107,15 @@ ss_preparar:
         bne     :+
         lda     l_chr8
         beq     @no
+:       cmp     #176                    ; el 176 y el 268 (62), con más de 8 KiB de CHR-RAM o sin declararla: no (el bloque guarda 8)
+        beq     :+
+        cmp     #62
+        bne     :++
+:       lda     l_chr8
+        bne     :+
+        lda     l_cram
+        cmp     #$80
+        bne     @no
 :       ; ¿la FPGA tiene el motor? (en el modo OS conduce sus lecturas)
         lda     SS_FIRMA
         cmp     #$A5
@@ -236,7 +245,16 @@ motor:
         bne     :+
         lda     #$E8
         sta     SS_COPIA + $7A
-:
+:       cmp     #116                    ; y en el 116 y el 176, los registros del MMC3 (R6 y R7 del 116, los dos últimos)
+        beq     :+
+        cmp     #176
+        bne     @sin_r
+:       ldx     #13
+@r:     lda     ini_mmc3,x
+        sta     SS_COPIA + $10,x
+        dex
+        bpl     @r
+@sin_r:
         ; Motor v5: lee el mando en las lecturas del propio juego en las dos consolas. En la NES el CPLD deja pasar el dato
         ; de $4016 a la FPGA con el bit 3 del reg 9 (como el v13 de fábrica con save states) y el modo 00 que el motor
         ; pide en esas lecturas (medido en la NES y la Famicom el 21-12-2026). El reg 9 vuelve a $01 al volver al OS
@@ -347,6 +365,7 @@ mover_pt:
         bne     @b
 @fin:   rts
 
+ini_mmc3:   .byte $00, $02, $04, $05, $06, $07, $00, $01, $FE, $FF, $FF, $FF, $FC, $FD
 firma_reg:  .byte "N8SS"
 n_edfc:     .byte "EDFC       "
 n_states:   .byte "STATES     "
@@ -431,6 +450,8 @@ archivo:
         cmp     #28
         beq     :+
         cmp     #96
+        beq     :+
+        cmp     #176
         beq     :+
         cmp     #254
         bne     @si

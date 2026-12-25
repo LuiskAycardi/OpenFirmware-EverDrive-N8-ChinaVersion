@@ -34,7 +34,16 @@ module mapper116 (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    // Save states (fase 6b). sst: 0-7 CHR del VRC2; 8 {IRQ activa, espejo MMC3, PRG $8000 del VRC2}; 9 {espejo, PRG $A000 del VRC2};
+    // 10 {$8000 del MMC3: D7, D6; modo; D2-D0}; 11 {bits recibidos, control del MMC1}; 12-14 CHR 0, CHR 1 y PRG del MMC1; 15 su serie.
+    // R0-R7 y el latch del MMC3 no caben: van por la copia del espía (snd_we/snd_i; $4240-$4245, $424C-$424E).
+    // Con `repon` (el programa de la M4K), $5000-$500F reponen los 16 bytes y $5010-$501E, los de la copia ($501E recarga el contador).
+    input  wire        pausa,
+    input  wire        repon,
+    output wire [127:0] sst,
+    output wire        snd_we,
+    output wire [7:0]  snd_i
 );
     reg [7:0] mode = 0;
     reg [7:0] vc [0:7];
@@ -70,6 +79,23 @@ module mapper116 (
             for (i = 4; i < 8; i = i + 1) vc[i] <= i[7:0];
             mr[0] <= 0; mr[1] <= 2; mr[2] <= 4; mr[3] <= 5; mr[4] <= 6; mr[5] <= 7; mr[6] <= 8'hFC; mr[7] <= 8'hFD;
             m1[0] <= 5'h0C; m1[1] <= 0; m1[2] <= 0; m1[3] <= 0; m1buf <= 0; m1sh <= 0;
+        end else if (repon && romsel_n) begin
+            if (!cpu_rw && cpu_a[14:12] == 3'b101) casez (cpu_a[4:0])
+                5'b00???: vc[cpu_a[2:0]] <= cpu_d;
+                5'h08: begin ien <= cpu_d[7]; mmir <= {7'd0, cpu_d[6]}; vp0 <= {2'd0, cpu_d[5:0]}; end
+                5'h09: begin vmir <= {7'd0, cpu_d[6]}; vp1 <= {2'd0, cpu_d[5:0]}; end
+                5'h0A: begin mctl <= {cpu_d[7:6], 3'd0, cpu_d[2:0]}; mode <= {5'd0, cpu_d[5:3]}; end
+                5'h0B: begin m1sh <= cpu_d[7:5]; m1[0] <= cpu_d[4:0]; end
+                5'h0C: m1[1] <= cpu_d[4:0];
+                5'h0D: m1[2] <= cpu_d[4:0];
+                5'h0E: m1[3] <= cpu_d[4:0];
+                5'h0F: m1buf <= cpu_d[4:0];
+                5'h10, 5'h11, 5'h12, 5'h13, 5'h14, 5'h15: mr[cpu_a[2:0]] <= cpu_d;
+                5'h1C: mr[6] <= cpu_d;
+                5'h1D: mr[7] <= cpu_d;
+                5'h1E: begin ilatch <= cpu_d; rtgl <= ~rtgl; end
+                default: ;
+            endcase
         end else if (mode_wr) begin
             mode <= cpu_d;
             if (cpu_a[0]) begin m1[0] <= 5'h0C; m1[3] <= 0; m1buf <= 0; m1sh <= 0; end
@@ -172,7 +198,7 @@ module mapper116 (
     // reacts to a PPU address notification that does not change the address; neither is visible on
     // the cartridge bus, so here the IRQ the game arms before leaving MMC3 mode does not fire.
     wire a12_clk, m2f_unused;
-    a12_filter #(.LOW_M2(4), .W(3)) flt (.clk(clk), .m2(m2), .a12(ppu_a[12]), .a12_clk(a12_clk), .m2_fall(m2f_unused));
+    a12_filter #(.LOW_M2(4), .W(3)) flt (.clk(clk), .m2(m2), .a12(ppu_a[12] && !pausa), .a12_clk(a12_clk), .m2_fall(m2f_unused));
     reg [2:0] rel_s = 0; reg [1:0] en_s = 0, md_s = 0;
     reg [7:0] counter = 0; reg reload = 0, pending = 0;
     wire [7:0] next = (counter == 8'd0 || reload) ? ilatch : counter - 8'd1;
@@ -189,4 +215,9 @@ module mapper116 (
         end
     end
     assign irq = pending;
+
+    assign sst = {3'd0, m1buf, 3'd0, m1[3], 3'd0, m1[2], 3'd0, m1[1], m1sh, m1[0], mctl[7:6], mode[2:0], mctl[2:0],
+                  1'b0, vmir[0], vp1[5:0], ien, mmir[0], vp0[5:0], vc[7], vc[6], vc[5], vc[4], vc[3], vc[2], vc[1], vc[0]};
+    assign snd_we = rom_wr && mode[1:0] == 2'd1 && ({cpu_a[14:13], cpu_a[0]} == 3'b001 || {cpu_a[14:13], cpu_a[0]} == 3'b100);
+    assign snd_i  = cpu_a[14] ? 8'h4E : (mctl[2:1] == 2'b11) ? {7'b0100110, mctl[0]} : {5'b01000, mctl[2:0]};      // (R6 y R7: $4C y $4D)
 endmodule

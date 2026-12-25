@@ -583,7 +583,7 @@ class Maquina:
             if self.ss_os and self.ss_ctl & 1:
                 return 0x7F000 | (a & 0xFFF)                 # modo SS, vista de la fuente: el banco 127
             # el juego: la CHR-RAM (en el TQROM, la suya, aparte de la CHR-ROM) o la CHR del banco 0
-            return (0x7C000 if self.mapper in (119, 77, 74, 165, 191, 192, 194, 195, 199) else (self.ss_ctl >> 1 & 3) << 13 if self.mapper in (30, 28, 96, 13) and self.ss_os else 0) | (a & 0x1FFF)
+            return (0x40000 if self.mapper == 176 else 0x7C000 if self.mapper in (119, 77, 74, 165, 191, 192, 194, 195, 199) else (self.ss_ctl >> 1 & 3) << 13 if self.mapper in (30, 28, 96, 13) and self.ss_os else 0) | (a & 0x1FFF)
         b = self.fpga[130] & 0x7F
         if not (a & 0x1000):
             b = (b - 1) & 0x7F

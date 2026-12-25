@@ -163,6 +163,14 @@ DIRS.update({
          [('S', [(0x8002, 0, 0x23 + i_), (0x8001, None)]) for i_ in range(4)] * 2,
     248: _M + [(0x6000, None), (0x6001, None), (0x4100, None), (0x5080, None), (0x5080, None), (0x4000, None)],
 })
+_P16 = [('S', [(d_, 0x7F)] * 5) for d_ in (0x8000, 0xA000, 0xC000, 0xE000)]
+DIRS.update({
+    116: _M + _P16 + [(0x4100, None), (0x4100, 0xFC, 1), (0x5F00, 0xFC, 1), (0x4100, 0xFC), (0x4100, 0xFC, 2), (0x4101, None), (0x5FFF, 0xFC, 2), (0x4000, None), (0x6000, None)] * 2 +
+         [(0x9000, None), (0xA001, None), (0xE004, None)] + [(p_ | i_, None) for p_ in (0xB000, 0xC000, 0xD000, 0xE000) for i_ in range(4)] +
+         [('S', [(0x4100, 0xFC, 1), (0x8000, 0xC0, i_), (0x8001, None)]) for i_ in range(8)],
+    176: _M + _sel(0x8000, 0x8001, 8) + [(0x5010 + i_, None) for i_ in range(4)] * 4 + [(0x5FFF, None), (0x5000, None), (0xA001, None), (0xA001, 0xDF), (0xA001, 0xDF)] * 2,
+    268: _M + [(0x6000, None), (0x6001, None), (0x6002, None), (0x6003, 0x7F), (0x6003, 0x7F), (0x7FFF, 0x7F), (0x6003, None, 0x10), (0x7ABF, None), (0x5FFF, None)],
+})
 DIRS[10] = DIRS[9]
 DIRS[158] = DIRS[64]
 for _a, _b in ((146, 79), (144, 11), (155, 1), (76, 206), (88, 206), (95, 206)):
@@ -201,6 +209,10 @@ def internos(m, mod, snd):
             r += [('m005.sound.control[%d]' % i, g(0x5000 + 4 * i))]
             r += [('m005.sound.period[%d][7:0]' % i, g(0x5002 + 4 * i))]
         r += [('m005.sound.enabled', mod.enabled), ('m005.sound.pcm_irq_enable', g(0x5010) >> 7)]
+    elif m == 116:                                # R0-R7 y el latch del MMC3
+        r = [('m116.mr[%d]' % i, s(0x40 + i + (6 if i > 5 else 0))) for i in range(8)] + [('m116.ilatch', s(0x4E))]
+    elif m == 176:
+        r = [('m176.r%d' % i, s(0x40 + i)) for i in range(12)] + [('m176.irq_latch', s(0x4E))]
     elif m == 254:
         r = [('m254.sonido.onda[%d]' % i, s(0x40 + i) & 63) for i in range(64)]
         # (la pareja p son los pasos 2p y 2p + 1 si el paso es par: en estos vectores lo es siempre)
@@ -285,7 +297,7 @@ def vuelta(m, cfg, r133, sub, rnd):
     guardado = mod.exportar()
     snd_guardado = list(snd)
     comprobar(guardado, 'exporta')
-    if m in (45, 52, 219) and rnd.randrange(2):        # (el bloqueo, y los bits altos del 219, solo vuelven con un reinicio: cargar en un juego recién lanzado)
+    if m in (45, 52, 219, 268) and rnd.randrange(2):        # (el bloqueo, y los bits altos del 219, solo vuelven con un reinicio: cargar en un juego recién lanzado)
         out.append('        back_to_menu;')
         out.append('        arrancar(12\'d%d, 8\'h%02X, 8\'h%02X, 4\'d%d);' % (m, cfg, r133, sub))
         mod.reiniciar()

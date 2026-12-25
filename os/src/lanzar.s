@@ -22,7 +22,7 @@
         .include "os.inc"
 
         .export l_sin_partida, r_ini, l_ent
-        .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cfg, abrir_edfc
+        .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cram, l_cfg, abrir_edfc
         .exportzp l_mapper, l_n20, l_vista
         .import dir_abrir_raiz, dir_abrir, dir_buscar
         .import fds_reconocer, banco_marca, dir_lba, dir_idx

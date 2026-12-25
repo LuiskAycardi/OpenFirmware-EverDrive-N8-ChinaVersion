@@ -9,6 +9,11 @@ module tb_fk23c_direct;
     reg ppu_rd_n = 1, ppu_wr_n = 1;
     wire [18:10] prg_a, chr_a;
     wire prg_rom_en, prg_ram_en, prg_wr, chr_en, chr_wr, ciram_en, ciram_a10, irq, chr_raw;
+    wire [5:0] chr_size = 6'h3f;        // (sin declarar: 256 KiB)
+    wire snd_we, pausa, repon;
+    assign pausa = 1'b0, repon = 1'b0;  // (los save states, en tb_ss_mapas.v)
+    wire [127:0] sst;
+    wire [7:0] snd_i;
     mapper_fk23c dut(.*);
     always #10 clk = ~clk;
 

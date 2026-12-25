@@ -103,7 +103,7 @@ def rom_juego(mapper=0, semilla=0):
     prg[0x3FFA:] = bytes([DIRS['nmi'] & 0xFF, DIRS['nmi'] >> 8, 0x00, 0xC0, DIRS['irq'] & 0xFF, DIRS['irq'] >> 8])
     prg[0x2000] = semilla
     cab = bytes([0x4E, 0x45, 0x53, 0x1A, 1, 0, (mapper & 15) << 4 | 0x01, mapper & 0xF0]) + bytes(8)   # CHR-RAM, vertical
-    if mapper > 255:                           # NES 2.0: los bits 11-8, 8 KiB de PRG-RAM y 8 de CHR-RAM
+    if mapper > 255 or mapper == 176:          # NES 2.0: los bits 11-8, 8 KiB de PRG-RAM y 8 de CHR-RAM (sin declararla, el 176 no se admite)
         cab = cab[:7] + bytes([cab[7] | 8, mapper >> 8, 0, 7, 7]) + bytes(4)
     return cab + bytes(prg)
 
@@ -866,6 +866,42 @@ comprobar(b_[5] == 29 and b_[6] == 1, 'J286.NES: y en la cabecera del estado')
 for n in (285, 542):
     m, ok, ss_ = lanzado(n)
     comprobar(ok and not ss_, f'J{n}.NES: no está en la lista (el byte bajo es el del {n & 255}): sin save states')
+
+# ================================================================== 10k. fase 6b: el 176 (32 KiB de PRG-RAM) y qué juegos del 176 y el 268 se admiten
+def rom_k(n, cram, chr8=0, nes2=True):
+    r = bytearray(rom_cab(n, chr8))
+    r[11] = cram
+    if not nes2:
+        r[7] &= 0xF0
+        r[8:12] = bytes(4)
+    return bytes(r)
+casosK = {'K8': (176, 1, rom_k(176, 7)), 'KROM': (176, 1, rom_k(176, 0, 1)), 'K128': (176, 0, rom_k(176, 11)), 'KINES': (176, 0, rom_k(176, 0, 0, False)),
+          'B8': (268, 1, rom_k(268, 7)), 'BROM': (268, 1, rom_k(268, 0, 1)), 'B256': (268, 0, rom_k(268, 12))}
+imgK = imagen('ss10k.img', {f'{k}.NES': r for k, (_, _, r) in casosK.items()}, states=True)
+for k, (n, si, _) in casosK.items():
+    m, _ = arrancar(imgK)
+    ok = lanzar(m, k)
+    comprobar(ok and m.mapper == n & 0xFF and m.fpga.get(144, 0) & 1 == si, f'{k}.NES: ' + ('con' if si else 'sin') + ' save states')
+    if k != 'K8':
+        continue
+    m.correr(3000)
+    comprobar(ss_reg(m)[17] == 2, 'K8.NES: 2 ranuras (las grandes)')
+    rnd = random.Random('ss10k')
+    chr_, ram_ = slice(0x40000, 0x42000), slice(0x2000, 0x8000)
+    for ranura in (0, 1):
+        m.prgram[0x10170] = ranura
+        m.chr[chr_] = c = rnd.randbytes(0x2000)
+        m.prgram[ram_] = q = rnd.randbytes(0x6000)
+        fotogramas(m, 5)
+        pulsar(m, 0x14)
+        o = ranura * 96 * 512
+        sst = bloque_sd(m, 'EDFC/STATES/K8.sst')
+        comprobar(sst[o + 0x2000:o + 0x4000] == c and sst[o + 0x6000:o + 0xC000] == q, f'K8.NES ({ranura + 1}): la CHR-RAM y los bancos 1-3 de la PRG-RAM, en la SD')
+        comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'K8.NES ({ranura + 1}): guardar no los cambia')
+        m.chr[chr_], m.prgram[ram_] = rnd.randbytes(0x2000), rnd.randbytes(0x6000)
+        fotogramas(m, 5)
+        pulsar(m, 0x18)
+        comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'K8.NES ({ranura + 1}): y cargar los repone')
 
 # ================================================================== 10i. fases 5d y 5e: 77, 30, 13, 28 y 96 (más CHR-RAM y las cuatro nametables)
 # 77: CHR-ROM y 6 KiB de CHR-RAM en 0x7C800. 30: 32 KiB de CHR-RAM, los bancos 1-3 en los sectores 48-95 (ranuras de 96, por los
