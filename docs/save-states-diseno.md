@@ -1332,3 +1332,19 @@ Save states en los 60 mappers de la tanda 6a. Con ellos son 141 de los 199 que c
 - Siguen sin save states los juegos con 512 KiB de CHR-ROM, porque el menú necesita el banco 127 para su fuente: Action 52 (228), Maxi 15
   (234), Fengshenbang (246), Rumble Station (46), Fighting Hero III (112) y Janggun-ui Adeul (156).
 - El 60 solo cambia de juego con la opción de RESET que se queda en el juego; con la otra, el RESET vuelve al menú.
+
+### Pruebas en el PC
+- `tb_ss_mapas`: el generador elige las vueltas de cada mapper nuevo para que cada bit exportado se guarde a 0 y a 1, y las dos veces con el
+  valor contrario al cargar. Con una sola vuelta se escapaban cinco mutaciones de un bit (112, 133, 156, 193 y 228). 281 bloques de la 6a
+  bien, y pruebas dirigidas del 36, 51, 60, 173 y 234. Mutaciones: 42 de 42 en la FPGA. Los 37 bancos del HDL, sin fallos.
+- OS 1.3.0.50: `probar_ss.py`, 672 bien (apartado 10j nuevo: 51, 137, 286 y números altos sin alias); `probar_os.py`, 802 bien.
+  Mutaciones: 10 de 10.
+- Quartus: 100, 75 %; 101, 81 %; 102, 84 %; 103, 58 %; 104, 61 %; 105, 75 %; 106, 85 % (3899 LE); 254, 78 %. Ninguna holgura negativa (la
+  menor, 0,215 ns). El motor cambió, así que se han recompilado los ocho; los 107-109 y el 255 no lo llevan.
+- Mesen2, 54 juegos, 400 fotogramas con los save states: 49 idénticos y 3 con diferencias solo al encender (149, 193 y 246). Divergen
+  Tuidaohu Mahjong (171: en Mesen2 tampoco se ve bien) y Bonza (216). Los cinco dan los mismos fotogramas sin save states y con el HDL
+  de antes de la 6a.
+- Sin ROM local, probados solo con vectores: 51, 61, 101, 151, 175, 200-203, 213, 214, 221 y 231.
+
+### Pruebas en consola
+Pendientes.
