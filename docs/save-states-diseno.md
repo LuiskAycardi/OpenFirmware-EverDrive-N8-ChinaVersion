@@ -1000,8 +1000,8 @@ cada uno, y también iguales al HDL anterior a la 4b.
 **Falta la NES.**
 
 ## Plan de la fase 5: los mappers con licencia que faltan (24-12-2026, aprobado por el usuario)
-Mismo motor, mismo bloque (versión 2) y mismas teclas. Los lotes 5a, 5b y 5c están hechos (ver «Fase 5a»,
-«Fase 5b» y «Fase 5c»); el 5d, no.
+Mismo motor, mismo bloque (versión 2) y mismas teclas. Los cuatro lotes están hechos (ver «Fase 5a» a «Fase 5d»); con el 5d
+va también el 30, que este plan dejaba fuera.
 
 ### Cobertura
 Juegos de la colección con cabecera de `~/Documents`, por nombre único y sin contar *Unl*, *Pirate*, *Aftermarket*, betas ni
@@ -1173,3 +1173,33 @@ la Famicom.
 - Metroid (FDS), lanzado lo primero con la Famicom recién encendida: bien. Van 3 arranques en frío con 1 en negro; sigue abierto.
 
 El cruce contrario (estados de la Famicom en la NES) no se ha probado en este lote: el usuario lo dejó así.
+
+## Fase 5d: lo implementado (24-12-2026)
+Los mappers 77 (Napoleon Senki) y 30 (UNROM 512), los dos del 102.RBF. El usuario pidió el 30, que el plan dejaba fuera. Mismo
+bloque (versión 2) y mismas teclas; el OS y el 102.RBF van juntos. Son 78 mappers con save states.
+
+- **Registro**: el último dato escrito, como el 94. En el 30 se repone en `$C000`: con pila en la cabecera (la flash),
+  `$8000-$BFFF` no llega al registro.
+- **77, la CHR**: tiene CHR-ROM y 6 KiB de CHR-RAM en 0x7C800 de la SRAM CHR. El modo SS enseña esa zona, igual que en el TQROM, y va en el
+  sitio de siempre del bloque.
+- **30, la CHR-RAM de 32 KiB**: los bits 2-1 de `$43F7` eligen el banco de 8 KiB que se ve en el modo SS. El banco 0 va en el sitio de
+  siempre. Los bancos 1-3 van detrás, en los sectores 48-95: la ranura es la grande del MMC5 y el FDS, así que hay **2 ranuras** y
+  sin archivo da «Error de la SD». Pasan por los bancos 1-3 de la PRG-RAM, que el 30 no tiene, y solo se escriben en la CHR
+  después de leer la ranura entera: una carga fallida no toca nada.
+- **Cuatro nametables**: en el modo SS se ven en `$2000-$2FFF`. Las dos de más van en los sectores 32-35, el sitio de la PRG-RAM.
+  El bit de 4 pantallas de la cabecera ya no impide los save states en estos dos mappers.
+- El 30 no graba la flash del cartucho (ya era así): eso no cambia ni entra en el estado.
+
+### Pruebas en el PC
+- `tb_ss_mapas`: vectores de los dos (el 30, con cuatro cabeceras) y pruebas dirigidas de la CHR-RAM, los bancos y las
+  nametables. Mutaciones: 8 de 8 en la FPGA y 9 de 9 en el OS.
+- `probar_ss.py`: 500 bien (apartado 10i, nuevo); `probar_os.py`: 802 bien.
+- Quartus: 102, 72 % (3316 LE); ninguna holgura negativa. Los demás RBF no cambian de función y no se han recompilado.
+- `make sim` entero: sin fallos. (`tb_ss_mapas` hay que partirlo en 5, como hace `run_sim.py`: con 4 partes caen dos bloques del 254 en el
+  mismo proceso y su RAM de onda, que no se borra entre juegos, da 5 fallos falsos.)
+- Mesen2, con y sin save states: iguales entre sí y a Mesen2 en Napoleon Senki (1249 fotogramas), Twin Dragons (953) y, con 400
+  fotogramas, Black Box Challenge, The Legends of Owlia, Battle Kid 2, Alex Islands, Project DART y Mega Man 2. Los dos primeros
+  iban a 1500 y se cortaron por tiempo.
+
+### Pruebas en consola
+Pendientes.
