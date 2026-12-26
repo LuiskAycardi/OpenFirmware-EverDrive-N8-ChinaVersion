@@ -425,7 +425,8 @@ comprobar((0xC001, 0) in m.map_escrituras[-3:] or any(a_ == 0xC001 for a_, _ in 
 # ================================================================== 10b. fase 3: los mappers nuevos (tools/bios/ss_mapas.py)
 # Para cada uno: escrituras al azar en sus registros, guardar (el mapper no cambia), más escrituras y cargar: el programa de
 # salida (la tabla del OS) lo deja como al guardar. El 79 también en la NES (el dato de $4100 no llega: se repone en $5100).
-FASE3 = [n for n in sorted(ss_mapas.ADMITIDOS) if n not in (0, 1, 2, 3, 4, 7, 155)]
+EN_OS = ss_mapas.en_el_os()                     # (con N8_SS_TODOS=1, como al compilar el OS, también los que esperan su prueba en consola)
+FASE3 = [n for n in sorted(EN_OS) if n not in (0, 1, 2, 3, 4, 7, 155)]
 def rom_sin_prgram(n):
     # el juego de prueba escribe $6000 y $6001 (PRG-RAM): con los mappers que tienen ahí sus registros (86, 87, 140, 184,
     # 37, 47, 115, 189) cambiaría el mapper en cada NMI. Aquí esas dos escrituras van a la RAM ($0700, $0701).
@@ -812,7 +813,7 @@ def rom_chr(n):
     return bytes(r) + random.Random('chr').randbytes(65536)
 imgT = imagen('ss10h.img', {f'T{n}.NES': rom_chr(n) for n in (4, 119, 74, 165)}, states=True)
 imgT2 = imagen('ss10h2.img', {f'T{n}.NES': rom_chr(n) for n in (191, 192, 194, 195, 199)}, states=True)
-for n in (119, 4, 74, 165, 191, 192, 194, 195, 199):
+for n in [x for x in (119, 4, 74, 165, 191, 192, 194, 195, 199) if x in EN_OS]:
     m, _ = arrancar(imgT if n < 191 else imgT2)
     comprobar(lanzar(m, f'T{n}') and m.mapper == n and m.fpga.get(144) == 1, f'T{n}.NES: lanzado con los save states')
     m.correr(3000)
@@ -843,17 +844,18 @@ def lanzado(n):
     ok = lanzar(m, f'J{n}.NES'[:-4])
     return m, ok and m.mapper == n & 0xFF, m.fpga.get(144, 0) & 1
 m, ok, ss_ = lanzado(51)
-comprobar(ok and ss_, 'J51.NES: lanzado con los save states')
-m.correr(3000)
-rnd = random.Random('ss10j')
-m.chr[:0x2000] = ram_g = rnd.randbytes(8192)
-fotogramas(m, 5)
-pulsar(m, 0x14)
-comprobar(bloque_sd(m, 'EDFC/STATES/J51.sst')[0x2000:0x4000] == ram_g and bytes(m.chr[:0x2000]) == ram_g, 'J51.NES: su CHR-RAM se guarda aunque la cabecera diga CHR-ROM')
-m.chr[:0x2000] = rnd.randbytes(8192)
-fotogramas(m, 5)
-pulsar(m, 0x18)
-comprobar(bytes(m.chr[:0x2000]) == ram_g, 'J51.NES: y se repone')
+comprobar(ok and ss_ == (51 in EN_OS), 'J51.NES: lanzado ' + ('con' if 51 in EN_OS else 'sin') + ' los save states')
+if 51 in EN_OS:
+    m.correr(3000)
+    rnd = random.Random('ss10j')
+    m.chr[:0x2000] = ram_g = rnd.randbytes(8192)
+    fotogramas(m, 5)
+    pulsar(m, 0x14)
+    comprobar(bloque_sd(m, 'EDFC/STATES/J51.sst')[0x2000:0x4000] == ram_g and bytes(m.chr[:0x2000]) == ram_g, 'J51.NES: su CHR-RAM se guarda aunque la cabecera diga CHR-ROM')
+    m.chr[:0x2000] = rnd.randbytes(8192)
+    fotogramas(m, 5)
+    pulsar(m, 0x18)
+    comprobar(bytes(m.chr[:0x2000]) == ram_g, 'J51.NES: y se repone')
 m, ok, ss_ = lanzado(137)
 comprobar(ok and ss_, 'J137.NES: con la marca de 4 pantallas (The Great Wall), los save states se admiten')
 m, ok, ss_ = lanzado(132)
@@ -905,6 +907,19 @@ for k, (n, si, _) in casosK.items():
         pulsar(m, 0x18)
         comprobar(bytes(m.chr[chr_]) == c and bytes(m.prgram[ram_]) == q, f'{k}.NES ({ranura + 1}): y cargar los repone')
 
+# ================================================================== 10l. los que esperan su prueba en consola: se lanzan, sin save states
+ESPERA = sorted(set(ss_mapas.ADMITIDOS) - EN_OS)
+for k in range(0, len(ESPERA), 8):
+    imgL = imagen(f'ss10l{k}.img', {f'M{n}.NES': rom_sin_prgram(n) for n in ESPERA[k:k + 8]}, states=True)
+    for n in ESPERA[k:k + 8]:
+        m, _ = arrancar(imgL)
+        ok = lanzar(m, f'M{n}')
+        comprobar(ok and m.mapper == n & 0xFF and not m.fpga.get(144, 0) & 1, f'M{n}.NES: lanzado sin save states')
+        m.correr(3000)
+        fotogramas(m, 5)
+        fotogramas(m, 3, 0x14)                  # (Abajo+Start es del juego: no se guarda nada)
+        comprobar(bloque_sd(m, f'EDFC/STATES/M{n}.sst') is None, f'M{n}.NES: sin archivo de estados')
+
 # ================================================================== 10i. fases 5d y 5e: 77, 30, 13, 28 y 96 (más CHR-RAM y las cuatro nametables)
 # 77: CHR-ROM y 6 KiB de CHR-RAM en 0x7C800. 30: 32 KiB de CHR-RAM, los bancos 1-3 en los sectores 48-95 (ranuras de 96, por los
 # bancos 1-3 de la PRG-RAM, que el 30 no tiene). Las nametables 2 y 3 van en los sectores 32-35, el sitio de la PRG-RAM.
@@ -917,6 +932,7 @@ casos = {'S77': (77, con_flags(rom_chr(77), 8)), 'Q30': (30, con_flags(rom_sin_p
          'U30': (30, con_flags(rom_sin_prgram(30), 8)), 'V30': (30, con_flags(rom_sin_prgram(30), 1)),
          'B30': (30, con_flags(rom_sin_prgram(30), 2)), 'C13': (13, rom_sin_prgram(13)), 'A28': (28, rom_sin_prgram(28)),
          'O96': (96, rom_sin_prgram(96))}
+casos = {k: v for k, v in casos.items() if v[0] in EN_OS}
 GRANDES = (30, 28, 96)
 imgD = imagen('ss10i.img', {f'{k}.NES': r for k, (n, r) in casos.items()}, states=True)
 for k, (n, r_) in casos.items():

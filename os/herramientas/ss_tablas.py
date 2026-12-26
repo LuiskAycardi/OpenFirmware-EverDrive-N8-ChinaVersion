@@ -18,8 +18,9 @@ MAX_ESCRITURAS = 35        # SS_LISTA..SS_LISTA_FIN (ss.inc): 5 bytes cada una
 
 
 def main():
-    grupo2 = sorted(m for m, f in ss_mapas.ADMITIDOS.items() if f and f.grupo == 2)
-    nums = sorted(set(ss_mapas.ADMITIDOS) - set(grupo2))
+    en_os = ss_mapas.en_el_os()          # sin los que esperan su prueba en consola (EN_ESPERA), salvo con N8_SS_TODOS=1
+    grupo2 = sorted(m for m in en_os if ss_mapas.ADMITIDOS[m] and ss_mapas.ADMITIDOS[m].grupo == 2)
+    nums = sorted(en_os - set(grupo2))
     interno = lambda m: ss_mapas.ALIAS.get(m, m)
     todos = [interno(m) for m in nums + grupo2]
     assert len(nums) <= 128 and len(todos) <= 255 and len(set(todos)) == len(todos) and max(todos) < 256
@@ -47,7 +48,7 @@ def main():
     assert n < 256
     # los mappers de 256 en adelante: el byte bajo de cada uno (todos entre 256 y 511) y su número interno
     alias = sorted(ss_mapas.ALIAS.items())
-    alias = [(m, x) for m, x in alias if m in ss_mapas.ADMITIDOS]
+    alias = [(m, x) for m, x in alias if m in en_os]
     assert all(256 <= m < 512 and x not in ss_mapas.ADMITIDOS for m, x in alias)
     out += ['SS_TABLA_N = %d' % n, 'SS_ALIAS_N = %d' % len(alias), '.macro ss_grupo2',
             'ss_admitidos: .byte ' + ', '.join(str(x) for x in todos),
@@ -56,7 +57,9 @@ def main():
             'ss_g2_lo: .byte ' + ', '.join('<ss_u%d' % idx[m] for m in grupo2),
             'ss_g2_hi: .byte ' + ', '.join('>ss_u%d' % idx[m] for m in grupo2)]
     out += [pon(i, 'ss_u') for i in t2] + ['.endmacro']
-    open(sys.argv[1], 'w').write('\n'.join(out) + '\n')
+    texto = '\n'.join(out) + '\n'              # (solo si cambia: make la llama siempre, por N8_SS_TODOS)
+    if not os.path.exists(sys.argv[1]) or open(sys.argv[1]).read() != texto:
+        open(sys.argv[1], 'w').write(texto)
 
 
 if __name__ == '__main__':

@@ -43,7 +43,8 @@ $(B)/ss_textos.inc: herramientas/ss_textos.py herramientas/fuente.py | $(B)
 
 $(B)/ss.o $(B)/ss_res.o: src/ss.inc
 # Las tablas de reposición de cada mapper (save states, fase 3): ss_tablas.py desde tools/bios/ss_mapas.py.
-$(B)/ss_tablas.inc: herramientas/ss_tablas.py ../tools/bios/ss_mapas.py | $(B)
+# N8_SS_TODOS=1 mete también los que esperan su prueba en consola (EN_ESPERA).
+$(B)/ss_tablas.inc: herramientas/ss_tablas.py ../tools/bios/ss_mapas.py FORCE | $(B)
 	python3 -I herramientas/ss_tablas.py $@
 $(B)/ss.o: $(B)/ss_tablas.inc src/ss_prog.s
 $(B)/ss_res.o: $(B)/ss_textos.inc

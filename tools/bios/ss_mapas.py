@@ -36,6 +36,8 @@ Fase 6a: las tablas de las clases con `grupo` = 2 van en el overlay 2, y al lanz
 demás siguen en el overlay 4. Los mappers de 256 en adelante llevan en el OS un número interno de un byte (ALIAS). `repon`: el
 programa de la M4K está escribiendo (señal del motor, ss_motor.v): algunos registros solo se pueden escribir así.
 """
+import os
+
 
 ESP_NADA, ESP_MMC1, ESP_MMC3, ESP_MMC2, ESP_OEKA = 0, 1, 2, 3, 4
 COPIA, COPIA_N = 0x30, 144      # la copia del espía: $4230-$42BF
@@ -2642,6 +2644,21 @@ for _f in FAMILIAS:
     for _n in _f.numeros:
         assert _n not in ADMITIDOS, _n
         ADMITIDOS[_n] = _f
+
+# Programados y bien en el PC, pero sin comprobar en una consola: el OS que se publica los lanza sin save states, como hasta ahora.
+# Al comprobar uno se quita de aquí. Con N8_SS_TODOS=1 al compilar el OS (y al correr probar_ss.py) entran todos, para probarlos.
+EN_ESPERA = {
+    96,                                             # Oeka Kids: solo lee la tableta y el menú no se abre
+    319,                                            # sus multicarts salen en negro (también en Mesen2 con su propio mapper)
+    15, 38, 46, 51, 61, 101, 149, 151, 171, 175, 200, 201, 202, 203, 213, 214, 221, 228, 231, 234, 241, 243, 246,   # fase 6a
+    12, 44, 49, 52, 134, 182, 195, 197, 198, 199, 205, 220, 248,                                                  # fase 6b
+}
+assert EN_ESPERA <= set(ADMITIDOS)
+
+
+def en_el_os():
+    """Los mappers con save states en el OS que se compila."""
+    return set(ADMITIDOS) - (set() if os.environ.get('N8_SS_TODOS') == '1' else EN_ESPERA)
 
 
 def modelo(mapper, cfg=0, sub=0):
