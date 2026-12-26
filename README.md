@@ -13,12 +13,10 @@ here: **our own OS** (menu in English, Spanish and Portuguese, battery saves, Fa
 **199 mappers** in Verilog. Clean-room implementation, validated against the Mesen2 emulator with synthetic-ROM
 fuzzing, simulation testbenches and real games on the console.
 
-> 🧪 **Latest version: v1.3.0-beta4 (22 Dec 2026).** **Save states (beta 4) without slowdowns:** the cartridge no
-> longer steps into every frame; it reads the buttons from the game's own controller reads and only steps in when you
-> press a save, load or menu combination. Battletoads, Big Nose Freaks Out, Akumajou Special and The Jetsons no longer
-> shake (issues #32, #34, #36; tested on a real NES and Famicom), and the NSF player's L/B/R letters are centred again
-> (#35). Save states work with 49 mappers. The OS, `NSFPLAY.BIN` and all RBF files change: copy the whole `EDFC` folder
-> again. Download it from
+> 🧪 **Latest version: v1.3.0-beta5 (25 Dec 2026).** **Save states (beta 5) for 136 mappers** (49 in beta 4), now with
+> **MMC5, Famicom Disk System, VRC6, VRC7 and Namco 163**, the licensed boards that were missing and 56 unlicensed ones.
+> Only mappers checked on a real console get save states; another 38 stay without them until they are tested. The OS and
+> the RBF files 100-109 and 254 change: copy the whole `EDFC` folder again. Download it from
 > [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); details in
 > [CHANGELOG.md](CHANGELOG.md).
 >
@@ -566,12 +564,10 @@ sus dos versiones: **Famicom y NES**. Todo lo que el cartucho lee de la microSD 
 Verilog. Implementación clean room, validada contra el emulador Mesen2 con fuzz de ROMs sintéticas, bancos de
 simulación y juegos reales en la consola.
 
-> 🧪 **Última versión: v1.3.0-beta4 (22-12-2026).** **Save states (beta 4) sin ralentizaciones:** el cartucho ya no
-> entra en cada fotograma; lee los botones en las lecturas del mando del propio juego y solo entra cuando pulsas una
-> combinación de guardar, cargar o menú. Battletoads, Big Nose Freaks Out, Akumajou Special y The Jetsons ya no tiemblan
-> (issues #32, #34, #36; probado en una NES y una Famicom reales), y las letras L/B/R del reproductor NSF vuelven a estar
-> centradas (#35). Los save states funcionan en 49 mappers. Cambian el OS, `NSFPLAY.BIN` y todos los RBF: copia de nuevo
-> la carpeta `EDFC` entera. Descárgala en
+> 🧪 **Última versión: v1.3.0-beta5 (25-12-2026).** **Save states (beta 5) en 136 mappers** (49 en la beta 4), ahora con
+> **MMC5, Famicom Disk System, VRC6, VRC7 y Namco 163**, las placas con licencia que faltaban y 56 sin licencia. Solo los
+> llevan los mappers comprobados en una consola real; otros 38 siguen sin ellos hasta que se prueben. Cambian el OS y los
+> RBF 100-109 y 254: copia de nuevo la carpeta `EDFC` entera. Descárgala en
 > [Releases](https://github.com/LuiskAycardi/OpenFirmware-EverDrive-N8-ChinaVersion/releases); el detalle en
 > [CHANGELOG.md](CHANGELOG.md).
 >

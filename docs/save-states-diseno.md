@@ -1415,3 +1415,25 @@ Save states en los 33 mappers de la tanda 6b. Con ellos son 174 de los 199 que c
 - Los otros 11 no tienen ROM local (44, 49, 52, 182, 205, 220 y 248) o solo juegos sin save states (12, 134, 197 y 198).
 
 **NES.** Pendiente.
+
+## v1.3.0-beta5: qué mappers llevan save states (25-12-2026)
+Decisión del usuario: solo los que no han dado ningún error. Se toma como criterio la prueba en consola: 136 de los 174 programados.
+- **`EN_ESPERA`** (`tools/bios/ss_mapas.py`), los otros 38: el OS no los admite y se lanzan sin save states, como en la beta 4. Son el 96 (el
+  menú no se abre), el 319 (sus multicarts salen en negro) y los que no se han podido comprobar: 23 de la 6a (entre ellos el 228, que cargó
+  sin colgarse, pero sin que la pantalla cambiara) y 13 de la 6b.
+- Los modelos, los vectores y el HDL no cambian: los RBF 100-106 y 254 son los mismos que se probaron con el OS 1.3.0.51, y el 255, el de la beta 4.
+- El 107, el 108 y el 109 (reproductor NSF) se han recompilado, porque comparten fuentes: sin holguras negativas (mínimo 0,215 ns), sin probar en consola.
+- Al comprobar un mapper se quita de `EN_ESPERA`. Para probarlos: `N8_SS_TODOS=1 make -C os` (y la misma variable al correr `probar_ss.py`);
+  las tablas salen idénticas a las del 1.3.0.51.
+- `probar_ss.py`, apartado 10l nuevo: los 38 se lanzan sin gancho y sin crear archivo de estados.
+
+### Issue #44: juegos que miran la bandera de VBlank en su NMI
+- **Causa.** El NMI de Mahou no Princess Minky Momo (mapper 1) pone un cerrojo (`$5B` = 1), lee `$2002` y, si el bit 7 no está a 1, sale sin
+  quitarlo; desde ahí se salta todos los NMI. La salida del residente esperaba el VBlank leyendo `$2002`, que borra ese bit, y saltaba al NMI
+  del juego. Es probable que al OS oficial, que falla igual según el issue, le pase lo mismo.
+- **Arreglo** (`ss_res.s`, `restaurar`; solo el OS, los RBF no cambian). Tras ver un VBlank enciende el NMI y espera el siguiente en el modo
+  SS, con el vector del mapa del OS (`$FFFA`, RAM que `arranque.s` rehace) en `salir`. Nadie lee `$2002` entre ese NMI y el del juego. Lo
+  que apila cae debajo de la pila del juego. La OAM se escribe ahora al final, porque la espera es de un fotograma entero.
+- **Pruebas.** `probar_ss.py`, apartado 7c: un juego con el mismo cerrojo se cuelga al guardar, al cargar y al salir del menú con el OS de
+  antes, y sigue corriendo con el de ahora. El modelo (`maquina.py`) lleva la bandera como la PPU: a 1 en el NMI hasta la primera lectura.
+  `tb_ss_motor`: escribir `$FFFA` y un NMI entero en el modo SS. El juego real no se puede ejecutar en el modelo: falta la consola.

@@ -1223,6 +1223,41 @@ n0 = len(m.latches)
 m.correr(4_000_000, lambda m: not m.ss_os, nmi_cada=NMI_CADA)
 comprobar(not m.ss_os and len(m.latches) - n0 < 10, f'soltando, vuelve enseguida ({len(m.latches) - n0} lecturas)')
 
+# ================================================================== 7c. un juego cuyo NMI exige la bandera de VBlank (issue #44)
+# Mahou no Princess Minky Momo: su NMI echa un cerrojo, lee $2002 y, si la bandera no está, sale sin quitarlo: no vuelve a hacer nada.
+# Aquí, igual: tras guardar, cargar y el menú, el juego sigue contando fotogramas.
+def rom_vblank():
+    r = bytearray(rom_juego())
+    i = 16 + DIRS['nmi'] - 0xC000
+    n = DIRS['irq'] - DIRS['nmi']
+    j = i + n + 16                              # (detrás del rti de la IRQ)
+    # nmi: pha / lda $20 / bne sal / inc $20 / lda $2002 / bpl sal / lda #0 / sta $20 / pla / jmp viejo     sal: pla / rti
+    r[j:j + 21] = bytes([0x48, 0xA5, 0x20, 0xD0, 0x0F, 0xE6, 0x20, 0xAD, 0x02, 0x20, 0x10, 0x08, 0xA9, 0x00, 0x85, 0x20, 0x68, 0x4C,
+                         DIRS['nmi'] & 0xFF, DIRS['nmi'] >> 8, 0x68])
+    r[j + 21] = 0x40
+    d = j - 16 + 0xC000
+    r[j + 22:j + 29] = bytes([0xA9, 0x00, 0x85, 0x20, 0x4C, 0x00, 0xC0])    # reset: el cerrojo a 0 y al de siempre
+    r[16 + 0x3FFA:16 + 0x3FFE] = bytes([d & 0xFF, d >> 8, d + 22 & 0xFF, d + 22 >> 8])
+    return bytes(r)
+imgV = imagen('ss7c.img', {'JUEGOV.NES': rom_vblank()}, states=True)
+m, _ = arrancar(imgV)
+comprobar(lanzar(m, 'JUEGOV') and m.fpga.get(144) == 1, 'JUEGOV.NES: lanzado con los save states')
+m.correr(3000)
+def vivo(que):
+    a_ = m.ram[0x12]
+    fotogramas(m, 6)
+    comprobar(m.ram[0x20] == 0 and (m.ram[0x12] - a_) & 0xFF >= 5, f'el NMI que exige la bandera de VBlank (issue #44): {que}')
+vivo('antes de nada, el juego corre')
+pulsar(m, 0x14)
+vivo('tras guardar sigue corriendo')
+pulsar(m, 0x18)
+vivo('tras cargar sigue corriendo')
+fotogramas(m, 3, 0x28)
+pantalla_ss(m)
+tecla_menu(m, 0x40)
+acabar(m)
+vivo('tras abrir el menú y volver sigue corriendo')
+
 # ================================================================== 8b. una consola en la que el dato de $4016 no llega nunca
 # a la FPGA (como la NES sin el bit 3 del reg 9): sin sondeo (v5), ningún gancho y las combinaciones no hacen nada; el juego
 # corre igual.

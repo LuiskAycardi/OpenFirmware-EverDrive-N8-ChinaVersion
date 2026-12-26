@@ -363,9 +363,18 @@ module tb_ss_motor;
         expect_a10(14'h2800, 1'b0, "modo SS: $2800 = página 0");
         expect_a10(14'h2C00, 1'b1, "modo SS: $2C00 = página 1");
         expect_chr(14'h0400, 19'h00400, "modo SS: CHR del juego");
-        // el NMI en el modo SS no tiene gancho (el OS lo apaga, pero por si acaso)
+        // el NMI en el modo SS no tiene gancho: el residente pone su vector en la imagen del OS y acaba esperándolo (issue #44)
+        cpu_write(16'hFFFA, 8'h34);
+        check(last_ram_ce && last_ram_we && !last_prg_ce && last_prg_addr == 19'h1FFFA, "modo SS: escribir $FFFA = RAM del OS");
+        cpu_write(16'hFFFB, 8'hD9);
+        check(last_ram_ce && last_ram_we && last_prg_addr == 19'h1FFFB, "modo SS: escribir $FFFB = RAM del OS");
+        cpu_write(16'h01F0, 8'h00); cpu_write(16'h01EF, 8'h00); cpu_write(16'h01EE, 8'h00);     // el NMI: apila y lee el vector
         cpu_read(16'hFFFA);
-        check(last_ram_ce && last_cpu_d === 8'hzz, "modo SS: $FFFA = imagen del OS, sin gancho");
+        check(last_ram_ce && last_prg_addr == 19'h1FFFA && last_cpu_d === 8'hzz, "modo SS: $FFFA = imagen del OS, sin gancho");
+        cpu_read(16'hFFFB);
+        check(last_ram_ce && last_prg_addr == 19'h1FFFB && last_cpu_d === 8'hzz, "modo SS: $FFFB = imagen del OS, sin gancho");
+        cpu_read(16'hD934);
+        check(dut.ss_os == 1 && dut.ss.est == 2 && last_ram_ce, "modo SS: tras ese NMI sigue el modo SS y el gancho");
         cpu_write(16'h43F6, 8'h00);
         check(dut.ss_os == 0, "fuera del modo SS");
         cpu_read(16'h8123);

@@ -19,8 +19,8 @@
 ;   - acción 3 (menú): el menú dentro del juego (texto con la fuente del OS: la FPGA la sirve del banco 127 con $43F7 bit 0):
 ;     guardar en la ranura N, cargar la ranura N, volver al juego, volver al menú del OS (FPGA al modo OS y el vector RESET);
 ;   - un mensaje de una línea ~0,7 s, espera (hasta 2 s) a que se suelten los botones y restaura entero: la zona B si se cargó (con las escrituras del mapper en el programa de
-;     salida) o la A (el mapper no se toca: no vio nada). Al final, sin usar ya la RAM, espera el VBlank, escribe $2000, el
-;     scroll y $2001, pone S y salta al programa de salida de la M4K: sale del modo SS, las escrituras del mapper, A, X, Y y
+;     salida) o la A (el mapper no se toca: no vio nada). Al final, sin usar ya la RAM, escribe $2000 y el
+;     scroll, espera el NMI siguiente (sin leer $2002: issue #44), escribe $2001, pone S y salta al programa de salida de la M4K: sale del modo SS, las escrituras del mapper, A, X, Y y
 ;     jmp ($FFFA): el NMI del juego, que acaba con el RTI al punto guardado.
 ;
 ; Bloque (= sectores 0-47 de la ranura en el archivo; en la PRG-RAM, banco base + sector / 16; base 9 = A, 5 = B):
@@ -1387,14 +1387,6 @@ restaurar:
         lda     #0                      ; (la PPU fuera de la paleta)
         sta     PPUADDR
         sta     PPUADDR
-        ; la OAM
-        lda     #0
-        sta     $2003
-        tax
-@oam:   lda     OAMB,x
-        sta     $2004
-        inx
-        bne     @oam
         ; la APU: $4015, $4000-$4013 (sin $4014, el DMA de la OAM) y $4017; solo si lo espiado vale (también en la NES)
         lda     apu_ok
         beq     @sin_apu
@@ -1508,10 +1500,19 @@ restaurar:
         sta     $0700,x
         inx
         bne     @r0
-        ; el VBlank y los registros de la PPU
+        ; El VBlank y los registros de la PPU. La última espera es un NMI de verdad (salir), sin leer $2002: así el NMI del juego
+        ; se encuentra la bandera de VBlank a 1, como siempre. Hay juegos que la miran y, si no está, se quedan colgados (Mahou no
+        ; Princess Minky Momo, issue #44).
+        lda     #<salir                 ; (el vector del mapa del OS es RAM: arranque.s lo rehace al volver al menú)
+        sta     $FFFA
+        lda     #>salir
+        sta     $FFFB
+        ldx     obj+3                   ; (lo que apile ese NMI cae debajo de la pila del juego)
+        txs
 @v1:    bit     PPUSTATUS               ; (la lectura pone w a 0 y la bandera de VBlank a 0: el NMI que se enciende no salta ya)
         bpl     @v1
         lda     obj+7
+        ora     #$80                    ; (siempre está: se entró por un NMI)
         sta     PPUCTRL
         lda     sc_6a
         sta     PPUADDR
@@ -1525,7 +1526,17 @@ restaurar:
         bpl     :+
         lda     sc_5a
         sta     PPUSCROLL
-:       lda     obj+8
+:
+        ; la OAM (al final: con la pantalla apagada se borra sola con el tiempo); cabe de sobra antes del NMI
+        lda     #0
+        sta     $2003
+        tax
+@oam:   lda     OAMB,x
+        sta     $2004
+        inx
+        bne     @oam
+@nmi:   jmp     @nmi
+salir:  lda     obj+8
         sta     PPUMASK
         ldx     obj+3
         txs

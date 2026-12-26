@@ -250,6 +250,7 @@ class Maquina:
         self.ss_w = False
         self.map_ultimo = 0            # el registro del mapper (0, 2, 3 y 7: el último byte escrito en $8000-$FFFF)
         self.ss_nmi = False            # la salida del residente ya encendió el NMI
+        self.ss_nmi_salta = False      # y el que toque ahora por la cuenta es demasiado pronto
         self.ss_ctl = 0                # $43F7 (fase 2): bit 0 = vista de la fuente (CHR del banco 127), bit 7 = al menú del OS
         self.mapper_reiniciar()
         self.ganchos = 0               # NMI con gancho (para las pruebas)
@@ -489,6 +490,7 @@ class Maquina:
             if r == 0:
                 self.ppu_ctrl = v
                 self.ss_nmi = self.ss_os and v & 0x80 != 0   # (en la salida; ver correr)
+                self.ss_nmi_salta = self.ss_nmi
             elif r == 1:
                 self.ppu_mask = v
             elif r == 3:
@@ -728,10 +730,14 @@ class Maquina:
             n += k
             if parar is not None and parar(self):
                 return 'parada'
-            # (el residente de los save states enciende el NMI justo tras ver el VBlank y borrar su bandera: el siguiente llega un
-            # fotograma después, no en el final de la salida, donde aquí podía caer según la cuenta de instrucciones)
-            if nmi_cada and n % nmi_cada == 0 and (self.ppu_ctrl & 0x80) and not (self.ss_nmi and (self.ss_os or self.ss_est == 2)):
+            # (el residente de los save states acaba encendiendo el NMI justo tras ver el VBlank y esperándolo en el modo SS: llega un
+            # fotograma después, no antes de que esté esperando; y el siguiente, otro después, no en el programa de salida. Aquí
+            # podían caer en medio según la cuenta de instrucciones)
+            if self.ss_nmi_salta and nmi_cada and n % nmi_cada == 0:
+                self.ss_nmi_salta = False
+            elif nmi_cada and n % nmi_cada == 0 and (self.ppu_ctrl & 0x80) and not (self.ss_nmi and self.ss_est == 2 and not self.ss_os):
                 self.n_nmi += 1
+                self.vbl = 0                  # (en el NMI la bandera está a 1 hasta que se lea: la primera lectura de $2002 da $80)
                 cpu.nmi()
         return 'limite'
 
