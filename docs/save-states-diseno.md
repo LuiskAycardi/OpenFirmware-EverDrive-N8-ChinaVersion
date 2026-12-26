@@ -1405,4 +1405,13 @@ Save states en los 33 mappers de la tanda 6b. Con ellos son 174 de los 199 que c
 - Sin ROM local, probados solo con vectores: 44, 49, 52, 182, 205, 220 y 248.
 
 ### Pruebas en consola
-Pendientes en la Famicom y en la NES.
+**Famicom (25-12-2026, OS 1.3.0.51).** En cada juego: guardar, cambiar de pantalla y cargar, dos veces, comparando las fotos.
+- Bien, 20 mappers: 45, 74, 114, 116 (Kart Fighter y Somari), 121, 165, 176 (con CHR-ROM y con CHR-RAM), 187, 191, 192, 194, 196, 208, 215,
+  219, 238, 245, 249, 250 y 268 (con CHR-ROM y con CHR-RAM).
+- 45: guardado en la lista de 7-in-1 Famicom Yarou Vol. 3 y cargado desde Tennis, con los registros ya bloqueados por la placa.
+- 195 y 199, sin probar: Tianshen Zhi Jian (195) se queda en negro y Chengjisi Han (199), en un color liso. Con el mapper propio de Mesen2,
+  ninguno de los cuatro juegos de cada uno que hay en la SD enseña nada. Para el 195 valen Luoke Ren X y Gelunbu Zhuan (FS303), que en
+  Mesen2 sí arrancan; para el 199 no hay ROM local que arranque.
+- Los otros 11 no tienen ROM local (44, 49, 52, 182, 205, 220 y 248) o solo juegos sin save states (12, 134, 197 y 198).
+
+**NES.** Pendiente.
