@@ -190,6 +190,35 @@ module tb_ss_motor;
         end
     endtask
 
+    // El modo compatible (reg 144 = 3): un fotograma. El juego lee el mando sin que la FPGA vea el dato (bus suelto), llega el
+    // NMI y el programa del gancho lee el mando y lo escribe en $43F4: cuatro lecturas y, si $43F8 dice bit 7, las demás.
+    integer n_lec;
+    task compatible(input [7:0] pad);
+        integer k;
+        begin
+            cpu_write(16'h4016, 8'h01); cpu_write(16'h4016, 8'h00);
+            for (k = 0; k < 8; k = k + 1) begin
+                cpu_read(16'h4016);
+                check({mode1, mode0} === 2'b01, "compatible: el CPLD no pasa al modo 00");
+            end
+            nmi_vector;
+            check(vec_lo === 8'h00 && v === 8'h42, "compatible: gancho en cada NMI");
+            leer(16'h4200);
+            cpu_write(16'h01FA, 8'h55);                         // pha
+            cpu_write(16'h4016, 8'h01); cpu_write(16'h4016, 8'h00);
+            for (k = 7; k >= 4; k = k - 1) begin cpu_read(16'h4016); cpu_write(16'h43F4, 8'h40 | pad[k]); end
+            n_lec = 4;
+            leer(16'h43F8);
+            while (v[7]) begin
+                cpu_read(16'h4016); cpu_write(16'h43F4, 8'h40 | pad[7 - n_lec]);
+                n_lec = n_lec + 1;
+                leer(16'h43F8);
+            end
+            accion = v;
+            if (accion == 8'd0) begin cpu_read(16'h01FA); salida; end
+        end
+    endtask
+
     integer i;
     integer cambios;
     reg [15:0] n_ant;
@@ -393,7 +422,7 @@ module tb_ss_motor;
         check(dut.mapper_id == 0, "modo SS: el reg 131 no se acepta");
         os_reg(8'd144, 8'd0);
         check(dut.ss_cfg == 1, "modo SS: el reg 144 no se acepta");
-        leer_esperar(16'h43E5, 8'h75, "modo SS: estado (espía, cfg, gancho, ss_os)");
+        leer_esperar(16'h43E5, 8'hF5, "modo SS: estado (espía, cfg, gancho, ss_os)");
         // mirroring vertical en la cabecera; en el modo SS, lineal
         expect_a10(14'h2400, 1'b1, "modo SS: $2400 = página 1");
         expect_a10(14'h2800, 1'b0, "modo SS: $2800 = página 0");
@@ -871,6 +900,32 @@ module tb_ss_motor;
         for (i = 0; i < 7; i = i + 1) cpu_read(16'h0000);
         check(dut.m254.sonido.o_acc !== n_onda, "4b FDS: al salir sigue");
         salida;
+        back_to_menu;
+
+        // ---- el modo compatible (reg 144 = 3)
+        cpu_write(16'h43F9, 8'h14); cpu_write(16'h43FA, 8'h18); cpu_write(16'h43FB, 8'h28);   // las de fábrica
+        arrancar(8'd0, 8'h00, 8'd3);
+        compatible(8'h00); check(n_lec == 4 && accion == 8'd0, "compatible: sin botones, cuatro lecturas");
+        compatible(8'hC1); check(n_lec == 4 && accion == 8'd0, "compatible: A, B y Derecha, cuatro lecturas");
+        compatible(8'h10); check(n_lec == 8 && accion == 8'd0, "compatible: con Start, las ocho");
+        compatible(8'h14); check(n_lec == 8 && accion == 8'd0, "compatible: la primera con la combinación no dispara");
+        compatible(8'h14); check(accion == 8'd1, "compatible: la segunda, guardar");
+        cpu_write(16'h43F5, 8'h01); check(dut.ss_os == 1, "compatible: entra en el modo SS");
+        cpu_write(16'h43F6, 8'h00); check(dut.ss_os == 0, "compatible: sale");
+        salida;
+        for (i = 0; i < 4; i = i + 1) begin compatible(8'h14); check(accion == 8'd0, "compatible: mantenida no repite"); end
+        compatible(8'h00); compatible(8'h14); check(accion == 8'd0, "compatible: soltar y pulsar, la primera no");
+        compatible(8'h14); check(accion == 8'd1, "compatible: la segunda, otra vez guardar");
+        fuera;
+        compatible(8'h00); compatible(8'h18); compatible(8'h18); check(accion == 8'd2, "compatible: cargar"); fuera;
+        compatible(8'h00); compatible(8'h28); compatible(8'h28); check(accion == 8'd3, "compatible: menú"); fuera;
+        // el juego a mitad de leer el mando: ese NMI sin gancho
+        cpu_write(16'h4016, 8'h01); cpu_write(16'h4016, 8'h00); cpu_read(16'h4016); cpu_read(16'h4016);
+        nmi_vector; check(vec_lo === 8'hzz && v === 8'hzz, "compatible: a mitad de leer el mando, sin gancho");
+        for (i = 0; i < 6; i = i + 1) cpu_read(16'h4016);
+        compatible(8'h00);
+        // lo que el juego lea no cuenta (la FPGA lo ve en otra consola: no dispara dos veces)
+        juego_lee(8'h00); juego_lee(8'h14); juego_lee(8'h14); check(dut.ss.accion == 8'd0, "compatible: las lecturas del juego no cuentan");
         back_to_menu;
 
         if (errors == 0) $display("tb_ss_motor: OK");

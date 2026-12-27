@@ -203,6 +203,7 @@ class Maquina:
     # Famicom siempre; en la NES solo con el bit 3 del reg 9 del CPLD y el reg 144 = 3 (el motor pide el modo 00 en esas
     # lecturas: medido el 21-12-2026). False simula una consola en la que no llega nunca.
     FPGA_VE_MANDO = None
+    FPGA_SONDEO = True             # el RBF tiene el modo compatible ($43E5 bit 7)
     def __init__(self, bios, sd, prgram=None):
         if len(bios) != 0x4000:
             raise ValueError('la BIOS debe medir 16 KiB (ventana $C000-$FFFF)')
@@ -250,6 +251,7 @@ class Maquina:
     def ss_reiniciar(self):
         self.ss_est = 0                # 0 reposo, 1 vector leído, 2 en el programa del gancho
         self.ss_os = False
+        self.ss_nb = self.ss_sh = 0    # modo compatible: las lecturas escritas en $43F4
         self.ss_strobe = self.ss_pend = False
         self.ss_n16 = self.ss_n17 = 0
         self.ss_sh_juego = 0           # el byte con las lecturas del mando del juego (v5)
@@ -304,17 +306,22 @@ class Maquina:
     def ss_on(self):
         return self.mapper != 0xFF and bool(self.fpga.get(144, 0) & 1)
 
+    def ss_sondea(self):                                     # reg 144 bit 1: modo compatible
+        return bool(self.fpga.get(144, 0) & 2)
+
     def ss_juego(self):
         return self.mapper != 0xFF and not self.ss_os and self.ss_est == 0
 
     def ss_armado(self):
         return (self.ss_on() and not self.ss_os and not self.ss_pend
                 and self.ss_n16 in (0, 8) and self.ss_n17 in (0, 8)
-                and self.ss_accion != 0)                    # v5: solo con una acción
+                and (self.ss_sondea() or self.ss_accion != 0))   # v5: solo con una acción; compatible: en cada NMI
 
     def ve_mando(self):
         if self.FPGA_VE_MANDO is not None:
-            return self.FPGA_VE_MANDO
+            return self.FPGA_VE_MANDO and not self.ss_sondea()
+        if self.ss_sondea():
+            return False
         return not self.NES_APU_CIEGA or (bool(self.cpld[9] & 8) and bool(self.fpga.get(144, 0) & 1))
 
     def _accion_de(self, p):
@@ -328,7 +335,8 @@ class Maquina:
     def ss_leer(self, a):
         i = a & 0x1FF
         if i == 0x1F8:
-            return self.ss_accion
+            nb = self.ss_nb                                  # (compatible: bit 7 = faltan lecturas)
+            return self.ss_accion | (0x80 if nb >= 4 and (nb != 4 or self.ss_sh & 3) else 0)
         if i == 0x1FC:
             return self.oam_pag or 0
         if i == 0x1FD:
@@ -340,7 +348,7 @@ class Maquina:
             if r >= 8:
                 return self.mapper_exportar()[r & 7]
             return [self.ss_t & 0xFF, self.ss_t >> 8, (0x80 if self.ss_w else 0) | self.ss_x, self.ss_r2000, self.ss_r2001,
-                    0x60 | (self.fpga.get(144, 0) & 1) << 4 | int(self.ss_armado()) << 3 | self.ss_est << 1 | int(self.ss_os),
+                    (0xE0 if self.FPGA_SONDEO else 0x60) | (self.fpga.get(144, 0) & 1) << 4 | int(self.ss_armado()) << 3 | self.ss_est << 1 | int(self.ss_os),
                     0x07, 0xA5][r]
         return self.m4k[i]
 
@@ -360,6 +368,11 @@ class Maquina:
                 self.ss_reiniciar()
                 return
         if self.ss_est == 2 or self.ss_os:
+            if i == 0x1F4 and self.ss_sondea():
+                self.ss_sh = ((self.ss_sh << 1) | (1 if v & 3 else 0)) & 0xFF
+                self.ss_nb = (self.ss_nb + 1) & 7
+                if self.ss_nb == 0:
+                    self.ss_accion = self._accion_de(self.ss_sh)
             if i == 0x1F5:
                 self.ss_os = True
                 self.entradas += 1
@@ -457,6 +470,10 @@ class Maquina:
             if self.mapper != 0xFF and not self.ss_os and a in (0xFFFA, 0xFFFB):   # el gancho del NMI
                 if a == 0xFFFA and self.ss_est == 0 and self.ss_armado():
                     self.ss_est = 1
+                    if self.ss_nb == 4:
+                        self.ss_pad_ant = 0
+                        self.ss_igual = False
+                    self.ss_nb = 0
                     return 0x00
                 if (a == 0xFFFA and self.ss_est == 0 and self.ss_on() and self.ss_pend and self.ss_n16 == 0
                         and self.ss_n17 == 0):

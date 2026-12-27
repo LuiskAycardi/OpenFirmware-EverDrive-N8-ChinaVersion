@@ -1397,8 +1397,8 @@ def edf_fila(v, idioma='es'):
 SS_ETQ = 'Save states'
 SS_DESC = {'en': 'Press A: turn on, buttons', 'es': 'Pulsa A: activar y botones', 'pt': 'Aperte A: ativar e teclas'}
 SS_DESC.update(de='A: einschalten und Tasten', fr='A : activer et boutons', pl='A: włącz i wybierz klawisze', ru='A: включить и кнопки')
-SS_ESTADO = {'en': ('Off', 'On'), 'es': ('Desactivado', 'Activado'), 'pt': ('Desativado', 'Ativado'), 'de': ('Aus', 'An'),
-             'fr': ('Désactivé', 'Activé'), 'pl': ('Wyłączone', 'Włączone'), 'ru': ('Выключено', 'Включено')}
+SS_ESTADO = {'en': ('Off', 'On', 'Compatible'), 'es': ('Desactivado', 'Activado', 'Compatible'), 'pt': ('Desativado', 'Ativado', 'Compatível'), 'de': ('Aus', 'An', 'Kompatibel'),
+             'fr': ('Désactivé', 'Activé', 'Compatible'), 'pl': ('Wyłączone', 'Włączone', 'Zgodny'), 'ru': ('Выключено', 'Включено', 'Совместимо')}
 SS_MSJ = {'en': ('Messages', 'Messages: on save and load'), 'es': ('Mensaje', 'Mensaje: al guardar y cargar'),
           'pt': ('Aviso', 'Aviso: ao salvar e carregar'), 'de': ('Meldung', 'Meldung: beim Sichern, Laden'),
           'fr': ('Message', 'Message : sauver et charger'), 'pl': ('Komunikaty', 'Komunikaty: zapis, wczytanie'),
@@ -3661,7 +3661,7 @@ def combo_txt(i, idioma='es'):
 def ssp_fila(k, i, idioma='es'):
     return SS_FILAS[idioma][k].ljust(9) + valor_opc(combo_txt(i, idioma))
 def ssp_ok(pan, sk, idioma='es', activo=None, msj=1):
-    est = [ss_estado_fila(v_, idioma) for v_ in ((0, 1) if activo is None else (activo,))]
+    est = [ss_estado_fila(v_, idioma) for v_ in ((0, 1, 2) if activo is None else (activo,))]
     return (fila_texto(pan, FILA_TIT_OPC) == SS_ETQ and fila_texto(pan, FILA_SSE) in est
             and fila_texto(pan, FILA_SSM) == ss_msj_fila(msj, idioma) and fila_texto(pan, 20) == SS_MSJ[idioma][1] and all(fila_texto(pan, FILA_SSP[k]) == ssp_fila(k, sk[k], idioma) for k in range(3))
             and fila_texto(pan, 21) == SS_NOTA[idioma][0] and fila_texto(pan, 22) == SS_NOTA[idioma][1]
@@ -3707,9 +3707,9 @@ pan = m.pantalla()
 comprobar(ssp_ok(pan, SS_FABRICA, activo=0) and m.rojas() == {FILA_SSE} and 'Opciones' not in pan and m.ppu_mask & 0x08,
           f'A sobre Save states: la página con «{fila_texto(pan, FILA_SSE)}» (de fábrica), Guardar «{fila_texto(pan, 7)}», Cargar «{fila_texto(pan, 9)}» y Menú «{fila_texto(pan, 11)}» de fábrica, nota y ayudas; la primera en rojo')
 est_ = []
-for n_, tecla in enumerate((0x02, 0x01, 0x01, 0x02, 0x01)):  # ◀ y ▶ cambian al otro valor, sin tocar las combinaciones
+for n_, tecla in enumerate((0x02, 0x01, 0x01, 0x02, 0x01)):  # ◀ y ▶ pasan por los tres valores, sin tocar las combinaciones
     baja(m, 1, tecla)
-    est_.append(ssp_ok(m.pantalla(), SS_FABRICA, activo=(n_ + 1) % 2))
+    est_.append(ssp_ok(m.pantalla(), SS_FABRICA, activo=(2, 0, 1, 0, 1)[n_]))
 comprobar(all(est_), f'save states: ◀ y ▶ cambian entre «{ss_estado_fila(1)}» y «{ss_estado_fila(0)}», y las combinaciones no cambian ({est_})')
 activo = msj = 1
 sk = list(SS_FABRICA)
@@ -3727,7 +3727,7 @@ for n, (tecla, _) in enumerate(secuencia):
     elif tecla == 0x08:
         fila = fila % 5 - 1
     elif fila < 0:
-        activo ^= 1
+        activo = (activo + (1 if tecla == 0x01 else -1)) % 3
     elif fila == 3:
         msj ^= 1
     else:
@@ -3755,8 +3755,9 @@ for _ in range(80):                                         # de ▶ en ▶ hast
 while fila != -1:                                           # y se deja activado y sin mensajes (▲ desde la primera: la última)
     baja(m, 1, 0x04)
     fila = (fila + 2) % 5 - 1
-if not activo:
+while activo != 1:
     baja(m, 1, 0x01)
+    activo = (activo + 1) % 3
 baja(m, 1, 0x08)
 if msj:
     baja(m, 1, 0x02)

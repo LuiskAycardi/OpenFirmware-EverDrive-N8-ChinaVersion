@@ -704,7 +704,9 @@ tienen) y las filas 26-27, la ayuda:
   (fila 25): «Start en un juego los abre».
 - **«Save states»** (igual en todos los idiomas; fila 16): una **página**, sin valor en Opciones (**A** o **▶** la abren, **B** o **Start** vuelven;
   hasta la beta 5 el Sí/No estaba en Opciones y la gente no llegaba a la página). Sus cinco filas (5, 7, 9, 11 y 13; ▲ ▼ dan la vuelta):
-  - **Save states: Activado / Desactivado** (de fábrica, **desactivado**). `N8OP` `+17` (0 o 1) y `+18` = `+17` + `$A5`.
+  - **Save states: Desactivado / Activado / Compatible** (de fábrica, **desactivado**). `N8OP` `+17` (0, 1 o 2) y `+18` = `+17` + `$A5`.
+    «Compatible» es para las consolas en las que las combinaciones no hacen nada con «Activado» (algunas clónicas): el gancho lee el mando en
+    cada fotograma. Necesita RBF con el sondeo (`$43E5` bit 7); con los anteriores funciona como «Activado».
     Activado, al lanzar un juego de un mapper admitido `gg.s` encadena `ss.s` (ver [docs/save-states-diseno.md](../docs/save-states-diseno.md)).
   - **Guardar**, **Cargar** y **Menú**: su combinación de botones (`+19..+21`, `+22` = suma + `$A5`).
   - **Mensaje: Activado / Desactivado** (de fábrica, activado): el aviso «Guardado en la ranura N» o «Cargada la ranura N» en el juego (~0,7 s).

@@ -28,7 +28,7 @@
 ;  - Trucos Game Genie: Sí o No (de fábrica, No).
 ;  - RESET reinicia el juego: Sí o No (de fábrica, No; opc_rst bit 0, N8OP +15 y +16 = suma + $A5).
 ;  - Save states (sin valor: A o ▶ abren su página, como la de Volumen: ▲ ▼ eligen la fila, ◀ ▶ cambian, B o Start vuelven).
-;    La primera fila es «Activado» o «Desactivado» (de fábrica, desactivado; opc_ss, N8OP +17 y +18 = suma + $A5): activado, al
+;    La primera fila es «Activado» o «Desactivado» (de fábrica, desactivado; opc_ss, N8OP +17 y +18 = suma + $A5) o «Compatible» (2: el gancho lee el mando en cada fotograma, para las consolas en las que la FPGA no ve los botones: ss.s): activado, al
 ;    lanzar un juego de un mapper admitido (tools/bios/ss_mapas.py) gg.s encadena ss.s (docs/save-states-diseno.md). La última, los
 ;    mensajes de «Guardado» y «Cargado» en el juego (opc_sm, N8OP +25 = 1 sin ellos y +26 = suma + $A5; los errores salen siempre). Las otras tres,
 ;    las combinaciones de botones que guardan,
@@ -139,7 +139,7 @@ opc_nuevo:  .res 1              ; idioma al que se cambia
 opc_idi_cambio: .res 1          ; 1 = se ha cambiado de idioma: al salir hay que volver a recorrer la carpeta
 opc_edf0:   .res 1              ; opc_rst al entrar: si cambia ocultar EDFC, al salir hay que volver a recorrer la carpeta
 opc_fallo:  .res 1              ; 1 = no se pudo cargar el idioma: la próxima vez que se pinta, el aviso
-opc_ss:     .res 1              ; save states: 0 No, 1 Sí (N8OP +17)
+opc_ss:     .res 1              ; save states: 0 No, 1 Sí, 2 compatible (N8OP +17)
 opc_sm:     .res 1              ; 1 = sin los mensajes de guardar y cargar (N8OP +25)
 opc_sk:     .res 3              ; las combinaciones de guardar, cargar y menú (índices de ss_combos_tabla; N8OP +19..+21)
 
@@ -153,7 +153,7 @@ opc_pantalla:
         lda     #0                      ; save states: lo guardado (+17 y su suma +18) o No
         sta     opc_ss
         lda     OPC_SS
-        cmp     #2
+        cmp     #3
         bcs     :+
         tax
         adc     #$A5                    ; (acarreo = 0)
@@ -918,9 +918,18 @@ ssp_cambia:
 @nada:  rts
 @act:   jsr     dos_valores
         beq     @nada
+        lsr                             ; ▶: desactivado, activado, compatible; ◀: al revés
         lda     opc_ss
-        eor     #1
-        sta     opc_ss
+        bcc     :+
+        adc     #0                      ; (acarreo = 1: uno más)
+        cmp     #3
+        bcc     @ss
+        lda     #0
+        beq     @ss
+:       sbc     #0                      ; (acarreo = 0: uno menos)
+        bpl     @ss
+        lda     #2
+@ss:    sta     opc_ss
         rts
 @combo: sbc     #0                      ; (acarreo = 0: uno menos)
         sta     opc_c                   ; la fila: 0 guardar, 1 cargar, 2 menú
@@ -1018,6 +1027,9 @@ ssp_fila:
         lda     opc_tmp
         bne     :+
         inx
+:       cmp     #2
+        bne     :+
+        ldx     #16                     ; compatible
 :       jsr     txt_s
         jsr     cadm
         jmp     @cola
@@ -1125,7 +1137,7 @@ opc_guardar:
         clc
         adc     #$A5
         sta     OPC+16
-        lda     opc_ss                  ; +17 save states (0 o 1) y +18 su suma + $A5
+        lda     opc_ss                  ; +17 save states (0-2) y +18 su suma + $A5
         sta     OPC_SS
         clc
         adc     #$A5

@@ -313,7 +313,7 @@ fds_cargar:
         bpl     @m
         ; con «Save states» en Sí, su overlay encima de este (como gg.s: gg_lanzar); vuelve a lanzar.s. Un fallo no impide lanzar
         lda     OPC_SS
-        cmp     #2
+        cmp     #3
         bcs     @no
         tax
         adc     #$A5                    ; (acarreo = 0)

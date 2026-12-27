@@ -19,6 +19,7 @@ SS_MAP2   = $43D8               ; bytes 8-15 de los registros del mapper (versi�
 SS_COPIA  = $4230               ; la copia del espía: registros del juego que no salen por SS_MAP (144 bytes; VRC6, VRC7, N163,
 SS_COPIA_N = 144                ; MMC5 y FDS: tools/bios/ss_mapas.py)
 SS_PPU    = $43E0               ; t bajo, t alto, w|x, $2000, $2001
+SS_ESTADO = $43E5               ; bit 7 = el motor tiene el sondeo (modo compatible)
 SS_VER    = $43E6
 SS_FIRMA  = $43E7
 SS_MAP    = $43E8
@@ -26,6 +27,8 @@ SS_A      = $43F0
 SS_X      = $43F1
 SS_Y      = $43F2
 SS_S      = $43F3
+SS_MANDO  = $43F4               ; modo compatible: cada lectura del mando
+SS_COMPAT2 = $42C0              ; modo compatible: la segunda parte del programa (32 bytes)
 SS_ENTRA  = $43F5
 SS_SALE   = $43F6
 SS_CTL    = $43F7               ; bit 0 = vista de la fuente, bits 2-1 = banco de CHR-RAM (30, 28, 96 y 13), bit 3 = CHR prestada (512 KiB), bit 7 = al menú del OS

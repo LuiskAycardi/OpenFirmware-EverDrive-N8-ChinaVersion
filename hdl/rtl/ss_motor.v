@@ -52,13 +52,18 @@
 // 10. Fase 4b: el programa previo. Un programa de la M4K puede salir del modo SS ($43F6), escribir en el mapper y volver a
 //    entrar ($43F5): est sigue en SONDEO. En el gancho, fuera del modo SS, solo se puede escribir $4300-$43FF (el FDS tiene
 //    registros en $42xx).
+// 11. El sondeo (reg 144 bit 1 = 1; opción «Save states: Compatible»): para las consolas en las que el dato de $4016 no sale
+//    al bus y el motor no ve los botones (clónicas de un solo chip). Como hasta la v4: el NMI se engancha en cada fotograma
+//    (si el juego no está a mitad de leer el mando) y el programa del gancho lee el mando y escribe cada lectura en $43F4.
+//    $43F8 bit 7 = faltan lecturas: tras las cuatro primeras, solo si están Select o Start (todas las combinaciones llevan
+//    uno). El retraso es de unos 70 ciclos por fotograma. Con el bit 1 a 0 nada cambia.
 //
 // Mapa de $4200-$43FF (la M4K, 512 bytes; la CPU la lee en el gancho, en el modo SS y en el modo OS):
 //   $4200-$43BF  RAM: programas del gancho y de salida y lo que el OS quiera (escritura en el modo OS, en el gancho y
 //                en el modo SS)
 //   $43C0-$43DF  la APU espiada ($4000-$401F; solo valen $4000-$4017)
 //   $43E0 t[7:0]  $43E1 t[14:8]  $43E2 bit 7 = w, bits 2-0 = x  $43E3 $2000  $43E4 $2001
-//   $43E5 estado: bit 0 = modo SS, bits 2-1 = est, bit 3 = gancho armado, bit 4 = reg 144 bit 0
+//   $43E5 estado: bit 0 = modo SS, bits 2-1 = est, bit 3 = gancho armado, bit 4 = reg 144 bit 0, bit 7 = tiene el sondeo (11)
 //   $43E6 versión del motor (7)  $43E7 $A5   $43E8-$43EF y $43D8-$43DF registros del mapper
 //   $4230-$42BF los registros de sonido de expansión y otros del mapper (copia: el OS le pone los valores de encendido al
 //   lanzar)
@@ -78,7 +83,7 @@ module ss_motor (
     input  wire        cpu_rw,
     input  wire        os_mode,     // menú: el OS escribe la M4K; ningún gancho
     input  wire        mem_off,     // M2 parado (reset de la consola): todo a reposo
-    input  wire [7:0]  ss_cfg,      // reg 144: bit 0 = save states activos (bit 1: sin uso desde la v5)
+    input  wire [7:0]  ss_cfg,      // reg 144: bit 0 = save states activos, bit 1 = sondeo (11)
     input  wire [127:0] map_exp,    // registros del mapper: byte i = $43E8 + i (8-15: $43D8 + i - 8)
     input  wire        snd_we,      // fase 4a: el mapper escribe un registro de sonido en este ciclo (válido al bajar M2)
     input  wire [7:0]  snd_i,       //   su sitio en la copia ($4200 + snd_i; $30-$BF); el dato es cpu_d
@@ -139,11 +144,15 @@ module ss_motor (
 
     wire juego  = !os_mode && !ss_os && est == REPOSO;    // el juego corre: espías y lectura del mando
     // v5: el CPLD en el modo 00 en las lecturas de $4016 del juego (n8_top.v pone la condición del ciclo)
-    assign espia00 = juego && !mem_off && ss_cfg[0];
+    wire   sondea  = ss_cfg[1];
+    assign espia00 = juego && !mem_off && ss_cfg[0] && !sondea;
     wire mando_ok = (&calma) || (!pend && (n16 == 4'd0 || n16 == 4'd8) && (n17 == 4'd0 || n17 == 4'd8));
     // solo se engancha el NMI con una acción pendiente (la armó la lectura del mando del propio juego)
-    wire armado = ss_cfg[0] && !os_mode && !ss_os && mando_ok && accion != 8'd0;
+    wire armado = ss_cfg[0] && !os_mode && !ss_os && mando_ok && (sondea || accion != 8'd0);
     wire bit_mando = cpu_d[0] | cpu_d[1];
+    reg  [2:0]  nb;                 // sondeo: lecturas escritas en $43F4 (tras la octava, 0)
+    initial nb = 3'd0;
+    wire sigue = nb[2] && (nb[1:0] != 2'd0 || sh[1:0] != 2'd0);      // tras la cuarta, con Select o Start
     wire [7:0] pad_juego = {sh[6:0], bit_mando};
     // la lectura cortada en una dirección pulsada: las 5-7 leídas, a la izquierda, y el resto a 0
     // (sin mirar pend: Egger Land lee después las 8 de $4017, que lo borran; el strobe pone n16 a 0, así que no se repite)
@@ -161,7 +170,7 @@ module ss_motor (
             ss_os <= 1'b0;
             ctl   <= 8'd0;
             pend <= 1'b0; n16 <= 4'd0; n17 <= 4'd0;
-            accion <= 8'd0; oam_ok <= 1'b0; oam_dma <= 1'b0;
+            accion <= 8'd0; oam_ok <= 1'b0; oam_dma <= 1'b0; nb <= 3'd0;
         end else begin
             // ---- el gancho
             case (est)
@@ -169,6 +178,11 @@ module ss_motor (
                             est  <= VECTOR;
                             vhi  <= 1'b0;
                             vcnt <= 3'd0;
+                            nb   <= 3'd0;
+                            if (nb == 3'd4) begin       // el sondeo anterior se quedó en cuatro: sin Select ni Start
+                                pad_ant <= 8'd0;
+                                igual   <= 1'b0;
+                            end
                         end
                 // La lectura del vector puede repetirse y llevar en medio la lectura de la DMA del DMC (la CPU se para en
                 // una lectura, la repite y la DMA lee la muestra): se sigue en VECTOR, sirviendo $FFFA y $FFFB, hasta la
@@ -194,13 +208,13 @@ module ss_motor (
                     n17    <= 4'd0;
                 end else if (a_4016 && cpu_rw && n16 != 4'd8) begin
                     n16 <= n16 + 4'd1;
-                    sh  <= pad_juego;
+                    if (!sondea) sh <= pad_juego;
                     if (n16 == 4'd7) pend <= 1'b0;
                 end else if (a_4017 && cpu_rw && n17 != 4'd8) begin
                     n17 <= n17 + 4'd1;
                     if (n17 == 4'd7) pend <= 1'b0;
                 end
-                if (a_4016 && (wr ? corta : n16 == 4'd7)) begin
+                if (!sondea && a_4016 && (wr ? corta : n16 == 4'd7)) begin
                     pad_ant <= pad_nuevo;
                     igual   <= pad_nuevo == pad_ant;
                     if (accion == 8'd0) accion <= accion_de(pad_nuevo, pad_ant, igual);
@@ -208,6 +222,15 @@ module ss_motor (
             end
             // ---- el programa del gancho y el OS
             if ((est == SONDEO || ss_os || (est == VECTOR && vhi)) && a_m4k && wr) case (cpu_a[8:0])
+                9'h1F4: if (sondea) begin           // el sondeo: una lectura del mando
+                    sh <= pad_juego;
+                    nb <= nb + 3'd1;
+                    if (nb == 3'd7) begin
+                        pad_ant <= pad_juego;
+                        igual   <= pad_juego == pad_ant;
+                        accion  <= accion_de(pad_juego, pad_ant, igual);
+                    end
+                end
                 9'h1F5: ss_os <= 1'b1;
                 9'h1F6: begin ss_os <= 1'b0; ctl <= 8'd0; accion <= 8'd0; end
                 9'h1F7: if (ss_os) ctl <= cpu_d;
@@ -311,7 +334,7 @@ module ss_motor (
             4'h2: reg_q = {w, 4'd0, x};
             4'h3: reg_q = r2000;
             4'h4: reg_q = r2001;
-            4'h5: reg_q = {3'b011, ss_cfg[0], armado, est, ss_os};     // (bits 6-5: el espía siempre, desde la v5)
+            4'h5: reg_q = {3'b111, ss_cfg[0], armado, est, ss_os};     // (bits 6-5: el espía siempre, desde la v5)
             4'h6: reg_q = 8'h07;
             4'h7: reg_q = 8'hA5;
             default: reg_q = map_exp[{cpu_a[2:0], 3'b000} +: 8];
@@ -329,7 +352,7 @@ module ss_motor (
     assign vec_now = vec_lo || vec_hi;
     assign drive   = lee_m4k || vec_now;
     assign dout    = vec_lo ? 8'h00 : vec_hi ? SONDEO_HI :
-                     lee_accion ? accion :
+                     lee_accion ? {sigue, accion[6:0]} :
                      lee_reg ? reg_q : lee_exp2 ? exp2_q : lee_oam ? oam_q : q;
 
 endmodule

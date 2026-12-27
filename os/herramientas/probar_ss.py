@@ -1481,6 +1481,46 @@ comprobar(m.ganchos == g0 and not m.ss_os and (m.ram[0x12] - c0) & 0xFF == 16,
           f'sin el dato del mando: ningún gancho ni menú; el juego sigue ({m.ganchos - g0}, {(m.ram[0x12] - c0) & 0xFF})')
 Maquina.FPGA_VE_MANDO = None                   # de aquí en adelante, como el hardware
 
+# ================================================================== 8c. el modo compatible (N8OP +17 = 2) en una consola en la que la FPGA no ve los botones
+Maquina.FPGA_VE_MANDO = False
+m, _ = arrancar(img7, ss=2)
+lanzar(m, 'JUEGO')
+comprobar(m.fpga.get(144) == 3 and not m.cpld[9] & 8, f'compatible: reg 144 = 3 y el reg 9 sin el bit 3 ({m.fpga.get(144)}, {m.cpld[9]:02X})')
+m.correr(3000)
+fotogramas(m, 5)
+g0, c0, e0, sp = m.ganchos, m.ram[0x12], m.entradas, m.cpu.s
+fotogramas(m, 10)
+comprobar(m.ganchos == g0 + 10 and m.entradas == e0 and (m.ram[0x12] - c0) & 0xFF == 10 and m.cpu.s == sp,
+          f'compatible: gancho en cada NMI, sin entrar en el modo SS; el NMI del juego y la pila, bien ({m.ganchos - g0})')
+fotogramas(m, 5, 0x81)
+comprobar(m.ram[0x11] == 0x81 and m.entradas == e0, 'compatible: el juego lee su mando (A+Derecha)')
+fotogramas(m, 5, 0x10)
+comprobar(m.ram[0x11] == 0x10 and m.entradas == e0, 'compatible: Start solo no dispara (las ocho lecturas)')
+fotogramas(m, 3)
+m.ram[0x300] = 0x5C
+g12 = m.ram[0x12]
+pulsar(m, 0x14)
+comprobar(m.entradas > e0 and bloque_sd(m)[0x200 + 0x300] == 0x5C and not m.ss_os, 'compatible: Abajo+Start guarda en el .sst')
+e1 = m.entradas
+fotogramas(m, 6, 0x14)
+fotogramas(m, 3)
+e1 = m.entradas
+fotogramas(m, 5)
+m.ram[0x300] = 0x11
+pulsar(m, 0x18)
+comprobar(m.ram[0x300] == 0x5C and not m.ss_os and m.cpu.pc >= 0xC000, 'compatible: Arriba+Start carga')
+fotogramas(m, 5)
+e1 = m.entradas
+fotogramas(m, 1, 0x28)
+fotogramas(m, 4)
+comprobar(m.entradas == e1, 'compatible: un solo fotograma con la combinación no dispara')
+Maquina.FPGA_SONDEO = False
+m, _ = arrancar(img7, ss=2)
+lanzar(m, 'JUEGO')
+comprobar(m.fpga.get(144) == 1 and m.cpld[9] & 8, 'compatible con un RBF sin el sondeo: como «Activado»')
+Maquina.FPGA_SONDEO = True
+Maquina.FPGA_VE_MANDO = None
+
 # ================================================================== 9. N8 de NES: el dato de la APU no llega a la FPGA
 Maquina.NES_APU_CIEGA = True
 m, _ = arrancar(img7)

@@ -1548,3 +1548,18 @@ responden), 112, 156 y los cuatro NSF. Lo que el PC no enseña: que la PPU escri
 probado) y el RESET corto con el menú abierto. Si la
 FPGA no llegara a ver un RESET muy corto (en la NES M2 llega a pararse menos de 0,16 ms), el modo SS seguiría puesto y la CPU arrancaría en el mapa
 del OS, no en el del juego: tampoco ahí correría con los gráficos cambiados.
+
+## Modo «Compatible»: consolas en las que la FPGA no ve los botones (27-12-2026)
+Desde la v5 el motor arma el byte del mando con las lecturas de `$4016` del propio juego. En una consola clónica (Polystation) esas lecturas no
+llegan al cartucho: el `.sst` se crea al lanzar, pero ninguna combinación engancha el NMI. Una ROM de prueba lo enseñó (pulsadas las tres, `$FFFA`
+sigue siendo el del juego).
+- **Opción**: Save states tiene un tercer valor, «Compatible» (`N8OP +17` = 2). «Activado» no cambia.
+- **Reg 144 bit 1 (`sondea`)**: el NMI se engancha en cada fotograma (si el juego no está a mitad de leer el mando), sin poner el CPLD en el modo 00
+  ni el bit 3 del reg 9. Las lecturas del juego no cuentan. Con el bit a 0 el motor hace lo mismo que antes.
+- **Programa**: en `$4200` (46 bytes) lee A, B, Select y Start y escribe cada lectura en `$43F4`; `$43F8` bit 7 dice si faltan lecturas (solo con
+  Select o Start). Las otras cuatro, y la entrada en el modo SS, en `$42C0` (32 bytes). Unos 70 ciclos por fotograma sin combinación.
+- **`$43E5` bit 7** = el RBF tiene el sondeo. La versión del motor sigue siendo la 7: el OS y los RBF nuevos y viejos se pueden mezclar.
+- **Límites**: vuelve el retraso de antes de la v5 (issues #32, #34 y #36), solo en este modo; y en una N8 de NES no se copia el sonido de la APU.
+- **Quartus** (con el código del fork, que añade otros mappers): 100, 76 %; 101, 82 %; 102, 85 %; 103, 60 %; 104, 84 %; 105, 82 %; 106, 86 %; 254, 80 %. Ninguna
+  holgura negativa.
+- **Prueba**: `tb_ss_motor` (sección del modo compatible) y `probar_ss.py` 8c. En la Polystation, guardar, cargar y el menú, bien.
