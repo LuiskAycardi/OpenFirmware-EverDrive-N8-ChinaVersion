@@ -258,18 +258,39 @@ motor:
         ; de $4016 a la FPGA con el bit 3 del reg 9 (como el v13 de fábrica con save states) y el modo 00 que el motor
         ; pide en esas lecturas (medido en la NES y la Famicom el 21-12-2026). El reg 9 vuelve a $01 al volver al OS
         ; (arranque.s). Reg 144 = 1: save states activos.
+        lda     OPC_SS                  ; compatible, si el RBF tiene el sondeo ($43E5 bit 7)
+        cmp     #2
+        bne     :+
+        bit     SS_ESTADO
+        bmi     @compat
+:
         lda     #9
         sta     REG_SEL
         lda     REG_DAT
         ora     #%00001000
         sta     REG_DAT
         lda     #1
+@activa:
         ldx     #144
         stx     REG_SEL
         sta     REG_DAT
         lda     #0
         sta     REG_SEL
 @mal:   rts
+; Compatible (N8OP +17 = 2): el programa que lee el mando ($43F4) en cada fotograma, en vez del otro; reg 144 = 3 y el reg 9 como estaba.
+@compat:
+        ldx     #compat1_fin - compat1_ini - 1
+@c1:    lda     compat1_ini,x
+        sta     SS_SONDEO,x
+        dex
+        bpl     @c1
+        ldx     #compat2_fin - compat2_ini - 1
+@c2:    lda     compat2_ini,x
+        sta     SS_COMPAT2,x
+        dex
+        bpl     @c2
+        lda     #3
+        bne     @activa
 
 ; El programa del gancho ($4200 en la M4K). El motor solo engancha el NMI cuando ya vio una combinación en las lecturas
 ; del mando del juego, así que lo normal es entrar; sin acción (por si acaso) sigue al NMI del juego.
@@ -286,6 +307,49 @@ sondeo_ini:
         jmp     ss_entrada
         .reloc
 sondeo_fin:
+
+; El del modo compatible, como hasta el motor v4 (unos 70 ciclos por fotograma): lee A, B, Select y Start y, solo si están
+; Select o Start (el bit 7 de SS_ACCION: faltan lecturas), los otros cuatro. Está partido: entre medias va SS_COPIA.
+.macro lee_mando
+        lda     $4016
+        sta     SS_MANDO
+.endmacro
+compat1_ini:
+        .org    SS_SONDEO
+        pha
+        lda     #1
+        sta     $4016
+        lsr
+        sta     $4016
+        lee_mando
+        lee_mando
+        lee_mando
+        lee_mando
+        lda     SS_ACCION
+        bpl     compat_nmi
+        jmp     SS_COMPAT2
+compat_nmi:
+        pla
+        jmp     ($FFFA)
+        .assert * <= SS_COPIA, error, "el sondeo pisa SS_COPIA"
+        .reloc
+compat1_fin:
+compat2_ini:
+        .org    SS_COMPAT2
+@mas:   lee_mando
+        lda     SS_ACCION
+        bmi     @mas
+        bne     @entra
+        jmp     compat_nmi
+@entra: stx     SS_X
+        sty     SS_Y
+        pla
+        sta     SS_A
+        sta     SS_ENTRA
+        jmp     ss_entrada
+        .assert * <= SS_PAL, error, "el sondeo pisa SS_PAL"
+        .reloc
+compat2_fin:
 
 salida_ini:
         .org    SS_SALIDA

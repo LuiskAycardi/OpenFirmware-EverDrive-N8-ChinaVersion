@@ -165,8 +165,8 @@ gg_lanzar:
         sta     REG_DAT
 .endif
         jsr     gg_aplicar
-        lda     OPC_SS
-        cmp     #2
+        lda     OPC_SS                  ; (1, o 2 = compatible: ss.s, motor)
+        cmp     #3
         bcs     @no
         tax
         adc     #$A5                    ; (acarreo = 0)
