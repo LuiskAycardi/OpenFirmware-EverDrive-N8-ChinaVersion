@@ -13,6 +13,8 @@
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
 module mapper_iremh3001 (
+    input  wire        pausa,      // save states: modo SS: el contador de IRQ quieto
+    output wire [119:0] sst,        // save states (ss_motor.v): los registros tal como el OS los repone (tools/bios/ss_mapas.py)
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
@@ -74,7 +76,7 @@ module mapper_iremh3001 (
                     default: ;
                 endcase
             end
-            if (t_en) begin
+            if (t_en && !pausa) begin
                 t_cnt = t_cnt - 16'd1;
                 if (t_cnt == 16'd0) begin t_en = 1'b0; t_pend = 1'b1; end
             end
@@ -110,5 +112,7 @@ module mapper_iremh3001 (
     assign chr_wr    = cfg[7] && !ppu_wr_n && !ppu_a[13];
     assign ciram_en  = ppu_a[13];
     assign ciram_a10 = mir_h ? ppu_a[11] : ppu_a[10];
+
+    assign sst = {c7, c6, c5, c4, c3, c2, c1, c0, cnt, latch, 2'd0, p2, irq_en, 1'b0, p1, mir_h, 1'b0, p0};
 
 endmodule

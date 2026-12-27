@@ -5,7 +5,7 @@ BIOS del cartucho lee de la tarjeta sale de este repositorio (nada de Krikzz).
   SD/EDFC/OS.BIN              el OS propio (os/build/OS.BIN)
   SD/EDFC/OSX.BIN             sus overlays de más: multijuego y COOLBOY (os/build/OSX.BIN, 1.3.0.59)
   SD/EDFC/NSFPLAY.BIN         el reproductor NSF (os/build/NSFPLAY.BIN): el OS lo copia a la SRAM al abrir un .nsf
-  SD/EDFC/LANG.BIN            los idiomas del OS (os/build/LANG.BIN): inglés, español y portugués de Brasil. Sin él el OS
+  SD/EDFC/LANG.BIN            los idiomas del OS (os/build/LANG.BIN): inglés, español, portugués de Brasil, alemán, francés, polaco y ruso. Sin él el OS
                               va en inglés (el inglés está dentro de OS.BIN) y avisa si el idioma guardado es otro
   SD/EDFC/MAPS/255.RBF        el RBF del modo OS (hdl/out/255.RBF), el que la BIOS carga al encender
   SD/EDFC/MAPS/100-106.RBF    los mappers (hdl/out)
@@ -81,23 +81,24 @@ def main():
 
     os_bin = ROOT / "os/build/OS.BIN"
     lang_bin = ROOT / "os/build/LANG.BIN"
-    fuentes = list((ROOT / "os/src").iterdir()) + [ROOT / "os/n8os.cfg", ROOT / "os/Makefile", ROOT / "os/textos.json",
+    fuentes = list((ROOT / "os/src").iterdir()) + [ROOT / "os/n8os.cfg", ROOT / "os/Makefile", ROOT / "os/herramientas/ovl_textos.py",
+                                                    ROOT / "os/textos.json", ROOT / "os/herramientas/ss_textos.py",
                                                     ROOT / "os/herramientas/fuente.py", ROOT / "os/herramientas/textos.py"]
     ultima = max(p.stat().st_mtime for p in fuentes)
     if not os_bin.exists() or os_bin.stat().st_mtime < ultima:
         sys.exit(f"{os_bin} falta o es más antiguo que sus fuentes: make -C os")
     # LANG.BIN solo depende de los textos y de sus herramientas (make no lo rehace si cambia el código del OS)
-    ultima_lang = max(p.stat().st_mtime for p in fuentes[-3:])
+    ultima_lang = max(p.stat().st_mtime for p in fuentes[-5:])
     if not lang_bin.exists() or lang_bin.stat().st_mtime < ultima_lang:
         sys.exit(f"{lang_bin} falta o es más antiguo que sus fuentes: make -C os")
     if os_bin.stat().st_size != 0xE000:
         sys.exit(f"{os_bin} mide {os_bin.stat().st_size} bytes y tendría que medir 57344 (24 KiB de overlays y 32 KiB de imagen)")
     (stage / "SD/EDFC/OS.BIN").write_bytes(os_bin.read_bytes())
-    osx_bin = ROOT / "os/build/OSX.BIN"                                 # las ranuras $80-$82 (multijuego, COOLBOY, Jim Power)
-    if not osx_bin.exists() or osx_bin.stat().st_mtime < os_bin.stat().st_mtime - 5 or osx_bin.stat().st_size != 0x3000:
-        sys.exit(f"{osx_bin} falta, es de otra compilación o no mide 12288 bytes: make -C os")
+    osx_bin = ROOT / "os/build/OSX.BIN"                                 # las ranuras $80-$83 (multijuego, COOLBOY, Jim Power, UNIF)
+    if not osx_bin.exists() or osx_bin.stat().st_mtime < os_bin.stat().st_mtime - 5 or osx_bin.stat().st_size != 0x4000:
+        sys.exit(f"{osx_bin} falta, es de otra compilación o no mide 16384 bytes: make -C os")
     (stage / "SD/EDFC/OSX.BIN").write_bytes(osx_bin.read_bytes())
-    (stage / "SD/EDFC/LANG.BIN").write_bytes(lang_bin.read_bytes())    # EDFC/LANG.BIN: español y portugués (y el inglés)
+    (stage / "SD/EDFC/LANG.BIN").write_bytes(lang_bin.read_bytes())    # EDFC/LANG.BIN: los siete idiomas
     nsf_bin = ROOT / "os/build/NSFPLAY.BIN"                             # el reproductor NSF (os/nsf)
     ultima_nsf = max(p.stat().st_mtime for p in list((ROOT / "os/nsf").iterdir()) + [ROOT / "os/herramientas/fuente.py"])
     if not nsf_bin.exists() or nsf_bin.stat().st_mtime < ultima_nsf:

@@ -30,7 +30,10 @@ module mapper_daou156 (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    input  wire        repon,       // save states: escribe un programa de la M4K (ss_motor.v)
+    input  wire        gancho,
+    output wire [87:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     reg [7:0] lo0, lo1, lo2, lo3, lo4, lo5, lo6, lo7;
@@ -54,7 +57,7 @@ module mapper_daou156 (
                 5'h08: lo4 <= cpu_d; 5'h09: lo5 <= cpu_d; 5'h0A: lo6 <= cpu_d; 5'h0B: lo7 <= cpu_d;
                 5'h0C: hi4 <= cpu_d[0]; 5'h0D: hi5 <= cpu_d[0]; 5'h0E: hi6 <= cpu_d[0]; 5'h0F: hi7 <= cpu_d[0];
                 5'h10: prg <= cpu_d[4:0];
-                5'h14: mir <= {1'b0, cpu_d[0]};
+                5'h14: mir <= {cpu_d[1] && repon, cpu_d[0]};   // (2, el del arranque, solo lo pone la M4K)
                 default: ;
             endcase
         end
@@ -80,5 +83,7 @@ module mapper_daou156 (
     assign ciram_en  = ppu_a[13];
     assign irq = 1'b0;
     assign ciram_a10 = (mir == 2'd0) ? ppu_a[10] : (mir == 2'd1) ? ppu_a[11] : 1'b0;
+
+    assign sst = {6'd0, mir, 3'd0, prg, hi7, hi6, hi5, hi4, hi3, hi2, hi1, hi0, lo7, lo6, lo5, lo4, lo3, lo2, lo1, lo0};
 
 endmodule

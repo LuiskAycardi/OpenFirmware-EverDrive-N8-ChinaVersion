@@ -8,6 +8,7 @@
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
 module mapper_vrc1 (
+    output wire [47:0] sst,        // save states (ss_motor.v): los registros tal como el OS los repone (tools/bios/ss_mapas.py)
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
@@ -76,5 +77,7 @@ module mapper_vrc1 (
     assign ciram_en  = ppu_a[13];
     assign irq = 1'b0;
     assign ciram_a10 = mir_h ? ppu_a[11] : ppu_a[10];
+
+    assign sst = {4'd0, ch1[3:0], 4'd0, ch0[3:0], 5'd0, ch1[4], ch0[4], mir_h, 2'd0, p2, 2'd0, p1, 2'd0, p0};
 
 endmodule

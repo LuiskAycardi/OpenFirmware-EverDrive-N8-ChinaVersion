@@ -46,7 +46,8 @@ module mapper_pirate (
     output wire [7:0]  cpu_doe,
     input  wire [7:0]  ppu_din,
     output wire [7:0]  ppu_dout,
-    output wire [7:0]  ppu_doe
+    output wire [7:0]  ppu_doe,
+    output wire [23:0] sst         // save states (tools/bios/ss_mapas.py)
 );
     wire m59 = map_id == 8'd59, m83 = map_id == 8'd83, m253 = map_id == 8'd253;
     wire [15:0] addr = {!romsel_n, cpu_a};
@@ -225,4 +226,8 @@ module mapper_pirate (
     end
     assign ppu_dout = cq;
     assign ppu_doe  = (ram253 && !ppu_rd_n) ? 8'hFF : 8'h00;
+    // 59: 1 la dirección (A7-A0). A8 no se guarda: con él a 1 la CPU lee los interruptores en vez de la ROM, también el vector
+    // del NMI, así que el gancho siempre lo encuentra a 0.
+    assign sst = {8'd0, l59[7:0], 8'd0};
+
 endmodule

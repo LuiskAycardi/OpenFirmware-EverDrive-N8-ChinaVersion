@@ -1,14 +1,14 @@
 ; ss_res.s — save states (docs/save-states-diseno.md), parte 2 de 2: instalar al lanzar y el código residente que corre en
 ; mitad del juego. GPL-3.0-or-later, código propio.
 ;
-; Overlay 5 (segmentos SSOVL2 y, para copiar, SSRES): ss.s (overlay 4) lo encadena al acabar de preparar. `instalar`:
+; Overlay 5 (segmentos SSOVL2 y, para copiar, SSRES): ss.s (overlay 2) lo encadena al acabar de preparar. `instalar`:
 ;   1. copia el código residente (SSRES) a la zona de trabajo de la imagen del OS ($D600; la rehace el menú al volver): así
-;      puede cambiar el banco de la ventana $6000 mientras corre; y detrás los textos del idioma del menú (ss_textos.py);
+;      puede cambiar el banco de la ventana $6000 mientras corre; y detrás los textos del idioma del menú (ss_textos.py; los que no son en inglés, de EDFC/LANG.BIN);
 ;   2. invalida la copia sin archivo de la zona B (es de otro lanzamiento).
-; (El sondeo, la salida y el gancho los pone ss.s antes: fase 3.)
+; (El programa del gancho, la salida y el reg 144 los pone ss.s antes.)
 ;
-; En el juego, en la NES el sondeo (en la M4K) lee el mando en cada NMI; en la Famicom el motor lo ve en las lecturas del
-; propio juego y solo engancha el NMI con acción (fase 3). Con una de las tres combinaciones (segundo fotograma seguido)
+; En el juego el motor (v5) lee el mando en las lecturas del propio juego y solo engancha el NMI con acción. Con una de las
+; tres combinaciones (segunda lectura seguida)
 ; entra en el modo SS (mapa del OS, CPLD en 11, el mapper del juego no ve las escrituras, CHR y nametables lineales) y salta a
 ; ss_entrada. Con la pantalla apagada:
 ;   - captura el estado de ahora en la zona A (bancos 9-11; sin usar la RAM de la consola hasta tenerla copiada): RAM, OAM,
@@ -19,24 +19,30 @@
 ;   - acción 3 (menú): el menú dentro del juego (texto con la fuente del OS: la FPGA la sirve del banco 127 con $43F7 bit 0):
 ;     guardar en la ranura N, cargar la ranura N, volver al juego, volver al menú del OS (FPGA al modo OS y el vector RESET);
 ;   - un mensaje de una línea ~0,7 s, espera (hasta 2 s) a que se suelten los botones y restaura entero: la zona B si se cargó (con las escrituras del mapper en el programa de
-;     salida) o la A (el mapper no se toca: no vio nada). Al final, sin usar ya la RAM, espera el VBlank, escribe $2000, el
-;     scroll y $2001, pone S y salta al programa de salida de la M4K: sale del modo SS, las escrituras del mapper, A, X, Y y
+;     salida) o la A (el mapper no se toca: no vio nada). Al final, sin usar ya la RAM, escribe $2000 y el
+;     scroll, espera el NMI siguiente (sin leer $2002: issue #44), escribe $2001, pone S y salta al programa de salida de la M4K: sale del modo SS, las escrituras del mapper, A, X, Y y
 ;     jmp ($FFFA): el NMI del juego, que acaba con el RTI al punto guardado.
 ;
 ; Bloque (= sectores 0-47 de la ranura en el archivo; en la PRG-RAM, banco base + sector / 16; base 9 = A, 5 = B):
 ;   base   $6000 cabecera (sector 0): +0 "N8ST", +4 versión (2), +5 mapper, +6 byte 8 NES 2.0, +7 cfg (reg 134), +8 CHR de
 ;                8 KiB (0 = CHR-RAM), +9 PRG de 16 KiB, +10 sesión, +11 1 = la APU espiada vale, +16 A, +17 X, +18 Y, +19 S,
 ;                +20/+21 t de la PPU, +22 w (bit 7) y x, +23 $2000, +24 $2001, +32 paleta (32), +64 APU $4000-$401F (32,
-;                espiada), +96 registros del mapper (16)
+;                espiada), +96 registros del mapper (16), +112 la copia del espía (144: $4230-$42BF de la M4K;
+;                VRC6, VRC7, N163, MMC5 y FDS)
 ;          $6100 OAM (256)   $6200 RAM de la consola (2 KiB)   $6A00 nametables (2 KiB, las dos páginas de la CIRAM)
-;   base+1 CHR-RAM (8 KiB)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
+;          $7200 ExRAM del MMC5 (1 KiB) o la EEPROM del Bandai (16, 157 y 159: 512 bytes, ss_prog.s); otros: nada
+;   base+1 CHR-RAM (8 KiB; en el MMC5, el banco alto de la PRG-RAM, 4-7)   base+2 PRG-RAM del juego (8 KiB, la del banco 0)
 
         .setcpu "6502"
         .include "os.inc"
         .include "ss.inc"
+        .include "textos_ids.inc"
 
         .import sd_iniciar, sd_leer_sector, sd_escribir_sector
-        .importzp sd_lba, sd_ptr, pp
+        .importzp sd_lba, sd_ptr, pp, nombre
+        .import sector, fat_error
+        .import ovl_cargar, prog_poner, prog_exram, prog_fuente
+        .import lang_sector, prog_glifos
         .import idioma_cargado, opc_bits, temas
         .import __SSRES_LOAD__, __SSRES_RUN__, __SSRES_SIZE__
 
@@ -46,6 +52,7 @@ REGS_TAM  = 96
 OAMB      = $6100
 RAMB      = $6200
 NTB       = $6A00
+EXB       = $7200               ; la ExRAM del MMC5 (1 KiB)
 VAL       = $7E00               ; banco 9 (sector 15 de A, sin uso): el sector 0 de una ranura, para comprobarlo
 ESPERA    = 42                  ; fotogramas con el mensaje (~0,7 s)
 NT0       = $2000
@@ -65,12 +72,8 @@ P_B       = $40
 P_START   = $10
 
 .macro banco b                  ; la ventana $6000 en el banco b (y REG_SEL otra vez en el dato SPI)
-        lda     #REG_RAM
-        sta     REG_SEL
         lda     #b
-        sta     REG_DAT
-        lda     #0
-        sta     REG_SEL
+        jsr     poner_banco
 .endmacro
 
 .macro banco_a                  ; la ventana $6000 en el banco A (registro)
@@ -108,14 +111,10 @@ instalar:
         inc     sd_ptr+1
         dex
         bne     @c
-        ; los textos del idioma del menú (0 inglés, 1 español, 2 portugués; otro valor, inglés)
-        ldx     idioma_cargado
-        cpx     #3
-        bcc     :+
-        ldx     #0
-:       lda     txt_lo,x
+        ; los textos en inglés; con otro idioma en el menú, detrás, los suyos de LANG.BIN
+        lda     #<ss_txt_en
         sta     pp
-        lda     txt_hi,x
+        lda     #>ss_txt_en
         sta     pp+1
         ldy     #0
 @t:     lda     (pp),y
@@ -128,6 +127,7 @@ instalar:
         iny
         cpy     #SS_TXT_MAX - 256
         bcc     @t2
+        jsr     otro_idioma
         ; los cuatro colores del tema del menú del OS (principal.s: temas; opc_bits bits 2-3)
         lda     opc_bits
         and     #%1100
@@ -139,24 +139,103 @@ instalar:
         iny
         cpy     #4
         bne     @tm
+        ldx     #0                      ; ¿sin los mensajes de guardar y cargar? (opciones.s)
+        lda     OPC_SS_MSJ
+        cmp     #1
+        bne     :+
+        lda     OPC_SS_MSJ + 1
+        cmp     #1 + $A5
+        bne     :+
+        inx
+:       stx     sin_msj
         ; la copia de la zona B no vale (es de otro lanzamiento): desde el residente (el overlay corre en el banco 8)
         jsr     r_invalidar
-        rts                             ; (el sondeo, la salida y el gancho los pone ss.s, overlay 4)
+        ; el overlay 4 en el banco 8: ahí se quedan durante el juego los programas de reposición (ss_prog.s). Si no se
+        ; puede leer, este lanzamiento va sin save states.
+        jmp     r_programas             ; (el programa del gancho, la salida y el reg 144 los pone ss.s, overlay 2)
 
-txt_lo: .byte   <ss_txt_en, <ss_txt_es, <ss_txt_pt
-txt_hi: .byte   >ss_txt_en, >ss_txt_es, >ss_txt_pt
+; Los textos del idioma del menú, si no es el inglés: un sector por idioma en EDFC/LANG.BIN, detrás de los bloques (textos.py). Si no
+; se pueden leer, se quedan en inglés.
+otro_idioma:
+        lda     idioma_cargado
+        beq     @r                      ; (0: inglés; $FF: a medio copiar)
+        cmp     #IDIOMAS
+        bcs     @r
+        adc     #LG_SS                  ; (acarreo = 0) su sector
+        jsr     lang_sector
+        bcs     @mal
+        lda     sector                  ; (el primer texto va justo detrás de la tabla: el sector es de verdad el de los textos)
+        cmp     #2 * SS_TXT_N
+        bne     @r
+        ldy     #0
+@c:     lda     sector,y
+        sta     textos,y
+        iny
+        bne     @c
+@c2:    lda     sector+256,y
+        sta     textos+256,y
+        iny
+        cpy     #SS_TXT_MAX - 256
+        bcc     @c2
+@r:     rts
+@mal:   lda     #0                      ; (que no quede como un error de la tarjeta)
+        sta     fat_error
+        rts
 
 ; ================================================================================================ residente ($D600)
         .segment "SSRES"
 
 r_invalidar:
         banco   B_B
-        lda     #0
         sta     HDR
         banco   8
         rts
 
-; ---- entrada desde el sondeo: modo SS, la pila del juego con el NMI dentro, X e Y en la M4K, A en $43F0
+poner_banco:                            ; la ventana $6000 en el banco A (X e Y no cambian; A = 0)
+        pha
+        lda     #REG_RAM
+        sta     REG_SEL
+        pla
+        sta     REG_DAT
+        lda     #0
+        sta     REG_SEL
+        rts
+
+r_programas:                            ; (en el residente: pisa el overlay 5, desde donde se llama)
+        lda     #OVL_SS
+        jsr     ovl_cargar
+        bcs     :+
+        jmp     prog_glifos             ; los glifos altos de los textos del idioma (ss_prog.s)
+:       lda     #144
+        sta     REG_SEL
+        lda     #0
+        sta     REG_DAT
+        sta     REG_SEL
+        rts
+
+; Z = 1: mapper con la RAM grande (MMC5, FDS, 176, 30, 28 y 96): ranuras de 96 sectores, con los bancos 1-3 de la PRG-RAM detrás. (Los
+; tres últimos no tienen PRG-RAM: por ahí pasan los otros 24 KiB de su CHR-RAM, chr_extra.)
+es_grande:
+        jsr     es_chr32
+        beq     :+
+        cmp     #5
+        beq     :+
+        cmp     #176
+        beq     :+
+        cmp     #254
+:       rts
+
+; Z = 1: mapper con 32 KiB de CHR-RAM. Deja A = el mapper.
+es_chr32:
+        lda     r_reg+9
+        cmp     #30
+        beq     :+
+        cmp     #28
+        beq     :+
+        cmp     #96
+:       rts
+
+; ---- entrada desde el programa del gancho: modo SS, la pila del juego con el NMI dentro, X e Y en la M4K, A en $43F0
 ss_entrada:
         .export ss_entrada
         tsx
@@ -202,8 +281,10 @@ ss_entrada:
         ldx     #$FF                    ; desde aquí la RAM de la consola es nuestra
         txs
         jsr     leer_reg
+        lda     SS_ACCION               ; (antes de capturar: el programa que saca la ExRAM del MMC5 sale del modo SS y la borra)
+        sta     msg
         jsr     capturar
-        lda     SS_ACCION
+        lda     msg
         cmp     #2
         beq     @cargar
         bcs     @menu
@@ -216,6 +297,8 @@ ss_entrada:
 
 ; ---- la captura: el estado de ahora en la zona A (la OAM y la RAM ya están)
 capturar:
+        lda     #0
+        sta     pon_mapa
         banco   B_A
         bit     SS_OAM+1                ; fase 3: la OAM de la página de su última DMA (en la RAM ya copiada): $2004 no se
         bpl     @sin_oam                ; puede leer antes de la PPU G (Famicom antigua, clónicas)
@@ -263,6 +346,11 @@ capturar:
         sta     H_REGS+48,x
         dex
         bpl     @apu
+        ldx     #SS_COPIA_N             ; la copia del espía (la FPGA la llena con las escrituras del juego)
+@snd:   lda     SS_COPIA - 1,x
+        sta     HDR+112 - 1,x
+        dex
+        bne     @snd
         ldx     #7
 @map:   lda     SS_MAP,x
         sta     H_REGS+80,x
@@ -298,7 +386,10 @@ capturar:
         ldx     #>NTB
         ldy     #8
         jsr     vram_leer
-        lda     r_reg+12                ; CHR de 8 KiB = 0: CHR-RAM
+        lda     #B_A + 2
+        clc
+        jsr     nt_extra
+        jsr     hay_chr_ram
         bne     @sin_chr
         banco   B_A + 1
         lda     #$00
@@ -306,6 +397,35 @@ capturar:
         ldy     #32
         jsr     vram_leer
 @sin_chr:
+        banco   8                       ; la memoria del cartucho (la ExRAM del MMC5, la EEPROM del Bandai), por la RAM de la
+        jsr     prog_exram              ; consola (ya copiada), a los sectores 9 y 10 (en los demás mappers no significan nada)
+        banco   B_A
+        ldx     #0
+@ex:    lda     $0300,x
+        sta     EXB,x
+        lda     $0400,x
+        sta     EXB+$100,x
+        lda     $0500,x
+        sta     EXB+$200,x
+        lda     $0600,x
+        sta     EXB+$300,x
+        inx
+        bne     @ex
+        jsr     con_b_alto
+        bne     @sin_ex
+        lda     #B_A + 1                ; y en el MMC5 el banco alto de la PRG-RAM (el segundo chip de las ETROM: Uncharted Waters) al sitio de
+        sta     cp_db                   ; la CHR-RAM, que con el MMC5 no hay (ss.s; con 512 KiB de CHR-ROM va ahí la prestada)
+        lda     #$60
+        sta     cp_dp
+        lda     #<(SS_COPIA + $23)      ; $5113
+        sta     pp
+        lda     #>(SS_COPIA + $23)
+        sta     pp+1
+        jsr     banco_alto
+        ldx     #$60
+        ldy     #32
+        jsr     copiar
+@sin_ex:
         banco   B_A
         ldx     #3
 @f:     lda     firma_bloque,x
@@ -319,7 +439,13 @@ guardar:
         lda     r_reg+16
         sta     msg_n
         lda     r_reg+4                 ; ¿hay archivo?
-        beq     @solo_ram
+        bne     :+
+        jsr     es_grande               ; (la RAM grande no cabe en la zona B)
+        beq     @err
+        bne     @solo_ram
+:
+        clc
+        jsr     chr_extra
         lda     #B_A
         sta     area
         jsr     sd_iniciar
@@ -332,8 +458,15 @@ guardar:
         ldx     s_i
         inx
         cpx     #SECTORES
+        bne     :+
+        jsr     es_grande               ; detrás, los bancos 1-3 (sector 48 = 3 x 16: banco 3 + $FE = 1)
+        bne     @hecho
+        ldx     #$FE
+        stx     area
+        ldx     #SECTORES
+:       cpx     #SECT_GRANDE
         bne     @e
-        lda     #ST_GUARDADO
+@hecho: lda     #ST_GUARDADO
         bne     @msg
 @err:   lda     #ST_ERROR_SD
         ldx     #$FF
@@ -341,9 +474,20 @@ guardar:
         bne     @msg
 @solo_ram:                              ; la zona A a la B: 24 KiB
         lda     #B_A
+        ldx     #B_B
+        jsr     copiar_zona
+        lda     #$FF
+        sta     msg_n
+        lda     #ST_SOLO_RAM
+@msg:   sta     msg
+        rts
+
+; Una zona entera (24 KiB) del banco A al banco X.
+copiar_zona:
         sta     cp_sb2
-        lda     #B_B
-        sta     cp_db
+        stx     cp_db
+        ldy     #3
+        sty     cp_z
 @b:     lda     #$60
         sta     cp_dp
         lda     cp_sb2
@@ -352,13 +496,41 @@ guardar:
         jsr     copiar
         inc     cp_sb2
         inc     cp_db
-        lda     cp_db
-        cmp     #B_B + 3
+        dec     cp_z
         bne     @b
-        lda     #$FF
-        sta     msg_n
-        lda     #ST_SOLO_RAM
-@msg:   sta     msg
+        rts
+
+; Z = 1: MMC5 con su banco alto en el bloque. Con 512 KiB de CHR-ROM no: ese sitio es de la CHR prestada. El único juego comercial así, Metal
+; Slader Glory, solo tiene los 8 KiB del banco 0 (medido en Mesen2: nunca pone RAM en $8000-$DFFF y $5113 es siempre $80).
+con_b_alto:
+        lda     r_reg+12
+        cmp     #64
+        beq     @no
+        lda     r_reg+9
+        cmp     #5
+        rts
+@no:    lsr                             ; (64 / 2: Z = 0)
+        rts
+
+; MMC5: el banco alto (4-7) de la PRG-RAM que el juego tiene puesto, según $5113-$5116 (en pp: la copia del espía o la del
+; bloque). En las placas ETROM es el segundo chip, de 8 KiB, repetido del 4 al 7: Uncharted Waters usa el 5. Si no hay, el 4.
+banco_alto:
+        ldy     #0
+@b:     lda     (pp),y
+        tax
+        and     #4
+        beq     @no
+        cpy     #0                      ; ($5113 es siempre RAM; $5114-$5116, solo con el bit 7 a 0)
+        beq     @si
+        txa
+        bpl     @si
+@no:    iny
+        cpy     #4
+        bne     @b
+        lda     #4
+        rts
+@si:    txa
+        and     #7
         rts
 
 ; ---- cargar la ranura actual a la zona B. Deja el mensaje y area = la zona que se restaura (B si se cargó; si no, A).
@@ -368,8 +540,12 @@ cargar:
         lda     #B_A
         sta     area_rest
         lda     r_reg+4
-        beq     @sin_archivo
-        jsr     sd_iniciar
+        bne     @archivo
+        jsr     es_grande
+        bne     :+
+        jmp     @err
+:       jmp     @sin_archivo
+@archivo:       jsr     sd_iniciar
         bcs     @err
         lda     #B_B
         sta     area
@@ -389,16 +565,34 @@ cargar:
         inx
         cpx     #SECTORES
         bne     @l
+        jsr     es_grande               ; los bancos 1-3: primero, todos al 4 (restaurar lo repone), para ver que se leen; luego, a su sitio
+        bne     @cargado
+        lda     #4
+        jsr     leer_bancos
+        bcs     @err
+        lda     #0
+        jsr     leer_bancos
+        bcs     @err
+        jsr     con_b_alto              ; MMC5: la zona B (bancos 5-7) es también el segundo chip del juego: se restaura desde la A
+        bne     @cargado
+        lda     #B_B
+        ldx     #B_A
+        jsr     copiar_zona
+        ldx     #B_A
+        lda     #ST_CARGADO
+        bne     @bien_a
+@cargado:
         lda     #ST_CARGADO
 @bien:  ldx     #B_B
+@bien_a:
         stx     area_rest
         sta     msg
+        inc     pon_mapa
         rts
 @vacia: lda     #ST_NADA
         sta     msg
         rts
-@err:   banco   B_B                     ; a medias: B no vale
-        lda     #0
+@err:   banco   B_B                     ; a medias: B no vale (banco deja A = 0)
         sta     HDR
         lda     #$FF
         sta     msg_n
@@ -420,6 +614,26 @@ cargar:
 @nada:  lda     #ST_NADA_RAM
         sta     msg
         rts
+
+; Los sectores 48-95 de la ranura a los bancos 1-3 (A = 0) o todos al banco A. Acarreo = 1: error.
+leer_bancos:
+        sta     m_i
+        lda     #$FE
+        sta     area
+        ldx     #SECTORES
+@l:     stx     s_i
+        jsr     sector_ptr
+        lda     m_i
+        beq     :+
+        banco_a
+:       jsr     sd_leer_sector
+        bcs     @r
+        ldx     s_i
+        inx
+        cpx     #SECT_GRANDE
+        bcc     @l
+        clc
+@r:     rts
 
 ; A = banco de una cabecera en $6000 (VAL con A = $80 + 9: en $7E00 del banco 9). Acarreo = 0 si es un bloque de la versión 2
 ; de este juego (firma, mapper, byte 8, cfg, CHR y PRG). Deja la ventana en ese banco.
@@ -477,6 +691,12 @@ sector_ptr:
         sta     s_t
         asl                             ; x 32
         adc     s_t                     ; x 48 (acarreo = 0: como mucho 3 x 48 = 144)
+        sta     s_t
+        jsr     es_grande
+        bne     :+
+        asl     s_t                     ; x 96 (como mucho, la ranura 1)
+:       lda     s_t
+        clc
         adc     s_x
         sta     s_t                     ; (hasta 144 + 47 = 191: un byte)
         clc
@@ -575,6 +795,8 @@ vram_escribir:
 ; ================================================================ texto (con la vista de la fuente)
 ; La pantalla en negro con texto: nametable 0 en blanco (tile $20, atributos 0), paleta negro/blanco. Pantalla apagada.
 pantalla_limpia:
+        banco   8                       ; con 512 KiB de CHR-ROM, la fuente, en su CHR (ya capturada; restaurar la repone)
+        jsr     prog_fuente
         lda     #>NT0
         sta     PPUADDR
         lda     #<NT0
@@ -650,8 +872,10 @@ texto_n:
 
 ; Encender la pantalla con la vista de la fuente (scroll a 0, nametable 0, fondo sí, sprites no) y apagarla.
 encender:
+        jsr     prestada
+        bne     :+
         lda     #1
-        sta     SS_CTL
+:       sta     SS_CTL
         bit     PPUSTATUS
 :       bit     PPUSTATUS               ; en el VBlank
         bpl     :-
@@ -670,6 +894,7 @@ apagar:
         bpl     :-
         lda     #0
         sta     PPUMASK
+        jsr     prestada                ; (la CHR prestada sigue así hasta reponerla)
         sta     SS_CTL
         rts
 
@@ -696,7 +921,15 @@ mensaje_a:
         lda     #B_A
         sta     area_rest
 mensaje_x:
-        jsr     pantalla_limpia
+        lda     sin_msj                 ; sin mensajes (Opciones): «Guardado» y «Cargado» no salen; los errores y avisos, sí
+        beq     @sale
+        lda     msg
+        cmp     #ST_GUARDADO
+        beq     @nada
+        cmp     #ST_CARGADO
+        bne     @sale
+@nada:  jmp     restaurar
+@sale:  jsr     pantalla_limpia
         lda     #>F_MENSAJE
         ldx     #<F_MENSAJE
         jsr     ppu_en
@@ -920,7 +1153,7 @@ cursores:
         bne     @c
         rts
 
-; La cifra de la ranura actual al final de «Guardar en la ranura N» y «Cargar la ranura N».
+; La ranura actual al final de «Guardar en la ranura ◀N▶» y «Cargar la ranura ◀N▶»; sin flechas si solo hay una.
 cifras:
         ldx     #0
 @c:     stx     m_i
@@ -948,11 +1181,20 @@ cifras:
         adc     #0
         sta     PPUADDR
         sty     PPUADDR
-        lda     r_reg+16
+        ldx     r_reg+17
+        dex                             ; X = 0: una sola ranura
+        beq     :+
+        lda     #C_IZQ
+        sta     PPUDATA
+:       lda     r_reg+16
         clc
         adc     #'1'
         sta     PPUDATA
-        ldx     m_i
+        txa
+        beq     :+
+        lda     #CURSOR
+        sta     PPUDATA
+:       ldx     m_i
         inx
         cpx     #2
         bne     @c
@@ -1026,6 +1268,90 @@ leer_mando:
         lda     m_pad
         rts
 
+; ¿Hay CHR que guardar? Z = 1 si la cabecera no trae CHR-ROM; si el mapper tiene las dos (el TQROM, el 77, y desde la fase 6b los
+; Waixing, el 165 y el 176: la FPGA enseña su RAM en el modo SS; el 51 solo lleva CHR-RAM, diga lo que diga la cabecera: mapper_latch.v);
+; o si trae 512 KiB de CHR-ROM: sus primeros 8 KiB dejan sitio a la fuente (prestada).
+hay_chr_ram:
+        lda     r_reg+12
+        beq     @si
+        cmp     #64
+        beq     @si
+        lda     r_reg+9
+        ldx     #con_chr_fin - con_chr
+@m:     cmp     con_chr - 1,x
+        beq     @si
+        dex
+        bne     @m
+        inx                             ; (Z = 0)
+@si:    rts
+con_chr: .byte  119, 51, 77, 74, 165, 191, 192, 194, 195, 199, 176
+con_chr_fin:
+
+; Juegos con 512 KiB de CHR-ROM: ocupan el banco 127, el de la fuente. La fuente va entonces en sus primeros 8 KiB, que capturar guarda
+; en la zona A y restaurar repone. A = 8 (el bit 3 de SS_CTL: la CHR se puede escribir y un RESET va al menú del OS, que carga
+; el juego otra vez) y Z = 0; en los demás, A = 0 y Z = 1.
+prestada:
+        lda     r_reg+12                ; (0-64 bancos de 8 KiB: ss.s)
+        lsr
+        lsr
+        lsr
+        and     #%00001000
+        rts
+
+; 30 y 77: las otras dos nametables de las 4 pantallas ($2800-$2FFF; sin ellas, un espejo) en el tercer banco de la zona, el de
+; la PRG-RAM, que estos dos no tienen. En el 13 van ahí los otros 8 KiB de su CHR-RAM. A = ese banco, acarreo = 0 leer de la PPU, 1 escribir.
+nt_extra:
+        rol     s_x                     ; (bit 0 = el sentido)
+        ldx     r_reg+9
+        cpx     #30
+        beq     :+
+        cpx     #77
+        beq     :+
+        cpx     #13
+        bne     vram_nada
+        jsr     poner_banco
+        ldx     #2                      ; (el banco 1)
+        stx     SS_CTL
+        ldy     #32                     ; (A = 0: desde $0000)
+        jsr     vram_mover
+        stx     SS_CTL                  ; (X = 0)
+        rts
+:       jsr     poner_banco
+        lda     #$28
+        ldy     #8
+; Entre la ventana ($6000) y la PPU (desde A x 256), Y páginas, en el sentido del bit 0 de s_x.
+vram_mover:
+        pha
+        lda     s_x
+        lsr
+        pla
+        ldx     #$60
+        bcs     :+
+        jmp     vram_leer
+:       jmp     vram_escribir
+
+; 30, 28 y 96: los bancos de 8 KiB 1-3 de su CHR-RAM, de la PPU a los bancos 1-3 de la PRG-RAM (acarreo = 0) o al revés (1).
+chr_extra:
+        rol     s_x
+        jsr     es_chr32
+        bne     vram_nada
+        ldx     #3
+@b:     stx     s_i
+        txa
+        jsr     poner_banco
+        lda     s_i
+        asl
+        sta     SS_CTL                  ; el banco que enseña la FPGA
+        lda     #0
+        ldy     #32
+        jsr     vram_mover
+        ldx     s_i
+        dex
+        bne     @b
+        stx     SS_CTL
+vram_nada:
+        rts
+
 ; ================================================================ restaurar
 ; Restaura entera la zona area_rest (A: el estado de ahora; B: lo cargado, con las escrituras del mapper): nametables,
 ; CHR-RAM, PRG-RAM, paleta, OAM, APU, RAM y lo demás; al final, el programa de salida.
@@ -1046,17 +1372,50 @@ restaurar:
         ldx     #>NTB
         ldy     #8
         jsr     vram_escribir
-        lda     r_reg+12
-        bne     :+
         lda     area_rest
         clc
+        adc     #2
+        sec
+        jsr     nt_extra
+        lda     pon_mapa                ; (los bancos 1-3 solo valen tras cargar; el resto del juego no se ha tocado)
+        lsr
+        bcc     :+
+        jsr     chr_extra
+:       jsr     hay_chr_ram
+        bne     @chr_rom
+        jsr     prestada                ; (la prestada, siempre la de este juego: la zona A)
+        beq     :+
+        lda     #B_A
+        bne     :++
+:       lda     area_rest
+:       clc
         adc     #1
         banco_a
         lda     #$00
         ldx     #$60
         ldy     #32
         jsr     vram_escribir
-:       lda     #0                      ; la PRG-RAM: area + 2 -> banco 0
+@chr_rom:
+        jsr     con_b_alto              ; MMC5: area + 1 -> el banco alto de la PRG-RAM (siempre: cargar lo ha podido pisar)
+        bne     @sin_b4
+        lda     area_rest
+        banco_a
+        lda     #<(HDR + 112 + $23)     ; $5113 en la copia del bloque
+        sta     pp
+        lda     #>(HDR + 112 + $23)
+        sta     pp+1
+        jsr     banco_alto
+        sta     cp_db
+        lda     #$60
+        sta     cp_dp
+        lda     area_rest
+        clc
+        adc     #1
+        ldx     #$60
+        ldy     #32
+        jsr     copiar
+@sin_b4:
+        lda     #0                      ; la PRG-RAM: area + 2 -> banco 0
         sta     cp_db
         lda     #$60
         sta     cp_dp
@@ -1068,6 +1427,11 @@ restaurar:
         jsr     copiar
         lda     area_rest
         banco_a
+        ldx     #SS_COPIA_N             ; la copia del espía a la M4K (para ss_prog.s y para el siguiente guardado)
+@snd:   lda     HDR+112 - 1,x
+        sta     SS_COPIA - 1,x
+        dex
+        bne     @snd
         ; la paleta
         lda     #$3F
         sta     PPUADDR
@@ -1092,15 +1456,7 @@ restaurar:
         lda     #0                      ; (la PPU fuera de la paleta)
         sta     PPUADDR
         sta     PPUADDR
-        ; la OAM
-        lda     #0
-        sta     $2003
-        tax
-@oam:   lda     OAMB,x
-        sta     $2004
-        inx
-        bne     @oam
-        ; la APU: $4015, $4000-$4013 (sin $4014, el DMA de la OAM) y $4017; solo si lo espiado vale (en la NES no)
+        ; la APU: $4015, $4000-$4013 (sin $4014, el DMA de la OAM) y $4017; solo si lo espiado vale (también en la NES)
         lda     apu_ok
         beq     @sin_apu
         lda     obj+48+$15
@@ -1114,12 +1470,34 @@ restaurar:
         lda     obj+48+$17
         sta     APU_CONT
         jmp     @con_apu
-@sin_apu:                               ; (NES) los cuatro canales otra vez: suenan con la siguiente nota que escriba el juego
+@sin_apu:                               ; (si no llegó el dato) los cuatro canales otra vez: suenan con la siguiente nota que escriba el juego
         lda     #$0F
         sta     APU_EST
 @con_apu:
-        jsr     programa_salida
-        lda     ss_tabla                ; MMC2/MMC4 (especial 3): las lecturas de la PPU del modo SS movieron los latches;
+        ldx     #0                      ; la ExRAM o la EEPROM guardada, a la RAM de la consola (de ahí la coge ss_prog.s)
+@ex:    lda     EXB,x
+        sta     $0300,x
+        lda     EXB+$100,x
+        sta     $0400,x
+        lda     EXB+$200,x
+        sta     $0500,x
+        lda     EXB+$300,x
+        sta     $0600,x
+        inx
+        bne     @ex
+        banco   8                       ; el mapper (ss_prog.s, en el banco 8)
+        jsr     prog_poner
+        lda     area_rest
+        banco_a
+        lda     ss_especial             ; 96 (especial 4): igual, con las A9-A8 con que la PPU entró en las nametables: se
+        cmp     #4                      ; entra otra vez leyendo $2xD8 o $2xE8 (el bus de la PPU sigue en $0000, de antes de la OAM)
+        bne     :+
+        bit     PPUSTATUS
+        lda     obj+80+1
+        ora     #$20
+        tax
+        jsr     latch
+:       lda     ss_especial             ; MMC2/MMC4 (especial 3): las lecturas de la PPU del modo SS movieron los latches;
         cmp     #3                      ; se dejan como estaban leyendo $0FD8/$0FE8 y $1FD8/$1FE8 (antes del scroll)
         bne     @sin_l
         bit     PPUSTATUS
@@ -1191,10 +1569,19 @@ restaurar:
         sta     $0700,x
         inx
         bne     @r0
-        ; el VBlank y los registros de la PPU
+        ; El VBlank y los registros de la PPU. La última espera es un NMI de verdad (salir), sin leer $2002: así el NMI del juego
+        ; se encuentra la bandera de VBlank a 1, como siempre. Hay juegos que la miran y, si no está, se quedan colgados (Mahou no
+        ; Princess Minky Momo, issue #44).
+        lda     #<salir                 ; (el vector del mapa del OS es RAM: arranque.s lo rehace al volver al menú)
+        sta     $FFFA
+        lda     #>salir
+        sta     $FFFB
+        ldx     obj+3                   ; (lo que apile ese NMI cae debajo de la pila del juego)
+        txs
 @v1:    bit     PPUSTATUS               ; (la lectura pone w a 0 y la bandera de VBlank a 0: el NMI que se enciende no salta ya)
         bpl     @v1
         lda     obj+7
+        ora     #$80                    ; (siempre está: se entró por un NMI)
         sta     PPUCTRL
         lda     sc_6a
         sta     PPUADDR
@@ -1208,7 +1595,17 @@ restaurar:
         bpl     :+
         lda     sc_5a
         sta     PPUSCROLL
-:       lda     obj+8
+:
+        ; la OAM (al final: con la pantalla apagada se borra sola con el tiempo); cabe de sobra antes del NMI
+        lda     #0
+        sta     $2003
+        tax
+@oam:   lda     OAMB,x
+        sta     $2004
+        inx
+        bne     @oam
+@nmi:   jmp     @nmi
+salir:  lda     obj+8
         sta     PPUMASK
         ldx     obj+3
         txs
@@ -1224,207 +1621,6 @@ latch:  stx     PPUADDR
         lda     PPUDATA                 ; (la PPU lee esa dirección: el latch la ve)
         rts
 
-; El programa de salida en la M4K desde SS_LISTA: las escrituras del mapper (solo al restaurar la zona B: con la A el mapper no
-; ha visto nada) y el final (Y, X, A y jmp ($FFFA)). Escribe A, X e Y en $43F0-$43F2.
-programa_salida:
-        lda     #<SS_LISTA
-        sta     pp
-        lda     #>SS_LISTA
-        sta     pp+1
-        lda     area_rest
-        cmp     #B_B
-        beq     :+
-        jmp     @fin
-:       ; la tabla del mapper (ss.s la copió a ss_tabla al lanzar; ver tools/bios/ss_mapas.py): por entrada dirección alta,
-        ; baja y origen ($00-$0F byte i, $10-$1F su nibble alto, $40-$7F constante, $80-$8F byte i | dirección baja, en
-        ; dirección alta:00); dirección alta $00 = condición: si (byte del origen & la baja) = 0, salta la entrada siguiente
-        ldx     #0
-        lda     ss_tabla+1
-        sta     m_nuevo
-        beq     @esp
-@e:     lda     ss_tabla+2,x
-        bne     @w
-        ldy     ss_tabla+4,x            ; condición
-        lda     obj+80,y
-        and     ss_tabla+3,x
-        bne     @sig
-        inx                             ; falsa: la siguiente no
-        inx
-        inx
-        dec     m_nuevo
-        beq     @esp
-        bne     @sig
-@w:     sta     e_hi
-        lda     ss_tabla+3,x
-        sta     e_lo
-        lda     ss_tabla+4,x
-        bmi     @or
-        cmp     #$40
-        bcs     @k
-        and     #$1F
-        cmp     #$10
-        and     #$0F
-        tay
-        lda     obj+80,y
-        bcc     @wr
-        lsr
-        lsr
-        lsr
-        lsr
-        bpl     @wr                     ; (siempre)
-@k:     and     #$3F
-        bpl     @wr                     ; (siempre)
-@or:    and     #$0F
-        tay
-        lda     obj+80,y
-        ora     e_lo
-        ldy     #0
-        sty     e_lo
-@wr:    jsr     escritura               ; (no toca X)
-@sig:   inx
-        inx
-        inx
-        dec     m_nuevo
-        bne     @e
-@esp:   lda     ss_tabla                ; lo especial: 1 MMC1 (el serie), 2 MMC3
-        cmp     #1
-        beq     @mmc1
-        cmp     #2
-        bne     :+
-        jmp     @mmc3
-:       jmp     @fin
-@mmc1:  lda     #$80                    ; reinicia el serie
-        sta     e_hi
-        lda     #0
-        sta     e_lo
-        lda     #$80
-        jsr     escritura
-        ldx     #0                      ; control, CHR 0, CHR 1, PRG: cinco bits a $8000, $A000, $C000, $E000
-@m1:    stx     m_i
-        lda     mmc1_dir,x
-        sta     e_hi
-        lda     obj+80,x
-        sta     m_pad
-        ldy     #5
-@m1b:   sty     m_nuevo
-        lda     m_pad
-        and     #1
-        jsr     escritura
-        lsr     m_pad
-        ldy     m_nuevo
-        dey
-        bne     @m1b
-        ldx     m_i
-        inx
-        cpx     #4
-        bne     @m1
-        lda     #$80                    ; los bits que ya tenía el serie: en shift[4 : 5 - cuenta], el primero el más bajo
-        sta     e_hi
-        lda     obj+80+5
-        and     #7
-        beq     @m1x
-        cmp     #5
-        bcs     @m1x
-        sta     m_nuevo                 ; cuenta
-        lda     obj+80+4
-        ldx     #5                      ; desplazar a la derecha 5 - cuenta
-@d:     cpx     m_nuevo
-        beq     @d2
-        lsr
-        dex
-        bne     @d
-@d2:    sta     m_pad
-@m1c:   lda     m_pad
-        and     #1
-        jsr     escritura
-        lsr     m_pad
-        dec     m_nuevo
-        bne     @m1c
-@m1x:   jmp     @fin
-@mmc3:  ldx     #0                      ; R0-R7: $8000 = (lo que había) & $E0 | i, $8001 = Ri
-@m3:    stx     m_i
-        lda     #$80
-        sta     e_hi
-        lda     #0
-        sta     e_lo
-        lda     obj+88
-        and     #$E0
-        ora     m_i
-        jsr     escritura
-        inc     e_lo
-        ldx     m_i
-        lda     obj+80,x
-        jsr     escritura
-        ldx     m_i
-        inx
-        cpx     #8
-        bne     @m3
-        ldx     #0                      ; $8000, $A000, $A001, $C000 (latch), $C001 (recarga), $E000/$E001
-@m3b:   stx     m_i
-        lda     mmc3_hi,x
-        sta     e_hi
-        lda     mmc3_lo,x
-        sta     e_lo
-        ldy     mmc3_src,x
-        lda     obj+80,y
-        jsr     escritura
-        ldx     m_i
-        inx
-        cpx     #5
-        bne     @m3b
-        lda     #$E0
-        sta     e_hi
-        lda     obj+92
-        and     #1
-        sta     e_lo
-        jsr     escritura
-@fin:   ldy     #0                      ; el final
-@t:     lda     salida_fin,y
-        sta     (pp),y
-        iny
-        cpy     #salida_fin_n
-        bne     @t
-        ldx     #2
-@axy:   lda     obj,x
-        sta     SS_A,x
-        dex
-        bpl     @axy
-        rts
-
-mmc1_dir: .byte $80, $A0, $C0, $E0
-mmc3_hi:  .byte $80, $A0, $A0, $C0, $C0
-mmc3_lo:  .byte $00, $00, $01, $00, $01
-mmc3_src: .byte 8, 9, 10, 11, 11
-
-; «lda #A / sta e_hi:e_lo» en (pp), que avanza.
-escritura:
-        ldy     #1
-        sta     (pp),y
-        dey
-        lda     #$A9                    ; lda #
-        sta     (pp),y
-        ldy     #2
-        lda     #$8D                    ; sta abs
-        sta     (pp),y
-        iny
-        lda     e_lo
-        sta     (pp),y
-        iny
-        lda     e_hi
-        sta     (pp),y
-        lda     pp
-        clc
-        adc     #5
-        sta     pp
-        rts
-
-salida_fin:
-        ldy     SS_Y
-        ldx     SS_X
-        lda     SS_A
-        jmp     ($FFFA)
-salida_fin_n = * - salida_fin
-
 firma_bloque: .byte "N8ST"
 
         .segment "SSBSS"
@@ -1434,14 +1630,17 @@ bufer:      .res 256            ; copiar
 textos:     .res SS_TXT_MAX     ; los del idioma del menú (instalar)
 msg:        .res 1              ; el mensaje (ST_*) y su ranura (0-3; $FF = sin cifra)
 msg_n:      .res 1
+sin_msj:    .res 1              ; 1 = sin los mensajes de guardar y cargar (instalar)
 area:       .res 1              ; la zona de sector_ptr (B_A o B_B)
 area_rest:  .res 1              ; la que se restaura
+pon_mapa:   .res 1              ; 1 = es una ranura cargada: con las escrituras del mapper (0: el estado de ahora)
 apu_ok:     .res 1
 s_i:        .res 1
 s_x:        .res 1
 s_t:        .res 1
 cp_sb:      .res 1
 cp_sb2:     .res 1
+cp_z:       .res 1
 cp_sp:      .res 1
 cp_db:      .res 1
 cp_dp:      .res 1
@@ -1460,7 +1659,6 @@ m_nuevo:    .res 1
 m_ocup:     .res 4
 tema:       .res 4              ; fondo, texto, fila elegida, línea de información (el tema del OS)
 espera:     .res 1              ; soltar: fotogramas que quedan
-ss_tabla:   .res 2 + 3 * 35     ; la tabla de reposición del mapper (ss.s la escribe al lanzar): la última, fuera de lo que
-                                ; `instalar` copia en páginas enteras desde SSRES
-        .export ss_tabla
-        .assert ss_tabla >= __SSRES_RUN__ + ((__SSRES_SIZE__ + 255) & $FF00), lderror, "ss_tabla dentro de la copia del residente"
+e_modo:     .res 1              ; ss_prog.s: 0 los previos, 1 la salida
+ss_especial: .res 1             ; lo especial del mapper (ss_mapas.py)
+        .export prestada, obj, r_reg, pon_mapa, m_i, m_pad, m_nuevo, e_lo, e_hi, e_modo, ss_especial

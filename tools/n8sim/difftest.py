@@ -135,6 +135,13 @@ def prepare_home(i):
     return home
 
 
+def comprobar_nucleo():
+    """El puente de run/ tiene que ser el de este repo: uno antiguo no lee N8_SS ni pone el reg 141 y no avisa (25-12-2026: una
+    pasada «con save states» entera sin ellos, y los mappers de más de 255 rotos)."""
+    if b"N8_SS_M4K" not in (RUN / "MesenCore.so").read_bytes():
+        sys.exit(f"{(RUN / 'MesenCore.so').resolve()} es antiguo (no conoce los save states ni el reg 141): make -C tools/n8sim mesen")
+
+
 def run_one(home, rom, mode, frames, seed, shots, outdir, args, model=None, clk=None):
     for sub in ("Saves", "SaveStates"):
         d = home / sub
@@ -281,7 +288,7 @@ def build_instance_models(mappers, rtl_dir, jobs):
         mm = simtop.INST.match(line)
         if not mm:
             continue
-        macro, mod, bus = mm.group(2), mm.group(3), mm.group(5)
+        macro, mod, bus = re.sub(r"_(TR|TP|T|SS|PR|SR)$", "", mm.group(2)), mm.group(3), mm.group(5)   # (variantes de los save states)
         src = (rtl_dir / f"{mod}.v").read_text()
         uses_clk = "posedge clk" in src or "a12_filter" in src or "snd_5b" in src
         if uses_clk or macro in ("N8_MAPPER_D", "N8_MAPPER_XD", "N8_MAPPER_DS", "N8_MAPPER_XDP", "N8_MAPPER_XDSM"):
@@ -367,6 +374,8 @@ def main():
     ap.add_argument("--rom-list", help="archivo con una ruta de ROM por línea")
     args = ap.parse_args()
     args.model = pathlib.Path(args.model).resolve()
+    if not args.report_only:
+        comprobar_nucleo()
     if args.report_only:
         d = pathlib.Path(args.report_only).resolve()
         results = json.loads((d / "results.json").read_text())

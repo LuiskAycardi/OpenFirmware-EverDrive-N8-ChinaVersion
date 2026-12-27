@@ -16,7 +16,7 @@
 ;
 ; ovl_localizar (una vez por arranque, tras fat_montar) busca EDFC/OS.BIN, exige 57344 bytes y contiguo y guarda su
 ; primer sector. No es fatal si falla: solo se marca no válido y ovl_cargar da error. Desde la 1.3.0.59 busca también
-; EDFC/OSX.BIN (12 KiB desde la 1.3.0.73, contiguo): las ranuras $80 (multijuego), $81 (COOLBOY y registro) y $82 (Jim Power), que no caben en OS.BIN (crecer a
+; EDFC/OSX.BIN (16 KiB, contiguo): las ranuras $80 (multijuego), $81 (COOLBOY y registro), $82 (Jim Power) y $83 (último juego, UNIF), que no caben en OS.BIN (crecer a
 ; 64 KiB pisaría el banco 8 al encender: las opciones). Si falta, esas ranuras fallan con $F2 al cargarlas (su sector
 ; queda a 0 y no tiene la cabecera); con un OSX.BIN de otra compilación, igual (el id de la cabecera no cuadra).
 ; ovl_cargar (A = id) pone el banco 8 y lee la ranura. Acarreo = 0 si queda cargada. Si no, acarreo = 1, A = L_SD y en
@@ -37,7 +37,7 @@
 
         .export ovl_localizar, ovl_cargar, id_compilacion, ovl_ok
         .export mj_inicial, mj_recargar, mj_validar, mj_cb, mj_log, guardar_ultimo, cargar_ultimo, unif_leer, tam_partida
-        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso, gg_aplicar, gg_pantalla, gg_aviso
+        .export fds_carga, fds_pend, fds_bios, eep_cargar, eep_volcar, eep_aviso, fuente_alta, gg_aplicar, gg_pantalla, gg_aviso
         .export ovl_entrada0
         .import opc_bits
         .import abrir_edfc, dir_buscar, arch_abrir, arch_contiguo, arch_lba, arch_tam, fat_error, pt_err
@@ -58,8 +58,8 @@ ovl_n:      .res 1              ; sectores que faltan
 ovl_localizar:
         lda     #0
         sta     ovl_ok
-        ldx     #<n_osxbin              ; EDFC/OSX.BIN (ranuras $80-$82): si falta, esas ranuras dan $F2 (cabecera)
-        ldy     #$30                    ; 12 KiB
+        ldx     #<n_osxbin              ; EDFC/OSX.BIN (ranuras $80-$83): si falta, esas ranuras dan $F2 (cabecera)
+        ldy     #$40                    ; 16 KiB
         jsr     ovl_busca
         bcs     :+
         ldx     #4
@@ -104,20 +104,20 @@ ovl_busca:
 :       sec
         rts
 
-; La cabecera iNES de una ROM UNIF (unif.s, en la ranura de la EEPROM), desde leer_cabecera.
+; La cabecera iNES de una ROM UNIF (unif.s, en la ranura $83), desde leer_cabecera.
 unif_leer:
-        lda     #OVL_EEP
+        lda     #OVL_EX
         jsr     ovl_cargar
         bcc     :+
         rts
-:       jmp     OVL_TAB + 3 * 5
-; El tamaño de la partida nueva (eeprom.s), desde lanzar.
+:       jmp     OVL_TAB + 3 * 2
+; El tamaño de la partida nueva (extra_ovl.s), desde lanzar.
 tam_partida:
-        lda     #OVL_EEP
+        lda     #OVL_EX
         jsr     ovl_cargar
         bcc     :+
         rts
-:       jmp     OVL_TAB + 3 * 6
+:       jmp     OVL_TAB + 3 * 3
 
 ovl_cargar:
         sta     ovl_id
@@ -128,7 +128,7 @@ ovl_cargar:
         ldx     #0
         lda     ovl_id
         bpl     :+
-        ldx     #4                      ; las ranuras $80-$82: de EDFC/OSX.BIN (el bit 7 se pierde al multiplicar)
+        ldx     #4                      ; las ranuras $80-$83: de EDFC/OSX.BIN (el bit 7 se pierde al multiplicar)
 :       asl
         asl
         asl                             ; 8 sectores por ranura
@@ -199,19 +199,6 @@ ovl_rts:
 .endmacro
 
 ; ---- los trampolines
-; Multijuego (mj_ovl.s, en su ranura desde la 1.3.0.38; antes, en la de las opciones): la carga inicial desde lanzar y la
-; recarga de un trozo al volver.
-mj_inicial:
-        llamar  OVL_MJ, 0
-; principal: el registro del 111.RBF a EDFC/MJLOG.TXT (cb_ovl.s, ranura de las opciones) y luego mj_recargar.
-mj_log: lda     #OVL_CB
-        jsr     ovl_cargar
-        bcs     mj_recargar
-        jsr     OVL_TAB + 3
-mj_recargar:
-        llamar  OVL_MJ, 1
-mj_validar:                             ; desde leer_cabecera, con una ROM grande
-        llamar  OVL_CB, 2
 fds_carga:
         lda     #OVL_FDS
 ; A = ranura: la lee y salta a su entrada 0. Un overlay encadena así otro al acabar (gg.s -> ss.s al lanzar un juego): el
@@ -223,11 +210,21 @@ ovl_entrada0:
 fds_bios:                               ; la BIOS del usuario a la SRAM PRG y su CRC32
         llamar  OVL_FDS, 2
 eep_cargar:
-        llamar  OVL_EEP, 0
-eep_volcar:
         llamar  OVL_EEP, 1
-eep_aviso:
+eep_volcar:
         llamar  OVL_EEP, 2
+eep_aviso:
+        llamar  OVL_EEP, 3
+; La mitad alta de la fuente (al arrancar). Si el overlay no se puede leer, el OS sigue sin ella y sin mensaje.
+fuente_alta:
+        lda     #OVL_EEP
+        jsr     ovl_cargar
+        bcs     @no
+        jmp     OVL_TAB + 3 * 4
+@no:    lda     #0
+        sta     fat_error
+        sta     pt_err
+        rts
 
 ; Los trucos Game Genie (gg.s) al lanzar un .nes. Invalida el registro N8GG de la vez anterior (si el overlay no se puede
 ; cargar, el registro no puede parecer de este lanzamiento). Un fallo se ignora: el juego se lanza igual.
@@ -244,18 +241,38 @@ gg_pantalla:
         llamar  OVL_GG, 1
 gg_aviso:
         llamar  OVL_GG, 2
-; El último juego (eeprom.s): al lanzar y al encender. Si el overlay no se puede cargar no se guarda / no se recupera.
+; El último juego (extra_ovl.s): al lanzar y al encender. Si el overlay no se puede cargar no se guarda / no se recupera.
 ; (ovl_rts queda lejos para un bcs: la vuelta con el fallo es el rts de abajo)
 guardar_ultimo:
-        lda     #OVL_EEP
+        lda     #OVL_EX
         jsr     ovl_cargar
         bcs     ult_rts
-        jmp     OVL_TAB + 3 * 3
+        jmp     OVL_TAB + 3 * 0
 cargar_ultimo:
-        lda     #OVL_EEP
+        lda     #OVL_EX
         jsr     ovl_cargar
         bcs     ult_rts
-        jmp     OVL_TAB + 3 * 4
+        jmp     OVL_TAB + 3 * 1
+
+.macro llamar2 id, entrada               ; como `llamar`, con la vuelta de aquí
+        lda     #id
+        jsr     ovl_cargar
+        bcs     ult_rts
+        jmp     OVL_TAB + 3 * entrada
+.endmacro
+; Multijuego (mj_ovl.s, en su ranura desde la 1.3.0.38; antes, en la de las opciones): la carga inicial desde lanzar y la
+; recarga de un trozo al volver.
+mj_inicial:
+        llamar2 OVL_MJ, 0
+; principal: el registro del 111.RBF a EDFC/MJLOG.TXT (cb_ovl.s, ranura de las opciones) y luego mj_recargar.
+mj_log: lda     #OVL_CB
+        jsr     ovl_cargar
+        bcs     mj_recargar
+        jsr     OVL_TAB + 3
+mj_recargar:
+        llamar2 OVL_MJ, 1
+mj_validar:                             ; desde leer_cabecera, con una ROM grande
+        llamar2 OVL_CB, 2
 ult_rts:
         rts
 

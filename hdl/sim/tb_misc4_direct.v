@@ -8,6 +8,7 @@ module tb_misc4_direct;
  wire [18:10] prg_a,chr_a;
  wire prg_rom_en,prg_ram_en,prg_wr,chr_en,chr_wr,ciram_en,ciram_a10,irq,chr_raw;
  wire [7:0] cpu_dout,cpu_doe;
+ wire repon,gancho; assign repon=1'b0,gancho=1'b0; wire [15:0] sst;  // (los save states, en tb_ss_mapas.v)
  mapper_misc4 dut(.*);
  integer checks=0,i,j,k,expected;
  task check; input condition; input [511:0] label;

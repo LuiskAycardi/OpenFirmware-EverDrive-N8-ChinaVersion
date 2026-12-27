@@ -24,7 +24,8 @@ module tb_mmc5;
         .map_id(8'd5), .chr_size(6'h3F),
         .prg_a(prg_a), .prg_rom_en(prg_rom_en), .prg_ram_en(prg_ram_en), .prg_wr(prg_wr),
         .chr_a(chr_a), .chr_en(chr_en), .chr_wr(chr_wr), .ciram_en(ciram_en), .ciram_a10(ciram_a10),
-        .irq(irq), .chr_raw(chr_raw), .cpu_dout(cpu_dout), .cpu_doe(cpu_doe), .snd(snd));
+        .irq(irq), .chr_raw(chr_raw), .cpu_dout(cpu_dout), .cpu_doe(cpu_doe), .snd(snd),
+        .pausa(1'b0), .sst(), .snd_we(), .snd_i());
 
     always #10 clk = ~clk;
 

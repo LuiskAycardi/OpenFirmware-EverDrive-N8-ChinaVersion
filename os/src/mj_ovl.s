@@ -15,7 +15,7 @@
 ; reg 131 (el mapper del juego), en el 228 la escritura que eligió el banco otra vez (el 268 conserva sus registros en la
 ; FPGA), y salto a donde seguía (en la ROM, o en la RAM si el juego pidió el trozo desde ella: bit 7 de $5FF9) con la
 ; RAM de la CPU, A, X, Y, P y S como estaban (arranque.s guarda la RAM en el banco 9 de la PRG-RAM y los registros en
-; e_*). Lo último corre desde la zona de trabajo (TRAB, $D600 desde la 1.3.0: no usa la RAM ni la pila, que se están devolviendo) y
+; e_*). Lo último corre desde la zona de trabajo (TRAB, $D600: no usa la RAM ni la pila, que se están devolviendo) y
 ; un trozo de 31 bytes en la pila del juego, por debajo de S (lo que hay ahí ya no lo usa el juego). Solo vuelve si algo
 ; falla (y entonces el OS enseña su menú como en cualquier vuelta).
 ;
@@ -87,6 +87,12 @@ mj_mapper:  .res 1              ; reg 131 y reg 141 del juego (cabecera: mapper 
 mj_n20:     .res 1
 mj_p176:    .res 1              ; 115: 1 = la página $7F era la del Super Mario 160-in-1 (arreglo en memoria hecho)
 mj_alta:    .res 1              ; 114: 1 = la cabecera trae más de 512 KiB de CHR (el Mario Party, o un lanzador con R2 en la RAM)
+mj_upd:     .res 2              ; dónde empieza la PRG en el archivo: byte dentro del sector (16 con un .nes; UNIF: unif.s)
+mj_ups:     .res 2              ; y sectores enteros antes (0 con un .nes)
+
+; Lo de la caché, en el banco 8 de la PRG-RAM ($6E00, el búfer de la EEPROM, que los multijuegos no usan): en ESTADO no cabe desde que
+; lleva la tabla de nombres de la fuente (beta 6). Solo vale con mj_ok = 1 y solo lo usan los overlays, que corren con ese banco puesto.
+        .segment "CACHE8"
 m45_chr8:   .res 1              ; 114: la CHR de la cabecera (bancos de 8 KiB; con mj_alta, de 65 a 128)
 m45_mitad:  .res 1              ; (115: páginas de la ventana que se copia) 114: la mitad de la CHR que está en la SRAM CHR (0 = la de abajo, 1 = la de encima)
 m45_r2:     .res 1              ; 114 (lanzador general): dirección de R2 en la RAM del juego (0 = no se sabe)
@@ -98,8 +104,6 @@ c176_lo:    .res 1              ; 115, el 160-in-1: la primera página de la ven
 c176_n:     .res 1              ; y cuántas (0 = aún no se sabe: el reloj puede sacar cualquiera)
 c176_t:     .res 1              ; 115, más de 4 MiB: el bloque de 4 MiB que hay en la caché, como va en la tabla (bits 6-5)
 c176_b:     .res 1              ; y su número dentro de la ROM (0 en los demás mappers)
-mj_upd:     .res 2              ; dónde empieza la PRG en el archivo: byte dentro del sector (16 con un .nes; UNIF: unif.s)
-mj_ups:     .res 2              ; y sectores enteros antes (0 con un .nes)
 
         .segment "FDSBSS"
 mj_salto:   .res 2              ; sectores del archivo que faltan por saltar hasta el primero que se copia

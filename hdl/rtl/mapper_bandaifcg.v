@@ -17,6 +17,10 @@
 //   $5400-$54FF  memoria de la EEPROM principal (24C02/24C01: el 24C01 usa $5400-$547F)
 //   $5500-$557F  memoria de la 24C01 del cartucho del Datach (157)
 //   $5580-$55FF  se lee $A5: así el OS sabe que la ventana existe (con otro RBF o recién encendido, bus abierto)
+// En el modo SS de los save states (pausa = 1, con el juego parado) la ventana es la misma y además:
+//   $55C0-$55C4  el protocolo de la EEPROM principal (eeprom_24c0x.v: modo, bit, direcciones y dato a medias)
+//   $55C8-$55CC  el de la 24C01 del cartucho
+// Así el estado lleva la EEPROM entera aunque se guarde a mitad de una transferencia (os/src/ss_prog.s).
 // Lectura y escritura. Las lecturas las conduce la FPGA (n8_top.v deja conducir en el modo OS a este módulo).
 // IRQ: cada ciclo, si está activa: si el contador vale 0 dispara; después decrementa.
 // 157: registros solo en $8000-$FFFF; la 24C02 de la base va como en el 16. La 24C01 del cartucho
@@ -38,7 +42,8 @@ module mapper_bandaifcg (
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
-    input  wire        cpu_rw,
+    input  wire        cpu_rw,     // (en el modo SS, siempre 1: los registros no ven las escrituras del OS)
+    input  wire        cpu_rw_os,  // R/W de verdad: el de la ventana del OS
     input  wire        m2,
     input  wire [13:0] ppu_a,
     input  wire        ppu_rd_n,   // PPU /RD (solo lo usa el MMC2/MMC4)
@@ -90,9 +95,9 @@ module mapper_bandaifcg (
     reg e_scl = 0, e_sda = 0, e_tgl = 0;   // última muestra SCL/SDA escrita en $xxxD
     reg x_scl = 0, x_sda = 0, x_tgl = 0;   // 157: muestras de la 24C01 del cartucho
     // ventana del OS: $5400-$55FF con /ROMSEL alto (A14-A9 = 101010)
-    wire win_os = rst && romsel_n && cpu_a[14:9] == 6'b101010;
+    wire win_os = (rst || pausa) && romsel_n && cpu_a[14:9] == 6'b101010;
     reg [8:0] h_wa = 0; reg [7:0] h_wd = 0; reg h_tgl = 0;   // última escritura del OS en la ventana
-    always @(negedge m2) if (win_os && !cpu_rw) begin
+    always @(negedge m2) if (win_os && !cpu_rw_os) begin
         h_wa <= cpu_a[8:0]; h_wd <= cpu_d; h_tgl <= ~h_tgl;
     end
     always @(negedge m2) begin
@@ -108,6 +113,8 @@ module mapper_bandaifcg (
             if (reg_wr && x01 && !romsel_n && cpu_a[3:2] == 2'b00) begin
                 x_scl <= cpu_d[3]; x_tgl <= ~x_tgl;
             end
+            // save states: las líneas del cartucho, que se escriben por separado, con lo último que vio su protocolo
+            if (pausa && win_os && !cpu_rw_os && cpu_a[8:0] == 9'h1C8) {x_scl, x_sda} <= cpu_d[1:0];
             t_cnt = cnt; t_pend = irq_pend; t_en = irq_en;
             if (reg_wr) begin
                 case (cpu_a[3:0])
@@ -158,23 +165,27 @@ module mapper_bandaifcg (
     always @(posedge clk) h_s <= {h_s[1:0], h_tgl};
     wire h_ev = h_s[2] != h_s[1];
     wire [7:0] h_a = h_ev ? h_wa[7:0] : cpu_a[7:0];
-    wire [7:0] e_q, x_q;
+    wire [7:0] e_q, x_q, e_st, x_st;
+    wire       st_ev = h_ev && h_wa[8:4] == 5'b11100;           // $55C0-$55CF: el protocolo (bit 3: el cartucho)
     eeprom_24c0x eeprom (.clk(clk), .rst(rst), .c01(m159), .ev(e_ev), .scl(e_scl), .sda(e_sda), .out(e_out),
-                         .h_a(h_a), .h_we(h_ev && !h_wa[8]), .h_d(h_wd), .h_q(e_q));
+                         .h_a(h_a), .h_we(h_ev && !h_wa[8]), .h_d(h_wd), .h_q(e_q),
+                         .hold(pausa), .st_we(st_ev && !h_wa[3]), .st_w(h_wa[2:0]), .st_a(cpu_a[2:0]), .st_q(e_st));
     // 157: 24C01 del cartucho (solo se instancia la lógica; sin x01 nunca recibe muestras y su salida no cuenta)
     reg [2:0] x_s = 3'd0;
     always @(posedge clk) x_s <= {x_s[1:0], x_tgl};
     wire x_out;
     eeprom_24c0x eeprom_x (.clk(clk), .rst(rst), .c01(1'b1), .ev(x_s[2] != x_s[1]), .scl(x_scl), .sda(x_sda), .out(x_out),
-                           .h_a({1'b0, h_a[6:0]}), .h_we(h_ev && h_wa[8] && !h_wa[7]), .h_d(h_wd), .h_q(x_q));
+                           .h_a({1'b0, h_a[6:0]}), .h_we(h_ev && h_wa[8] && !h_wa[7]), .h_d(h_wd), .h_q(x_q),
+                           .hold(pausa), .st_we(st_ev && h_wa[3]), .st_w(h_wa[2:0]), .st_a(cpu_a[2:0]), .st_q(x_st));
     wire sda_out = e_out & (x01 ? x_out : 1'b1);
 
-    wire rd6 = !rst && !m153 && romsel_n && cpu_rw && m2 && cpu_a[14:13] == 2'b11;   // $6000-$7FFF (153: SRAM)
+    wire rd6 = !rst && !pausa && !m153 && romsel_n && cpu_rw && m2 && cpu_a[14:13] == 2'b11;   // $6000-$7FFF (153: SRAM)
     // ventana del OS: los 8 bits. El dato depende solo de la dirección (no de M2): al bajar M2 se suelta el bus
     // sin que el dato cambie a la vez (la CPU lo captura en esa bajada).
-    wire sel_os = win_os && cpu_rw;
+    wire sel_os = win_os && cpu_rw_os;
+    wire sel_st = pausa && cpu_a[7:4] == 4'b1100;
     assign cpu_doe  = (sel_os && m2) ? 8'hFF : rd6 ? 8'h18 : 8'h00;   // D4 EEPROM, D3 = 0
-    assign cpu_dout = sel_os ? (!cpu_a[8] ? e_q : cpu_a[7] ? 8'hA5 : x_q) : {3'b000, sda_out, 4'b0000};
+    assign cpu_dout = sel_os ? (!cpu_a[8] ? e_q : !cpu_a[7] ? x_q : sel_st ? (cpu_a[3] ? x_st : e_st) : 8'hA5) : {3'b000, sda_out, 4'b0000};
 
     assign sst = {2'd0, sram_en, 5'd0, rl, cnt, 7'd0, irq_en, 6'd0, mir, 4'd0, prg,
                   chr[7], chr[6], chr[5], chr[4], chr[3], chr[2], chr[1], chr[0]};

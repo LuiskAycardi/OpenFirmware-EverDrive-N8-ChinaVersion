@@ -14,9 +14,10 @@ module tb_eeprom_direct;
     wire [18:10] prg_a, chr_a;
     wire prg_rom_en, prg_ram_en, prg_wr, chr_en, chr_wr, ciram_en, ciram_a10, irq;
     wire [7:0] cpu_dout, cpu_doe;
-    wire pausa = 1'b0;          // save states (fase 3): sin modo SS
+    reg pausa = 1'b0;           // save states: modo SS
     wire [127:0] sst;
-    mapper_bandaifcg dut(.*);
+    // in the SS mode the mapper registers do not see the CPU writes (n8_top.v: map_rw); the window sees the real R/W
+    mapper_bandaifcg dut(.*, .cpu_rw(cpu_rw | pausa), .cpu_rw_os(cpu_rw));
     always #10 clk = ~clk;
 
     integer checks = 0, i, j;
@@ -29,10 +30,17 @@ module tb_eeprom_direct;
         begin cpu_a = a[14:0]; romsel_n = !a[15]; cpu_d = d; cpu_rw = 0; cycle; cpu_rw = 1; #100; end
     endtask
     reg sda_now = 1, xmode = 0;
+    // save states: a recorded transfer, its D4 after each sample, and images of the SS window
+    reg rec = 0, quiet = 0;
+    reg [2:0] sam [0:1023];
+    reg       tra [0:1023];
+    integer   n_sam = 0, cut, k, bad, partes = 0, parte = 0;   // +partes=3 +parte=K: one chip per process
+    reg [7:0] img0 [0:23], img1 [0:23], img2 [0:23];
     // xmode (157 cartridge 24C01): SDA = $800D D6 (D5 = 0 keeps the base 24C02 still), SCL = $8000 D3;
     // the SCL edge is written last when it rises and first when it falls, so SDA never moves under SCL high
     task bus(input scl, input sda);
         begin
+            if (rec) begin sam[n_sam] = {xmode, scl, sda}; n_sam = n_sam + 1; end
             sda_now = sda;
             if (!xmode) wr(16'h800D, {1'b0, sda, scl, 5'd0});
             else if (scl) begin wr(16'h800D, {1'b0, sda, 6'd0}); wr(16'h8000, {4'd0, scl, 3'd0}); end
@@ -91,8 +99,64 @@ module tb_eeprom_direct;
         begin i2c_start; sbyte_lsb({1'b1, a}); ack_dev(1); rbyte_lsb(d); mack(0); i2c_stop; end
     endtask
 
-    reg b;
+    reg b, tr;
+    // play samples i0..i1-1; cmp = 1: D4 must follow the recorded trace, 0: record it
+    task play(input integer i0, input integer i1, input cmp);
+        begin
+            for (k = i0; k < i1; k = k + 1) begin
+                xmode = sam[k][2]; bus(sam[k][1], sam[k][0]); rdbit(tr);
+                if (cmp) begin if (tr !== tra[k]) bad = bad + 1; end else tra[k] = tr;
+            end
+            xmode = 0;
+        end
+    endtask
+    // the OS in the SS mode: only the places this transfer can touch ($20-$23 of each chip) and the protocol
+    function [15:0] sitio(input integer n);
+        sitio = n < 4 ? 16'h5420 + n : n < 8 ? 16'h551C + n : 16'h55C0 + n - 8;
+    endfunction
+    task ss_dump(input integer w);
+        reg [7:0] d;
+        begin
+            pausa = 1; cycle;
+            for (k = 0; k < 24; k = k + 1) begin
+                rd_os(sitio(k), d);
+                case (w) 0: img0[k] = d; 1: img1[k] = d; default: img2[k] = d; endcase
+            end
+            cycle; pausa = 0; cycle;
+        end
+    endtask
+    task ss_load(input integer w);       // and writes them back, in order
+        begin
+            pausa = 1; cycle;
+            for (k = 0; k < 24; k = k + 1) wr(sitio(k), w == 0 ? img0[k] : img1[k]);
+            cycle; pausa = 0; cycle;
+        end
+    endtask
+    // the transfer in sam[], cut at every sample: save, scramble, load, and the rest must read the same and leave the same memory
+    task cortes(input [640:0] que);
+        begin
+            ss_dump(0); play(0, n_sam, 0); ss_dump(2);          // the whole transfer: its D4 and the memory it leaves
+            ss_load(0); ss_dump(1);
+            for (cut = 0; cut <= n_sam; cut = cut + 1) begin
+                for (i = 1; i >= 0; i = i - 1) begin            // both chips: a START and seven bits of a byte (24C01) or an address
+                    xmode = i; i2c_start; sbyte_lsb({1'b0, 7'h22}); sbit(1);
+                    for (j = 0; j < 7; j = j + 1) sbit(!(8'hB4 >> j & 1));
+                end
+                pausa = 1; cycle; for (k = 0; k < 8; k = k + 1) wr(sitio(k), 8'hEE); pausa = 0; cycle;
+                ss_load(1);
+                bad = 0; play(cut, n_sam, 1); check(bad == 0, que);
+                pausa = 1; cycle;
+                for (k = 0; k < 24; k = k + 1) begin rd_os(sitio(k), v); if (v !== img2[k]) bad = bad + 1; end
+                pausa = 0; cycle;
+                check(bad == 0, {que, " (memory)"});
+                ss_load(1);                                     // one sample further, for the next cut
+                if (cut < n_sam) play(cut, cut + 1, 1);
+                ss_dump(1);
+            end
+        end
+    endtask
     initial begin
+        if ($value$plusargs("partes=%d", partes)) if (!$value$plusargs("parte=%d", parte)) parte = 0;
         rst = 1; repeat (3) cycle; rst = 0; cycle;
 
         // ---------------------------------------------------------------- 24C02 (mapper 16)
@@ -254,7 +318,32 @@ module tb_eeprom_direct;
         rd_os(16'h5406, v); check(v == 8'h88, "OS reads the 159 save");
         cfg = 8'h01; map_id = 16; rst = 0; cycle;
 
+        // ---------------------------------------------------------------- save states: the window in the SS mode
+        // 24C02: two bytes written in sequence and read back; 24C01: one byte and back; Datach: both chips interleaved
+        rec = 1; n_sam = 0;
+        c02_write(8'h20, 8'h9A); i2c_start; sbyte_msb(8'hA0); ack_dev(1); sbyte_msb(8'h20); ack_dev(1); sbyte_msb(8'h65); ack_dev(1);
+        sbyte_msb(8'h37); ack_dev(1); i2c_stop; c02_read(8'h20, v); i2c_start; sbyte_msb(8'hA1); ack_dev(1); rbyte_msb(v); mack(1);
+        rbyte_msb(v); mack(0); i2c_stop;
+        rec = 0; if (partes < 2 || parte == 0) cortes("SS: 24C02 (16) cut");
+        map_id = 159; rst = 1; cycle; rst = 0; cycle;
+        rec = 1; n_sam = 0; c01_write(7'h20, 8'hB4); c01_read(7'h20, v); i2c_start; sbyte_lsb({1'b1, 7'h20}); ack_dev(1); rec = 0;
+        if (partes < 2 || parte == 1) cortes("SS: 24C01 (159) cut");
+        map_id = 157; cfg = 8'h83; rst = 1; cycle; rst = 0; cycle;
+        xmode = 1; i2c_start; i2c_stop; xmode = 0; i2c_start; i2c_stop;
+        rec = 1; n_sam = 0;
+        c02_write(8'h21, 8'h5D); i2c_start; sbyte_msb(8'hA0); i2c_stop;
+        xmode = 1; c01_write(7'h20, 8'hC6); c01_read(7'h20, v); i2c_start; sbyte_lsb({1'b1, 7'h20}); i2c_stop; xmode = 0;
+        c02_read(8'h21, v);
+        rec = 0; if (partes < 2 || parte == 2) cortes("SS: Datach cut");
+        // in the SS mode: nothing driven at $6000, the ID and the empty places read $A5, the registers do not move
+        pausa = 1; cycle;
+        cpu_a = 15'h6000; romsel_n = 1; cpu_rw = 1; m2 = 1; #200; check(cpu_doe == 0, "SS: $6000 not driven"); m2 = 0; #100;
+        for (i = 16'h5580; i < 16'h5600; i = i + 1)
+            if (i < 16'h55C0 || i >= 16'h55D0) begin wr(i, 8'h00); rd_os(i, v); check(v == 8'hA5, "SS: ID"); end
+        pausa = 0; wr(16'h8008, 8'h06); pausa = 1; wr(16'h8008, 8'h03);
+        pausa = 0; cpu_a = 15'h0000; romsel_n = 0; #100; check(prg_a == {5'd6, 4'd0}, "SS: registers hold");
+
         $display("PASS tb_eeprom_direct: %0d checks", checks); $finish;
     end
-    initial begin #400000000; $fatal(1, "watchdog"); end
+    initial begin #40000000000; $fatal(1, "watchdog"); end
 endmodule

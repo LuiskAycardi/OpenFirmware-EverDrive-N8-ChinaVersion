@@ -27,19 +27,22 @@
         .include "version.inc"
         .include "textos_ids.inc"
 
-        .export principal, nmi, ppu_dir, cadena, info_de_ent, dec16, fila_blanca, copia_src
+        .export principal, nmi, ppu_dir, cadena, info_de_ent, dec16, fila_blanca, copia_src, fuente
         .export vol_reg, textos_fijos, espacio, sin_scroll, repetir, subir_filas, releer_lista
-        .export fila_roja, fila_info, reencender, firma_opc, opc_bits, opc_rst, pintar_fijos, compon_ayuda, temas
+        .export sf_tiles, reg_chr, ruta_n
+        .exportzp tmp2, pagina, fila_c
+        .export fila_roja, fila_info, reencender, firma_opc, opc_bits, opc_idi, opc_rst, pintar_fijos, compon_ayuda, temas
         .exportzp antes, nuevos, fila_sub, filas_pend, sel_ant
-        .import txt_src, txt_ptr, idioma_arranque, ovl_localizar, ovl_cargar
+        .import txt_src, txt_ptr, idioma_arranque, ovl_localizar, ovl_cargar, fuente_alta
         .exportzp ptr, dst, src, botones, nmis, mando_on, w16
         .import banco, mj_recargar, mj_log, cargar_ultimo, guardar_ultimo
         .export ruta_n, abrir_actual
         .exportzp cur_k, cur_k_ok, sel_k, tmp
         .import tipo_arranque, arranques, resets, vueltas
         .import sd_iniciar, sd_error, sd_r1, sd_sdhc
-        .import fat_montar, dir_abrir_raiz, dir_abrir_c, dir_siguiente, dir_guardar, dir_restaurar, ent_clus
+        .import fat_montar, dir_abrir_raiz, dir_abrir_c, dir_siguiente, dir_guardar, dir_restaurar, ent_clus, n_edfc
         .import fat_error, fat_tipo, fat_spc, lfn_buf, lfn_val
+        .import n_punto
         .import lanzar, l_error, nombre_rbf, ultimo_juego, ult_pagina, ult_fila
         .import partida_pendiente, pt_err, banco_marca, fds_pend, partida_nombre, gg_pantalla, gg_aviso
         .import orden_ini, orden_clave, orden_fin, orden_k, orden_letra, ord_ok, orden_pos_ptr, orden_pos_traer
@@ -117,10 +120,11 @@ mando_lo:   .res 1              ; byte bajo de la dirección de la PPU donde van
         .segment "BSS"
 vol_reg:    .res 6              ; volumen del sonido de expansión de cada chip: FDS, VRC6, VRC7, 5B, N163, MMC5; 0-8 (4 = calibrado),
                                 ; el valor del reg 137 al lanzar un juego con ese chip (lanzar.s)
-opc_rst:    .res 1              ; RESET reinicia el juego (1; de fábrica 0): N8OP +15 (y +16 = su suma + $A5); lanzar.s, reg 136
+opc_rst:    .res 1              ; bit 0 = RESET reinicia el juego, bit 1 = ocultar la carpeta EDFC (de fábrica 0): N8OP +15 (y +16 = su suma + $A5); lanzar.s, reg 136
+opc_idi:    .res 1              ; idioma elegido (0-6: os.inc, IDIOMAS): N8OP +23 (y +24 = su suma con +7)
 opc_bits:   .res 1              ; opciones: bit 0 = diagnóstico a la vista (de fábrica, 0); bit 1 = 1: no abrir el último juego al
                                 ; encender (de fábrica, 0 = sí); bits 2-3 = tema de colores (0 = clásico); bits 4-5 = idioma
-                                ; (0 inglés, 1 español, 2 portugués; el 3 no vale); bit 6 = 1: tras RESET en un juego, el menú
+                                ; (solo al guardar y al cargar; el que vale es opc_idi); bit 6 = 1: tras RESET en un juego, el menú
                                 ; abre la raíz con el cursor arriba (de fábrica, 0 = vuelve al juego); bit 7 = 1: trucos Game Genie
                                 ; activados (de fábrica, 0 = no) (opciones.s, idioma.s, gg.s)
 diag_err:   .res 1              ; código del error de la tarjeta o de la FAT que se ve en la fila de la SD
@@ -202,14 +206,14 @@ principal:
         bcc     :+
         jmp     @error_fat
 :       jsr     ovl_localizar           ; EDFC/OS.BIN: de ahí se leen los overlays (overlay.s)
-        jsr     fuente_alta             ; y de ahí mismo, la mitad alta de la fuente ($80-$FF)
         lda     #0                      ; el idioma guardado a la ranura (si no está ya); si falla, su aviso va el último
         sta     idi_fallo
         jsr     idioma_arranque
         bcc     :+
         lda     #L_SINLANG
         sta     idi_fallo
-:       jsr     partida_pendiente       ; la partida del último juego (vuelta de juego o encendido con pila)
+:       jsr     fuente_alta             ; la mitad alta de la fuente ($80-$FF), la del idioma
+        jsr     partida_pendiente       ; la partida del último juego (vuelta de juego o encendido con pila)
         sta     msj_ini
         jsr     fds_pend                ; y su disco FDS (solo al volver: la SRAM PRG no tiene pila)
         cmp     #0
@@ -978,6 +982,7 @@ mensaje:
         lda     #0
         sta     info_cnt
         sta     info_borrar
+        sta     info_ocul               ; (el mensaje se queda: no es información que se borre a los 3 s)
         lda     #REG_CHR                ; la fuente: el lanzador puede haber movido el banco de la CHR
         sta     REG_SEL
         lda     #0
@@ -1126,7 +1131,7 @@ abrir_actual:
         bne     @c
         jmp     dir_abrir_c
 
-; Siguiente entrada que se lista (salta «.», «..», lo oculto y lo que empieza por punto). Acarreo = 1 al final.
+; Siguiente entrada que se lista (salta «.», «..», lo oculto, lo que empieza por punto y, si se pide en las opciones, EDFC en la raíz: issue 39). Acarreo = 1 al final.
 ent_sig:
 @otra:  jsr     dir_siguiente
         bcs     @fin
@@ -1143,7 +1148,19 @@ ent_sig:
         lda     lfn_buf
         cmp     #'.'
         beq     @otra
-@ok:    clc
+@ok:    lda     opc_rst                 ; (bit 1: «Ocultar carpeta EDFC»)
+        and     #2
+        beq     @si
+        lda     ruta_n
+        bne     @si
+        ldy     #10
+@edfc:  lda     (dir_ent),y
+        cmp     n_edfc,y
+        bne     @si
+        dey
+        bpl     @edfc
+        bmi     @otra
+@si:    clc
 @fin:   rts
 
 ; Recorre la carpeta actual: cuenta las entradas y guarda dónde empieza cada bloque de 16. Acarreo = 1 si falla.
@@ -2040,7 +2057,7 @@ ir_puesto:
 ; ------------------------------------------------------------------------------------------------ opciones
 ; Select+Start: la pantalla de opciones (opciones.s, el overlay 1) corre en el banco 8: ovl_cargar lo lee de la tarjeta y deja
 ; el banco 8 en la ventana. Si no se puede (OS.BIN no encontrado o de otra compilación...), el mensaje L_SD con su código.
-OPC = $6120                     ; banco 8: "N8OP", +4 paso del FDS (0-8), +5 suma, +6 opciones, +7 suma + $A5, +8..+13 pasos de FDS, VRC6, VRC7, 5B, N163 y MMC5, +14 $5A + su suma, +15 RESET reinicia el juego (0/1), +16 suma + $A5
+OPC = $6120                     ; banco 8: "N8OP", +4 paso del FDS (0-8), +5 suma, +6 opciones, +7 suma + $A5, +8..+13 pasos de FDS, VRC6, VRC7, 5B, N163 y MMC5, +14 $5A + su suma, +15 RESET reinicia el juego (bit 0) y ocultar EDFC (bit 1), +16 suma + $A5, +23 idioma, +24 su suma con +7
 opciones:
         lda     #0
         sta     esc_act
@@ -2063,11 +2080,14 @@ opc_cargar:
         lda     #0
         sta     opc_bits
         sta     opc_rst
+        sta     opc_idi
         jsr     banco_marca
         ldx     #3
 @f:     lda     OPC,x
         cmp     firma_opc,x
-        bne     @no
+        beq     :+
+        rts
+:
         dex
         bpl     @f
         lda     OPC+4                   ; el paso del FDS (de la v1.0.0, el de todos los chips)
@@ -2100,8 +2120,8 @@ opc_cargar:
         sta     vol_reg,x
         dex
         bpl     @v
-@op:    lda     OPC+15                  ; RESET reinicia el juego: 0 o 1 con su suma (un N8OP de antes: 0)
-        cmp     #2
+@op:    lda     OPC+15                  ; RESET reinicia el juego (bit 0) y ocultar EDFC (bit 1), con su suma (un N8OP de antes: 0)
+        cmp     #4
         bcs     @o6
         tax
         adc     #$A5                    ; (acarreo = 0)
@@ -2115,12 +2135,22 @@ opc_cargar:
         bne     @no
         lda     OPC+6
         sta     opc_bits
-        and     #%110000                ; el idioma 3 no existe: inglés
-        cmp     #%110000
+        lsr                             ; el idioma: en los bits 4-5 (los tres primeros: lo que escribía un OS de antes)
+        lsr
+        lsr
+        lsr
+        and     #3
+        cmp     #3
+        beq     :+
+        sta     opc_idi
+:       lda     OPC+23                  ; o en +23, si cuadra con +7 (un OS de antes que cambie las opciones lo invalida)
+        cmp     #IDIOMAS
+        bcs     @no
+        tax
+        adc     OPC+7                   ; (acarreo = 0)
+        cmp     OPC+24
         bne     @no
-        lda     opc_bits
-        and     #%11001111
-        sta     opc_bits
+        stx     opc_idi
 @no:    rts
 
 ; NMI: lee el mando una vez por fotograma, como el v13 (puerto 1 y el de expansión de la Famicom: bits 0 y 1 de
@@ -2377,40 +2407,6 @@ sf_ceros:
         dey
         bne     @c
         rts
-
-; Los glifos $80-$FF desde la ranura 2 de overlays (la lee de la tarjeta; sin tarjeta o sin OS.BIN válido no se sube nada y
-; el OS sigue sin ellos). Con la pantalla apagada, tras ovl_localizar.
-fuente_alta:
-        lda     #OVL_EEP
-        jsr     ovl_cargar
-        bcc     @ok
-        lda     #0                      ; (sin mensaje: que el error del overlay no quede como error de la tarjeta)
-        sta     fat_error
-        sta     pt_err
-        rts
-@ok:    lda     #0
-        jsr     @tabla
-        lda     #1
-        jsr     @tabla
-        lda     #1                      ; y la del color 3, en el banco siguiente (como en subir_fuente)
-        jsr     reg_chr
-        lda     #2
-        jsr     @tabla
-        lda     #0
-        jmp     reg_chr
-@tabla: sta     tmp2
-        lda     #$08                    ; el tile $80 de la tabla: $0800 o $1800
-        ldy     tmp2
-        beq     :+
-        lda     #$18
-:       ldx     #0
-        jsr     ppu_dir
-        lda     #<OVL_FUENTE
-        sta     ptr
-        lda     #>OVL_FUENTE
-        sta     ptr+1
-        ldx     #128
-        jmp     sf_tiles
 
 ; La paleta entera con el tema guardado (bits 2-3 de opc_bits): las 8 paletas (fondo y sprites) iguales.
 paleta:

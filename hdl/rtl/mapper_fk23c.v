@@ -41,7 +41,17 @@ module mapper_fk23c (
     output wire        ciram_en,
     output wire        ciram_a10,
     output wire        irq,
-    output wire        chr_raw
+    output wire        chr_raw,
+    input  wire [5:0]  chr_size,   // con CHR-RAM, lo que declara la cabecera NES 2.0 (0 = 8 KiB; $3F = sin declarar)
+    // Save states (fase 6b). sst: 0 {CNROM, extendido, CHR MMC3, CHR-RAM elegida, bloque de CHR de 128 KiB, modo PRG}; 1 base PRG;
+    // 2 base CHR; 3 {base PRG 9-8, CNROM, espejo, banco de RAM}; 4 {inversiones CHR y PRG, registro elegido, IRQ activa, 0}; 5 $A001;
+    // 6-9 los bancos PRG puestos (los modos 5-7 los dejan como estaban). R0-R11 y el latch de IRQ van por la copia del espía
+    // ($4240-$424B, $424E). Con `repon`, $5000-$5005 reponen los bytes 0-5 y $5010-$501E, la copia ($501E recarga y reconoce).
+    input  wire        pausa,
+    input  wire        repon,
+    output wire [127:0] sst,
+    output wire        snd_we,
+    output wire [7:0]  snd_i
 );
     // ---------------------------------------------------------------- registers (M2 fall)
     reg [2:0] prgmode;
@@ -85,7 +95,20 @@ module mapper_fk23c (
 
     always @(negedge m2) begin
         if (rst) defaults;
-        else begin
+        else if (repon && romsel_n) begin
+            if (wr && in5) casez (cpu_a[4:0])
+                5'h00: {cnrom, extmode, mmc3chr, selchrram, outerchr, prgmode} <= d;
+                5'h01: prgbase[7:0] <= d;
+                5'h02: chrbase <= d;
+                5'h03: {prgbase[9:8], cnromreg, mirr, wrambank} <= d;
+                5'h04: {invchr, invprg, curreg, irq_en} <= d[7:1];
+                5'h05: begin {wramen, fkregs, wramcfg, allowss, raminchr} <= d[7:3]; wramwp <= d[6]; end
+                5'h10: r0 <= d; 5'h11: r1 <= d; 5'h12: r2 <= d; 5'h13: r3 <= d; 5'h14: r4 <= d;  5'h15: r5 <= d;
+                5'h16: r6 <= d; 5'h17: r7 <= d; 5'h18: r8 <= d; 5'h19: r9 <= d; 5'h1A: r10 <= d; 5'h1B: r11 <= d;
+                5'h1E: begin irq_latch <= d; reload_tgl <= ~reload_tgl; ack_tgl <= ~ack_tgl; end
+                default: ;
+            endcase
+        end else begin
             if (cfgw) case (cpu_a[1:0])
                 2'd0: begin
                     prgmode   <= d[2:0];
@@ -199,7 +222,9 @@ module mapper_fk23c (
     wire hay_chrram = cfg[7] || cfg[1];
     wire useram = cfg[7] || (hay_chrram && (selchrram || (wramcfg && raminchr && cpage <= 11'd7)));
     assign chr_raw   = useram;
-    assign chr_a     = useram ? {1'b1, cpage[7:0]} : cpage[8:0];
+    // (con CHR-ROM, los que llevan CHR-RAM tienen 8 KiB; sin ella, lo que diga la cabecera, o 256 KiB si no dice nada)
+    wire ram8 = !cfg[7] || chr_size == 6'd0;
+    assign chr_a     = useram ? {1'b1, ram8 ? 5'd0 : cpage[7:3], cpage[2:0]} : cpage[8:0];
     assign chr_en    = !ppu_a[13];
     assign chr_wr    = useram && !ppu_wr_n && !ppu_a[13];
     assign ciram_en  = ppu_a[13];
@@ -208,7 +233,7 @@ module mapper_fk23c (
 
     // ---------------------------------------------------------------- IRQ (clk domain)
     wire a12_clk, m2f;
-    a12_filter #(.LOW_M2(4), .W(3)) flt (.clk(clk), .m2(m2), .a12(ppu_a[12]), .a12_clk(a12_clk), .m2_fall(m2f));
+    a12_filter #(.LOW_M2(4), .W(3)) flt (.clk(clk), .m2(m2), .a12(ppu_a[12] && !pausa), .a12_clk(a12_clk), .m2_fall(m2f));
     reg [2:0] rel_s = 0, ack_s = 0;
     reg [1:0] en_s = 0;
     reg [7:0] counter = 0;
@@ -235,4 +260,10 @@ module mapper_fk23c (
         end
     end
     assign irq = pending;
+
+    assign sst = {48'd0, 2'd0, ps3, 2'd0, ps2, 2'd0, ps1, 2'd0, ps0, wramen, fkregs, wramcfg, allowss, raminchr, 3'd0,
+                  invchr, invprg, curreg, irq_en, 1'b0, prgbase[9:8], cnromreg, mirr, wrambank, chrbase, prgbase[7:0],
+                  cnrom, extmode, mmc3chr, selchrram, outerchr, prgmode};
+    assign snd_we = romw && ({cpu_a[14:13], cpu_a[0]} == 3'b100 || ({cpu_a[14:13], cpu_a[0]} == 3'b001 && wreg < 4'd12));
+    assign snd_i  = cpu_a[14] ? 8'h4E : {4'h4, wreg};
 endmodule

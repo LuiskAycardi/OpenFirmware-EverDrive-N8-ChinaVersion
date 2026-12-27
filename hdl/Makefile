@@ -7,7 +7,7 @@
 #   make clean
 
 RTL  := $(wildcard rtl/*.v)
-TBS  := tb_nrom tb_fase1 tb_mmc3 tb_fase3 tb_fase3b tb_fase3c tb_sonido tb_fase3d tb_n163 tb_fase4 tb_mmc5 tb_mmc5_ext tb_mmc5_spr tb_mmc5_bus tb_snd_mmc5 tb_fase4_rest tb_misc4_direct tb_jy_direct tb_mmc3c_direct tb_fk23c_direct tb_eeprom_direct tb_vrc7_golden tb_pirate_direct tb_fds tb_nsf tb_nsf_vrc7 tb_nsf_fds tb_nsf_niveles tb_nes20 tb_nes20_sub tb_255 tb_fila_roja tb_reset_largo tb_prueba_ss_direct tb_ss_motor tb_vuelta tb_multijuego tb_coolboy_mj tb_m45_mj tb_parada117 tb_cache5_8k tb_cache63 tb_cache176 tb_cache162 tb_onebus tb_jy_cache tb_sv53 tb_varios tb_jimpower tb_ss_mapas
+TBS  := tb_nrom tb_fase1 tb_mmc3 tb_fase3 tb_fase3b tb_fase3c tb_sonido tb_fase3d tb_n163 tb_fase4 tb_mmc5 tb_mmc5_ext tb_mmc5_spr tb_mmc5_bus tb_snd_mmc5 tb_fase4_rest tb_misc4_direct tb_jy_direct tb_mmc3c_direct tb_fk23c_direct tb_eeprom_direct tb_vrc7_golden tb_pirate_direct tb_fds tb_nsf tb_nsf_vrc7 tb_nsf_fds tb_nsf_niveles tb_nes20 tb_nes20_sub tb_255 tb_fila_roja tb_reset_largo tb_prueba_ss_direct tb_ss_motor tb_vuelta tb_multijuego tb_coolboy_mj tb_m45_mj tb_parada117 tb_cache5_8k tb_cache63 tb_cache176 tb_cache162 tb_onebus tb_jy_cache tb_sv53 tb_varios tb_jimpower tb_ss_mapas tb_prueba_ss_modo00
 OUT  := out
 QDIR := quartus
 RBFS := 100 101 102 103 104 105 106 107 108 109 111 112 113 114 115 116 117 254 255
@@ -101,6 +101,11 @@ $(OUT)/ss_mapas_vec.vh: tools/gen_ss_mapas.py ../tools/bios/ss_mapas.py
 $(OUT)/tb_ss_mapas.vvp: sim/tb_ss_mapas.v sim/tb_bus.vh $(OUT)/ss_mapas_vec.vh $(RTL)
 	@mkdir -p $(OUT)
 	iverilog -g2005 -Wall -I sim -I $(OUT) -o $@ $< $(RTL)
+
+# El mapper 239 de prueba solo está en el 120.RBF.
+$(OUT)/tb_prueba_ss_modo00.vvp: sim/tb_prueba_ss_modo00.v sim/tb_bus.vh $(RTL)
+	@mkdir -p $(OUT)
+	iverilog -g2005 -Wall -DN8_RBF_120 -I sim -o $@ $< $(RTL)
 
 # El 255.RBF se simula con su macro: solo el modo OS y el NROM.
 $(OUT)/tb_255.vvp: sim/tb_255.v sim/tb_bus.vh $(RTL)

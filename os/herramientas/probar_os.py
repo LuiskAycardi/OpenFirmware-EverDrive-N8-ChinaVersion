@@ -11,7 +11,7 @@ import argparse, json, os, pathlib, re, shutil, subprocess, sys
 
 RAIZ = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / 'tools/bios'))
-from maquina import Maquina, SD   # noqa: E402
+from maquina import Maquina, SD, solo_es   # noqa: E402
 # La versión del título la genera os/herramientas/version.py desde git (make la deja en os/build/version.inc).
 VERSION_OS = re.search(r'VERSION_OS "([^"]*)"', (RAIZ / 'os/build/version.inc').read_text()).group(1)
 Maquina.ROJO = True                 # la fila seleccionada va en rojo (registro 142 de la FPGA: la fuente roja de la tabla $1000)
@@ -38,9 +38,10 @@ os.environ['LC_ALL'] = 'C.UTF-8'          # mtools: nombres largos con acentos
 bios = pathlib.Path(a.bios).read_bytes()
 
 # Los textos: la misma fuente que usa el OS (os/textos.json). Las pruebas antiguas corren en español (el idioma va en
-# N8OP +6 bits 4-5, como el diagnóstico) y miran los textos de ahí; las nuevas, en los tres idiomas.
+# N8OP +6 bits 4-5, como el diagnóstico, y en +23 y +24) y miran los textos de ahí; las nuevas, en los siete idiomas.
 TEXTOS = {e['id']: e for e in json.loads((RAIZ / 'os/textos.json').read_text(encoding='utf-8'))}
-IDIOMAS = ('en', 'es', 'pt')
+IDIOMAS = ('en', 'es', 'pt', 'de', 'fr', 'pl', 'ru')
+NOMBRES_IDI = ('English', 'Español', 'Português', 'Deutsch', 'Français', 'Polski', 'Русский')
 def tx(i, idioma='es'):
     return TEXTOS[i][idioma]
 IDIOMA = 1                                  # el idioma de las pruebas antiguas: español
@@ -145,9 +146,21 @@ DIAG = True                                 # las pruebas viejas miran el diagn�
 def diag_on(m, on=True, idioma=None):
     """El N8OP del banco 8 de la PRG-RAM ($6120) con las opciones (bit 0 = diagnóstico, bits 4-5 = idioma), como lo deja la
     pantalla de opciones."""
-    bits = int(on) | ((IDIOMA if idioma is None else idioma) << 4) | (0x80 if GG_ON[0] else 0)
+    n_ = IDIOMA if idioma is None else idioma
+    bits = int(on) | ((n_ << 4) if n_ < 3 else 0) | (0x80 if GG_ON[0] else 0)
     n = bytearray(b'N8OP') + bytes([4, 4 + 0x5A, bits, (bits + 0xA5) & 0xFF])
     m.prgram[0x10120:0x10128] = n
+    if n_ > 2:                              # los que un OS de antes no conoce, solo en +23 y +24 (los demás, como los dejaba él)
+        idi23(m.prgram, n_)
+
+def idi23(ram, n):
+    """N8OP +23 = idioma (0-6) y +24 = su suma con +7."""
+    ram[0x10137:0x10139] = bytes([n, (n + ram[0x10127]) & 0xFF])
+
+def idioma_guardado(m):
+    """El idioma de N8OP +23 si cuadra +24; None si no."""
+    n, suma = m.prgram[0x10137:0x10139]
+    return n if n < 7 and suma == (n + m.prgram[0x10127]) & 0xFF else None
 
 def arrancar(img, sdhc=True, sd=None, diag=DIAG, idioma=None):
     m = Maquina(bios, sd or SD(pathlib.Path(img).read_bytes(), sdhc=sdhc))
@@ -381,7 +394,7 @@ def menu3(img, nombre):
 
 def lanzar(m, boton=0x80):
     m.pad = boton
-    r = m.correr(6_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(6_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     return r == 'parada'
 
@@ -1204,7 +1217,7 @@ m = menu3(img_f4, 'Disco F4.fds')
 comprobar(cursor_en(m.pantalla(), 'Disco F4'), 'F4: el cursor llega al disco')
 def lanzar_f4(m):
     m.pad = 0x80
-    r = m.correr(60_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(60_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     return r == 'parada'
 
@@ -1352,37 +1365,64 @@ def baja(m, n=1, tecla=0x04):
     m.correr(60_000, nmi_cada=9000)
 def tema(m):
     return list(m.pal[:3])
-# Pantalla de opciones (ocho): fila de la etiqueta y del valor de cada una
-# (una fila en blanco entre las cinco primeras; las filas 24-25 son la descripción de la elegida y la 26-27 la ayuda)
-FILA_OPC = {'idioma': 5, 'diag': 8, 'colores': 11, 'ultimo': 14, 'ultimo_reset': 17, 'gg': 19, 'reset': 20, 'ss': 21, 'volumen': 22,
-            'controles': 23, 'acerca': 24}
-VALOR_OPC = {'idioma': 6, 'diag': 9, 'colores': 12, 'ultimo': 15, 'ultimo_reset': 18}
-FILA_TIT_OPC = 3    # el título de las páginas de opciones (la 19, en blanco: aire antes de los trucos)
-# filas en rojo cuando una opción es la elegida: su etiqueta y su valor (Volumen, Controles y Acerca de no tienen valor)
-ROJO_OPC = {o: {FILA_OPC[o]} | ({VALOR_OPC[o]} if o in VALOR_OPC else set()) for o in FILA_OPC}
+# Pantalla de opciones: la fila de cada una, con su valor a la derecha (▶ en la columna 30), en cuatro grupos
+FILA_OPC = {'idioma': 5, 'diag': 6, 'colores': 7, 'ultimo': 9, 'ultimo_reset': 10, 'edfc': 12, 'gg': 13, 'reset': 14, 'ss': 16, 'volumen': 17,
+            'controles': 18, 'acerca': 19}
+FILA_TIT_OPC = 3    # el título de las páginas de opciones
+# filas en rojo cuando una opción es la elegida: la suya
+ROJO_OPC = {o: {FILA_OPC[o]} for o in FILA_OPC}
+def con_valor(etiqueta, valor):
+    """La fila de una opción: la etiqueta desde la columna 1 y el valor hasta la 30."""
+    assert len(etiqueta) + len(valor) < 30, (etiqueta, valor)
+    return etiqueta + valor.rjust(30 - len(etiqueta))
+def val_opc(pan, opcion):
+    """El valor de una opción («◀ Sí ▶»), si acaba en la columna 30; si no, None."""
+    f = fila_texto(pan, FILA_OPC[opcion])
+    return f[f.index('◀'):] if '◀' in f and len(f) == 30 else None
 # descripción de cada opción: sus textos de las filas 24 y 25 (None = fila vacía)
 # «RESET reinicia el juego»: sus textos van en el overlay de opciones (el bloque de idioma está lleno), no en textos.json
 RST_ETQ = {'en': 'RESET restarts game', 'es': 'RESET reinicia juego', 'pt': 'RESET reinicia jogo'}
+RST_ETQ.update(de='RESET startet neu', fr='RESET relance le jeu', pl='RESET restartuje grę')
+RST_ETQ.update(ru='RESET: игра заново')
 RST_DESC = {'en': 'Hold RESET 3 s: to the menu', 'es': 'Mantén RESET 3 s: al menú', 'pt': 'Segure RESET 3 s: ao menu'}
+RST_DESC.update(de='RESET 3 s halten: zum Menü', fr='Tenir RESET 3 s : au menu', pl='Trzymaj RESET 3 s: do menu', ru='Держать RESET 3 с: в меню')
 def rst_fila(v, idioma='es'):
-    return RST_ETQ[idioma].ljust(22) + sino(v, idioma)
+    return con_valor(RST_ETQ[idioma], sino(v, idioma))
+# «Ocultar carpeta EDFC» (issue 39): igual
+EDF_TXT = {'en': ('Hide EDFC folder', 'Only in this menu'), 'es': ('Ocultar carpeta EDFC', 'Solo en este menú'),
+           'pt': ('Ocultar pasta EDFC', 'Só neste menu'), 'de': ('EDFC ausblenden', 'Nur in diesem Menü'),
+           'fr': ('Masquer dossier EDFC', 'Seulement dans ce menu'), 'pl': ('Ukryj folder EDFC', 'Tylko w tym menu'),
+           'ru': ('Скрыть папку EDFC', 'Только в этом меню')}
+def edf_fila(v, idioma='es'):
+    return con_valor(EDF_TXT[idioma][0], sino(v, idioma))
 # «Save states» (save states, ss.s): también con sus textos en el overlay de opciones
 SS_ETQ = 'Save states'
-SS_DESC = {'en': 'Press A: choose buttons', 'es': 'Pulsa A: elegir botones', 'pt': 'Aperte A: escolher teclas'}
-def ss_fila(v, idioma='es'):
-    return SS_ETQ.ljust(22) + sino(v, idioma)
+SS_DESC = {'en': 'Press A: turn on, buttons', 'es': 'Pulsa A: activar y botones', 'pt': 'Aperte A: ativar e teclas'}
+SS_DESC.update(de='A: einschalten und Tasten', fr='A : activer et boutons', pl='A: włącz i wybierz klawisze', ru='A: включить и кнопки')
+SS_ESTADO = {'en': ('Off', 'On'), 'es': ('Desactivado', 'Activado'), 'pt': ('Desativado', 'Ativado'), 'de': ('Aus', 'An'),
+             'fr': ('Désactivé', 'Activé'), 'pl': ('Wyłączone', 'Włączone'), 'ru': ('Выключено', 'Включено')}
+SS_MSJ = {'en': ('Messages', 'Messages: on save and load'), 'es': ('Mensaje', 'Mensaje: al guardar y cargar'),
+          'pt': ('Aviso', 'Aviso: ao salvar e carregar'), 'de': ('Meldung', 'Meldung: beim Sichern, Laden'),
+          'fr': ('Message', 'Message : sauver et charger'), 'pl': ('Komunikaty', 'Komunikaty: zapis, wczytanie'),
+          'ru': ('Сообщения', 'Сообщения: запись, загрузка')}
+def ss_msj_fila(v, idioma='es'):
+    """La última fila de la página de save states: los mensajes al guardar y cargar."""
+    return SS_MSJ[idioma][0].ljust(13) + valor_opc(SS_ESTADO[idioma][v])
+def ss_estado_fila(v, idioma='es'):
+    """La primera fila de la página de save states."""
+    return SS_ETQ.ljust(13) + valor_opc(SS_ESTADO[idioma][v])
 # descripción de cada opción: el texto de la fila 25 (None = vacía); la 24 ya es Acerca de
-DESC_OPC = {'idioma': None, 'diag': 'o_dn', 'colores': None, 'ultimo': 'o_un', 'ultimo_reset': 'o_urn', 'gg': 'o_ggn', 'reset': 'RST',
+DESC_OPC = {'idioma': None, 'diag': 'o_dn', 'colores': None, 'ultimo': 'o_un', 'ultimo_reset': 'o_urn', 'edfc': 'EDF', 'gg': 'o_ggn', 'reset': 'RST',
             'ss': 'SS', 'volumen': 'o_vd1', 'controles': 'o_pag', 'acerca': 'o_pag'}
 def desc_ok(pan, opcion, idioma='es'):
     """Las filas 24 y 25 son la descripción de la opción (o están vacías)."""
     a = DESC_OPC[opcion]
-    esp = RST_DESC[idioma] if a == 'RST' else SS_DESC[idioma] if a == 'SS' else (tx(a, idioma).strip() if a else '')
+    esp = RST_DESC[idioma] if a == 'RST' else EDF_TXT[idioma][1] if a == 'EDF' else SS_DESC[idioma] if a == 'SS' else (tx(a, idioma).strip() if a else '')
     return fila_texto(pan, 25) == esp
-ORDEN_OPC = ['idioma', 'diag', 'colores', 'ultimo', 'ultimo_reset', 'gg', 'reset', 'ss', 'volumen', 'controles', 'acerca']
+ORDEN_OPC = ['idioma', 'diag', 'colores', 'ultimo', 'ultimo_reset', 'edfc', 'gg', 'reset', 'ss', 'volumen', 'controles', 'acerca']
 def gg_fila(v, idioma='es'):
-    """La fila de los trucos Game Genie: la etiqueta y, 22 columnas más allá de su inicio, «◀ Sí ▶\"."""
-    return tx('o_gg', idioma).ljust(22) + sino(v, idioma)
+    """La fila de los trucos Game Genie: la etiqueta y, a la derecha, «◀ Sí ▶»."""
+    return con_valor(tx('o_gg', idioma), sino(v, idioma))
 # página de volumen: una fila por chip (7, 9, ... 17), el nombre fijo en seis columnas, el paso y la barra
 CHIPS = ('FDS', 'VRC6', 'VRC7', '5B', 'N163', 'MMC5')
 FILA_CHIP = [7 + 2 * c for c in range(6)]
@@ -1390,7 +1430,7 @@ def valor_opc(texto, ancho=None):
     """El valor de una opción como lo pinta el OS: «◀ texto ▶» (flechas pegadas al valor; el resto de la fila, en blanco)."""
     return '◀ ' + texto + ' ▶'
 def idi_txt(n):
-    return valor_opc(('English', 'Español', 'Português')[n], 10)
+    return valor_opc(NOMBRES_IDI[n], 10)
 def sino(v, idioma='es'):
     return valor_opc(tx('o_si' if v else 'o_no', idioma), 4)
 def tema_txt(n, idioma='es'):
@@ -1448,8 +1488,8 @@ pan = m.pantalla()
 comprobar(m.mapper == 0xFF and 'Opciones' in pan and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol')
           and m.ppu_mask & 0x08 and 'Diagnóstico' in pan and m.rojas() == ROJO_OPC['idioma'] and desc_ok(pan, 'idioma'),
           'Select+Start: la pantalla de opciones, con Volumen entre las páginas, el idioma (etiqueta y valor) en rojo y sin lanzar nada')
-baja(m, 8)                                    # abajo ocho veces: Volumen (la primera es el idioma)
-comprobar(m.rojas() == ROJO_OPC['volumen'] and desc_ok(m.pantalla(), 'volumen') and fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(1),
+baja(m, 9)                                    # abajo nueve veces: Volumen (la primera es el idioma)
+comprobar(m.rojas() == ROJO_OPC['volumen'] and desc_ok(m.pantalla(), 'volumen') and val_opc(m.pantalla(), 'ultimo_reset') == sino(1),
           'abajo x8: la opción elegida es Volumen (sin valor, con «Un volumen por chip»)')
 v = Vigilante(m)
 toca(m, 0x80)
@@ -1513,7 +1553,7 @@ for nombre, mapper, chip in CHIP_ROMS:
     comprobar(r == PASOS_CHIP[chip], f'{nombre} (mapper {mapper}): reg 137 = {PASOS_CHIP[chip]}, el paso del {CHIPS[chip]} ({r})')
 m2, ok2 = encender(img_ch, prgram=bytearray(ram))
 sel_start(m2)
-baja(m2, 8)
+baja(m2, 9)
 toca(m2, 0x80)
 m2.correr(300_000, nmi_cada=9000)
 comprobar(vol_pagina_ok(m2.pantalla(), PASOS_CHIP), 'al encender (RAM con pila): la página de volumen muestra los seis pasos guardados')
@@ -1588,7 +1628,7 @@ chr_ppu = bytes(m.chr[m._chr_dir(a)] for a in range(0x2000))
 chr_ref = fuentemod.chr_completo()
 comprobar(chr_ppu == chr_ref and len(fuentemod.glifos()) == 1792 and len(chr_ref) == 0x2000,
           'la fuente (1792 bytes: $20-$7F de la ROM y $80-$FF del overlay de la EEPROM): subir_fuente y fuente_alta dejan en la PPU las dos tablas de patrones de chr_completo (color 1 en $0000, color 2 en $1000)')
-for car in 'ãõâêôçàÂéñ¿¡€“”ß▶◀…█':
+for car in 'ãõâêôçàÂéñ¿¡€“”ß▶◀…█äöüÄÖÜèùîÉÀóƒ†‡ˆ‰˜¤¦¨¬¯¶¸':
     cod = fuentemod.codigo(car)
     comprobar(any(fila != '........' for fila in fuentemod.G[car])
               and all(bytes(m.chr[m._chr_dir(base + cod * 16 + i)] for i in range(16)) == chr_ref[base + cod * 16:base + cod * 16 + 16]
@@ -1642,7 +1682,17 @@ m = con_n8op(3, bits=0)
 comprobar(vols(m) == [3] * 6 and fila_texto(m.pantalla(), 3) == '', 'N8OP con diagnóstico = 0: oculto')
 m = con_n8op(4, bits=0x30)
 comprobar(estado(m, 'idioma_cargado') == 0 and fila_texto(m.pantalla(), FILA_AYUDA) == tx('ayuda', 'en'),
-          'N8OP con el idioma 3 (que no existe): inglés')
+          'N8OP con el idioma 3 en los bits 4-5 (que no existe): inglés')
+for n_, que in ((3, None), (5, None), (7, 'fuera de rango'), (4, 'con la suma mal (un OS de antes cambió las opciones)')):
+    m, _ = arrancar(img3, diag=False, idioma=0)
+    m.prgram[0x10120:0x10128] = b'N8OP' + bytes([4, 4 + 0x5A, 0x10, 0x10 + 0xA5])
+    idi23(m.prgram, n_)
+    if que and n_ < 6:
+        m.prgram[0x10138] ^= 1
+    m.correr(PASOS, nmi_cada=9000)
+    e_ = 1 if que else n_
+    comprobar(estado(m, 'idioma_cargado') == e_ and fila_texto(m.pantalla(), FILA_AYUDA) == tx('ayuda', IDIOMAS[e_]),
+              f'N8OP +23 = {n_} con los bits 4-5 en español: {que + ": vale el de los bits" if que else "manda +23"} ({IDIOMAS[e_]})')
 
 # --- la opción: Select+Start, abajo, derecha (Sí), B; sobrevive a un reset
 LB = IDIOMA << 4                                  # los bits del idioma en N8OP +6
@@ -1652,14 +1702,14 @@ pan0 = m.pantalla()
 v = Vigilante(m)
 sel_start(m)
 pan = m.pantalla()
-comprobar('Opciones' in pan and fila_texto(pan, VALOR_OPC['diag']) == sino(0) and m.rojas() == ROJO_OPC['idioma'],
-          f'opciones: Diagnóstico «{fila_texto(pan, VALOR_OPC["diag"])}», elegido el idioma (rojo)')
+comprobar('Opciones' in pan and val_opc(pan, 'diag') == sino(0) and m.rojas() == ROJO_OPC['idioma'],
+          f'opciones: Diagnóstico «{val_opc(pan, "diag")}», elegido el idioma (rojo)')
 toca(m, 0x04)
 m.correr(150_000, nmi_cada=9000)
 comprobar(m.rojas() == ROJO_OPC['diag'], 'abajo: la opción elegida (en rojo) es Diagnóstico')
 toca(m, 0x01)
 m.correr(60_000, nmi_cada=9000)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['diag']) == sino(1) and fila_texto(m.pantalla(), FILA_OPC['volumen']) == tx('o_vol'), 'derecha: Sí')
+comprobar(val_opc(m.pantalla(), 'diag') == sino(1) and fila_texto(m.pantalla(), FILA_OPC['volumen']) == tx('o_vol'), 'derecha: Sí')
 comprobar(v.fuera == 0, f'la pantalla de opciones escribe en la PPU solo en el VBlank (máximo {v.max_ppu} ciclos tras la NMI)')
 v.quitar()
 pulsa(m, 0x40, 400_000)
@@ -1704,14 +1754,15 @@ v = Vigilante(m)
 pan = m.pantalla()
 volcados_b3.append(('pantalla de opciones (de fábrica)', pan))
 comprobar([fila_texto(pan, r) for r in (FILA_TIT_OPC,) + tuple(FILA_OPC[o] for o in ORDEN_OPC)] ==
-          [tx('o_tit'), tx('o_idi'), tx('o_dia'), tx('o_col'), tx('o_ule'), tx('o_ulr'), gg_fila(0), rst_fila(0), ss_fila(0), tx('o_vol'),
+          [tx('o_tit'), con_valor(tx('o_idi'), idi_txt(1)), con_valor(tx('o_dia'), sino(0)), con_valor(tx('o_col'), tema_txt(0)),
+           con_valor(tx('o_ule'), sino(1)), con_valor(tx('o_ulr'), sino(1)), edf_fila(0), gg_fila(0), rst_fila(0), SS_ETQ, tx('o_vol'),
            tx('o_ctl'), tx('o_acd')]
-          and fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1) and fila_texto(pan, VALOR_OPC['colores']) == tema_txt(0)
-          and fila_texto(pan, VALOR_OPC['ultimo']) == sino(1) and fila_texto(pan, VALOR_OPC['ultimo_reset']) == sino(1)
-          and fila_texto(pan, VALOR_OPC['diag']) == sino(0)
+          and val_opc(pan, 'idioma') == idi_txt(1) and val_opc(pan, 'colores') == tema_txt(0)
+          and val_opc(pan, 'ultimo') == sino(1) and val_opc(pan, 'ultimo_reset') == sino(1)
+          and val_opc(pan, 'diag') == sino(0)
           and m.rojas() == ROJO_OPC['idioma'] and tema(m) == TEMAS[0]
-          and all(fila_texto(pan, r) == '' for r in (4, 7, 10, 13, 16)) and desc_ok(pan, 'idioma'),
-          'opciones: once opciones con sus valores (Español, Diagnóstico No, Clásico, Último juego al encender Sí y tras RESET Sí, Trucos Game Genie No, RESET No, Save states No), filas en blanco entre las cinco primeras, Volumen, Controles y Acerca de sin valor, la primera (etiqueta y valor) en rojo y la paleta clásica')
+          and all(fila_texto(pan, r) == '' for r in (4, 8, 11, 15, 20, 21, 22, 23, 24)) and desc_ok(pan, 'idioma'),
+          'opciones: doce opciones con sus valores (Español, Diagnóstico No, Clásico, Último juego al encender Sí y tras RESET Sí, Ocultar EDFC No, Trucos Game Genie No, RESET No, Save states No), cada valor en la fila de su etiqueta y hasta la columna 30, en cuatro grupos, Volumen, Controles y Acerca de sin valor, la primera (etiqueta y valor) en rojo y la paleta clásica')
 anchos = [len(l[3:]) for l in pan.split('\n')]
 comprobar(max(anchos) <= 30 + 1, f'la pantalla de opciones cabe en 30 columnas (máx. {max(anchos)})')
 pila_sel = []
@@ -1726,41 +1777,51 @@ baja(m)
 comprobar(m.rojas() == ROJO_OPC['idioma'] and desc_ok(m.pantalla(), 'idioma'), 'abajo desde la última: da la vuelta a la primera')
 baja(m, 1, 0x08)
 comprobar(m.rojas() == ROJO_OPC['acerca'] and desc_ok(m.pantalla(), 'acerca'), 'arriba desde la primera: da la vuelta a la última')
-baja(m, 8, 0x08)
-comprobar(m.rojas() == ROJO_OPC['colores'] and desc_ok(m.pantalla(), 'colores'), 'arriba x8: Colores')
+baja(m, 9, 0x08)
+comprobar(m.rojas() == ROJO_OPC['colores'] and desc_ok(m.pantalla(), 'colores'), 'arriba x9: Colores')
 nombres = []
 for esperado in (1, 2, 3, 0):
     baja(m, 1, 0x01)
-    nombres.append((fila_texto(m.pantalla(), VALOR_OPC['colores']), tema(m)))
+    nombres.append((val_opc(m.pantalla(), 'colores'), tema(m)))
     comprobar(tema(m) == TEMAS[esperado], f'Colores ▶: «{nombres[-1][0]}» con la paleta {[hex(x) for x in tema(m)]}')
 comprobar([n for n, _ in nombres] == [tema_txt(1), tema_txt(2), tema_txt(3), tema_txt(0)], f'los cuatro temas en orden y de ancho fijo ({[n for n, _ in nombres]})')
 baja(m, 1, 0x02)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['colores']) == tema_txt(3) and tema(m) == TEMAS[3], 'Colores ◀ desde Clásico: da la vuelta a Ámbar')
+comprobar(val_opc(m.pantalla(), 'colores') == tema_txt(3) and tema(m) == TEMAS[3], 'Colores ◀ desde Clásico: da la vuelta a Ámbar')
 baja(m, 1, 0x01)
 baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['colores']) == tema_txt(1) and tema(m) == TEMAS[1], 'Colores: otra vez Azul (el que se guarda)')
+comprobar(val_opc(m.pantalla(), 'colores') == tema_txt(1) and tema(m) == TEMAS[1], 'Colores: otra vez Azul (el que se guarda)')
 comprobar(m.pal[3] == 0x27 and m.fpga[143] == FILA_TIT_OPC, f'Azul: la línea de información y el título de las opciones en naranja ($27: el celeste no se distinguía; {m.pal[3]:02X}) y el título (fila 3) en ese color (registro 143 = {m.fpga[143]})')
 baja(m)
 baja(m, 1, 0x02)
-comprobar(m.rojas() == ROJO_OPC['ultimo'] and fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(0), 'Último juego ◀: No (el valor sigue en rojo)')
+comprobar(m.rojas() == ROJO_OPC['ultimo'] and val_opc(m.pantalla(), 'ultimo') == sino(0), 'Último juego ◀: No (el valor sigue en rojo)')
 baja(m, 1, 0x02)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(0), 'Último juego ◀ otra vez: se queda en No')
+comprobar(val_opc(m.pantalla(), 'ultimo') == sino(1), 'Último juego ◀ otra vez: Sí (cualquiera de las dos flechas cambia al otro valor)')
 baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(1) and fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(1), 'Último juego ▶: Sí (y el de tras RESET no cambia)')
+comprobar(val_opc(m.pantalla(), 'ultimo') == sino(0), 'Último juego ▶: No')
+m.pad = 0x01                                         # ▶ mantenido: cambia una sola vez (las repeticiones no cuentan)
+vals_ = [sino(0)]
+for _ in range(40):
+    m.correr(50_000, nmi_cada=9000)
+    if (v_ := val_opc(m.pantalla(), 'ultimo')) != vals_[-1]:
+        vals_.append(v_)
+m.pad = 0
+m.correr(60_000, nmi_cada=9000)
+comprobar(vals_ == [sino(0), sino(1)], f'Último juego con ▶ mantenido: cambia una vez y se queda ({vals_})')
+comprobar(val_opc(m.pantalla(), 'ultimo') == sino(1) and val_opc(m.pantalla(), 'ultimo_reset') == sino(1), 'Último juego ▶: Sí (y el de tras RESET no cambia)')
 baja(m, 1, 0x02)
 baja(m)
-comprobar(m.rojas() == ROJO_OPC['ultimo_reset'] and desc_ok(m.pantalla(), 'ultimo_reset') and fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(1),
+comprobar(m.rojas() == ROJO_OPC['ultimo_reset'] and desc_ok(m.pantalla(), 'ultimo_reset') and val_opc(m.pantalla(), 'ultimo_reset') == sino(1),
           'abajo: Último juego tras RESET (en rojo, con su descripción), todavía en Sí')
 baja(m, 1, 0x02)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(0) and fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(0), 'tras RESET ◀: No (el de al encender sigue en No)')
+comprobar(val_opc(m.pantalla(), 'ultimo_reset') == sino(0) and val_opc(m.pantalla(), 'ultimo') == sino(0), 'tras RESET ◀: No (el de al encender sigue en No)')
 baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(1) and fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(0), 'tras RESET ▶: Sí (sin tocar el de al encender)')
+comprobar(val_opc(m.pantalla(), 'ultimo_reset') == sino(1) and val_opc(m.pantalla(), 'ultimo') == sino(0), 'tras RESET ▶: Sí (sin tocar el de al encender)')
 baja(m, 1, 0x02)
 baja(m, 3, 0x08)
 baja(m, 1, 0x01)
-comprobar(m.rojas() == ROJO_OPC['diag'] and fila_texto(m.pantalla(), VALOR_OPC['diag']) == sino(1) and fila_texto(m.pantalla(), VALOR_OPC['colores']) == tema_txt(1)
-          and fila_texto(m.pantalla(), VALOR_OPC['ultimo']) == sino(0) and fila_texto(m.pantalla(), VALOR_OPC['ultimo_reset']) == sino(0)
-          and fila_texto(m.pantalla(), VALOR_OPC['idioma']) == idi_txt(1),
+comprobar(m.rojas() == ROJO_OPC['diag'] and val_opc(m.pantalla(), 'diag') == sino(1) and val_opc(m.pantalla(), 'colores') == tema_txt(1)
+          and val_opc(m.pantalla(), 'ultimo') == sino(0) and val_opc(m.pantalla(), 'ultimo_reset') == sino(0)
+          and val_opc(m.pantalla(), 'idioma') == idi_txt(1),
           'Diagnóstico ▶: Sí; los demás valores intactos (Azul, Último al encender No, tras RESET No, Español)')
 comprobar(v.fuera == 0, f'cambiar de opción y de valor escribe en la PPU solo en el VBlank (máximo {v.max_ppu} ciclos tras la NMI; límite 2270)')
 MAX_VB3.append(v.max_ppu)
@@ -1774,8 +1835,8 @@ m.correr(PASOS, nmi_cada=9000)
 comprobar('Inicio: reset' in m.pantalla() and tema(m) == TEMAS[1] and list(m.pal[28:31]) == TEMAS[1], 'tras un reset: diagnóstico, Azul en toda la paleta y todo sigue guardado')
 sel_start(m)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['colores']) == tema_txt(1) and fila_texto(pan, VALOR_OPC['ultimo']) == sino(0) and fila_texto(pan, VALOR_OPC['diag']) == sino(1)
-          and fila_texto(pan, VALOR_OPC['ultimo_reset']) == sino(0) and fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1),
+comprobar(val_opc(pan, 'colores') == tema_txt(1) and val_opc(pan, 'ultimo') == sino(0) and val_opc(pan, 'diag') == sino(1)
+          and val_opc(pan, 'ultimo_reset') == sino(0) and val_opc(pan, 'idioma') == idi_txt(1),
           'al reabrir las opciones tras el reset, los valores guardados (con el idioma)')
 pulsa(m, 0x40, 300_000)
 
@@ -1863,10 +1924,10 @@ v = Vigilante(m)
 toca(m, 0x80)
 m.correr(300_000, nmi_cada=9000)
 comprobar('Opciones' in m.pantalla() and m.rojas() == ROJO_OPC['idioma'], 'A sobre el idioma no hace nada (sigue en las opciones)')
-for sel, nombre, texto, tecla in ((9, 'Controles', CONTROLES, 0x80), (10, 'Acerca de', ACERCA, 0x80)):
+for sel, nombre, texto, tecla in ((10, 'Controles', CONTROLES, 0x80), (11, 'Acerca de', ACERCA, 0x80)):
     m.pad = 0
     pan0 = m.pantalla()
-    baja(m, 9 if sel == 9 else 1)
+    baja(m, 10 if sel == 10 else 1)
     toca(m, tecla)
     m.correr(300_000, nmi_cada=9000)
     pan = m.pantalla()
@@ -1876,7 +1937,7 @@ for sel, nombre, texto, tecla in ((9, 'Controles', CONTROLES, 0x80), (10, 'Acerc
               f'«{nombre}»: todas las líneas caben en 30 columnas, sin rojo')
     pulsa(m, 0x40, 300_000)
     pan = m.pantalla()
-    comprobar('Opciones' in pan and m.rojas() == ROJO_OPC['controles' if sel == 9 else 'acerca'] and tx('o_vol') in pan,
+    comprobar('Opciones' in pan and m.rojas() == ROJO_OPC['controles' if sel == 10 else 'acerca'] and tx('o_vol') in pan,
               f'B: vuelve a las opciones con «{nombre}» elegida')
 toca(m, 0x08)
 m.correr(150_000, nmi_cada=9000)
@@ -2037,8 +2098,8 @@ for diag in (False, True):
     comprobar(80 <= final[1] - final[0] <= 100, f'(diag={diag}) con el final a la vista se queda unos 1,5 s ({final[1] - final[0]} fotogramas) y vuelve al principio')
     comprobar(len(tr) > len(esperado) + 1 and tr[len(esperado) + 1][1] == esperado[1] and 50 <= tr[len(esperado) + 1][0] - tr[len(esperado)][0] <= 70,
               f'(diag={diag}) y repite mientras el cursor siga ahí (segundo ciclo tras {tr[len(esperado) + 1][0] - tr[len(esperado)][0] if len(tr) > len(esperado) + 1 else "-"} fotogramas)')
-    comprobar(fila_texto(m.pantalla(), FILA_INFO) == info and info != '',
-              f'(diag={diag}) la fila de información (26) no cambia mientras el nombre se mueve («{info}»)')
+    comprobar(fila_texto(m.pantalla(), FILA_INFO) == '' and info != '',
+              f'(diag={diag}) la información (fila 26) se borra a los 3 s aunque el nombre se siga moviendo («{info}»)')
     # las lecturas de la SD solo son las del cursor quieto (mostrar_info), ninguna por paso
     l1 = len(m.sd.lecturas)
     fotograma(m, 200)
@@ -2185,27 +2246,36 @@ for linea in (pathlib.Path(RUTA_OS).parent / 'textos_ids.inc').read_text().split
     m_ = re.match(r'(\w+)\s*=\s*(\$?[0-9A-Fa-f]+)', linea)
     if m_:
         ids_inc[m_.group(1)[2:] if m_.group(1).startswith('T_') else m_.group(1)] = int(m_.group(2).lstrip('$'), 16 if '$' in m_.group(2) else 10)
-CAR = {fuentemod.codigo(c): c for c in fuentemod.G}
-CAR[0x20] = ' '
-def decodifica(bloque, desp):
+CARS = {i: fuentemod.caracteres(i) for i in IDIOMAS}
+def decodifica(bloque, desp, idioma='en'):
     p_ = int.from_bytes(bloque[desp:desp + 2], 'little')
-    return ''.join(CAR[c] for c in bloque[p_:bloque.index(0, p_)])
+    return ''.join(CARS[idioma][c] for c in bloque[p_:bloque.index(0, p_)])
 TAM_B, SEC_B = int(ids_inc['IDIOMA_TAM']), int(ids_inc['IDIOMA_SEC'])
-bloques = [lang_bin[512 + i * SEC_B * 512:512 + i * SEC_B * 512 + TAM_B] for i in range(3)]
+bloques = [lang_bin[512 + i * SEC_B * 512:512 + i * SEC_B * 512 + TAM_B] for i in range(7)]
 ranura = 0x6000 + etiquetas['ranura'] - 0x8000          # OS.BIN: 24 KiB de overlays y la imagen de 32 KiB
 cab = lang_bin[:512]
-comprobar(cab[:4] == b'N8LG' and cab[4] == 1 and cab[5] == 3 and cab[8] | cab[9] << 8 == TAM_B and cab[10] == SEC_B
-          and all(sum(bloques[i]) & 0xFFFF == cab[12 + 2 * i] | cab[13 + 2 * i] << 8 for i in range(3)) and len(lang_bin) == 512 + 3 * SEC_B * 512,
-          f'LANG.BIN: cabecera N8LG, formato 1, 3 idiomas, bloques de {TAM_B} bytes ({SEC_B} sectores), sumas y tamaño ({len(lang_bin)} bytes)')
+comprobar(cab[:4] == b'N8LG' and cab[4] == 3 and cab[5] == 7 and cab[8] | cab[9] << 8 == TAM_B and cab[10] == SEC_B
+          and all(sum(bloques[i]) & 0xFFFF == cab[12 + 2 * i] | cab[13 + 2 * i] << 8 for i in range(7)) and len(lang_bin) == 512 * (1 + 7 * SEC_B + 4 * 7 + 3 * 3),
+          f'LANG.BIN: cabecera N8LG, formato 3, 7 idiomas, bloques de {TAM_B} bytes ({SEC_B} sectores), sumas y tamaño ({len(lang_bin)} bytes)')
 comprobar(os_bin[ranura:ranura + TAM_B] == bloques[0], 'la ranura de OS.BIN es el bloque inglés de LANG.BIN')
 for i_, idioma in enumerate(IDIOMAS):
-    mal = [t for t, e in TEXTOS.items() if decodifica(bloques[i_], ids_inc[t.upper()]) != e[idioma]]
+    mal = [t for t, e in TEXTOS.items() if decodifica(bloques[i_], ids_inc[t.upper()], idioma) != e[idioma]]
     comprobar(not mal, f'LANG.BIN ({idioma}): los {len(TEXTOS)} textos son los de textos.json ({mal[:3]})')
     anchos = [(t, len(e[idioma]), e['max']) for t, e in TEXTOS.items() if len(e[idioma]) > e['max']]
     comprobar(not anchos, f'({idioma}) todos los textos caben en sus columnas ({anchos[:3]})')
 comprobar(all(len(tx(f'a{n}', i_)) <= 30 for n in range(1, 27) if f'a{n}' in TEXTOS for i_ in IDIOMAS)
           and max(len(tx(f'a{n}', i_)) for n in range(1, 27) if f'a{n}' in TEXTOS for i_ in IDIOMAS) <= 30,
-          'las ayudas caben en 30 columnas en los tres idiomas')
+          'las ayudas caben en 30 columnas en los siete idiomas')
+import ss_textos as sst  # noqa: E402
+for i_, idioma in enumerate(IDIOMAS):       # los textos de los save states, un sector por idioma detrás de los bloques
+    sec_ = lang_bin[(ids_inc['LG_SS'] + i_) * 512:][:512]
+    comprobar(sec_[0] == 2 * len(sst.TEXTOS) and [decodifica(sec_, 2 * k, idioma) for k in range(len(sst.TEXTOS))] == [t_[1 + i_] for t_ in sst.TEXTOS],
+              f'LANG.BIN ({idioma}): los {len(sst.TEXTOS)} textos de los save states en su sector')
+    sec_ = lang_bin[(ids_inc['LG_OPC'] + i_) * 512:][:512]
+    comprobar(decodifica(sec_, 0, idioma) == RST_ETQ[idioma] and (decodifica(sec_, 36, idioma), decodifica(sec_, 38, idioma)) == EDF_TXT[idioma]
+              and decodifica(sec_, 40, idioma) == NOMBRES_IDI[i_], f'LANG.BIN ({idioma}): los textos de Opciones y «{NOMBRES_IDI[i_]}»')
+for i_, f_ in enumerate(fuentemod.FUENTES):
+    comprobar(lang_bin[(ids_inc['LG_FTE'] + 3 * i_) * 512:][:1024 + 137] == fuentemod.glifos(f_)[768:] + fuentemod.tabla_nombres(f_), f'LANG.BIN: la fuente {f_} y su tabla de nombres')
 comprobar(all(decodifica(bloques[1], ids_inc['A0'] + 2 * n) == '' for n in (15, 24)) and decodifica(bloques[0], ids_inc['M0']) == '',
           'los avisos 15 y 24 no tienen ayuda (texto vacío en la tabla)')
 # el generador rechaza lo que no cabe y lo que no está en la fuente
@@ -2351,9 +2421,9 @@ comprobar(fila_texto(pan, FILA_INFO) == tx('m1') and fila_texto(pan, FILA_AYUDA)
 esperar(m, 300)
 comprobar(fila_texto(m.pantalla(), FILA_INFO) == tx('m1'), 'y el error no se borra solo aunque pasen más de 4 s')
 
-# ------------------------------------------------------------------ bloque 4: idiomas (inglés de fábrica, español y portugués desde EDFC/LANG.BIN)
+# ------------------------------------------------------------------ bloque 4: idiomas (inglés de fábrica, los demás desde EDFC/LANG.BIN)
 MAX_VB4 = []
-OPC_BITS = etiquetas['opc_bits']
+OPC_IDI = etiquetas['opc_idi']
 def img_con_lang(nombre, datos):
     """Copia de la imagen de las pruebas con otro EDFC/LANG.BIN (None = sin él)."""
     img = t / nombre
@@ -2372,13 +2442,14 @@ def ranura_es(m, idioma):
 def err_lang(idioma):
     return tx('m27', idioma), tx('a27', idioma)
 
-# --- la pantalla principal, de la SD al cargar el idioma guardado: lo mismo en los tres idiomas
+# (en secciones aparte: probar_par.py las corre a la vez)
+# ------------------------------------------------------------------ idiomas: la pantalla principal, de la SD al cargar el idioma guardado: lo mismo en los siete idiomas
 for n, idioma in enumerate(IDIOMAS):
     m, _ = arrancar(img3, diag=True, idioma=n)
     m.correr(PASOS, nmi_cada=9000)
     pan = m.pantalla()
     volcados_idioma.append((f'pantalla principal con diagnóstico, {idioma}', pan))
-    raiz = {'en': 'Root', 'es': 'Raíz', 'pt': 'Raiz'}[idioma]
+    raiz = tx('raiz', idioma)
     mando = fila_texto(pan, FILA_AYUDA)
     comprobar(estado(m, 'idioma_cargado') == n and ranura_es(m, n) and cabecera(pan) == f'{raiz} 1/1' and fila_texto(pan, 3).startswith(tx('arr', idioma) + ' ' + tx('frio', idioma)),
               f'({idioma}) encendido en frío con el idioma guardado: lee su bloque de LANG.BIN a la ranura; cabecera «{raiz}» y «{fila_texto(pan, 3)}»')
@@ -2410,7 +2481,7 @@ for n, idioma in enumerate(IDIOMAS):
         esperado = f"{tx('fds', idioma)}  {caras} {tx('caras' if caras > 1 else 'cara', idioma)}  {cod} r{rev}"
         comprobar(fila25(mf.pantalla()) == esperado, f'({idioma}) información de un disco FDS: «{fila25(mf.pantalla())}»')
 
-# --- la pantalla de opciones en cada idioma: las siete opciones y sus textos, dentro del VBlank
+# ------------------------------------------------------------------ idiomas: la pantalla de opciones en cada uno: las siete opciones y sus textos, dentro del VBlank
 for n, idioma in enumerate(IDIOMAS):
     m, _ = arrancar(img3, diag=False, idioma=n)
     m.correr(PASOS, nmi_cada=9000)
@@ -2418,11 +2489,10 @@ for n, idioma in enumerate(IDIOMAS):
     sel_start(m)
     pan = m.pantalla()
     volcados_idioma.append((f'pantalla de opciones, {idioma}', pan))
-    esperado = {3: tx('o_tit', idioma), 5: tx('o_idi', idioma), 6: idi_txt(n), 8: tx('o_dia', idioma), 9: sino(0, idioma),
-                11: tx('o_col', idioma), 12: tema_txt(0, idioma), 14: tx('o_ule', idioma), 15: sino(1, idioma),
-                17: tx('o_ulr', idioma), 18: sino(1, idioma), 19: gg_fila(0, idioma), 20: rst_fila(0, idioma), 21: ss_fila(0, idioma),
-                22: tx('o_vol', idioma),
-                23: tx('o_ctl', idioma), 24: tx('o_acd', idioma),
+    esperado = {3: tx('o_tit', idioma), 5: con_valor(tx('o_idi', idioma), idi_txt(n)), 6: con_valor(tx('o_dia', idioma), sino(0, idioma)),
+                7: con_valor(tx('o_col', idioma), tema_txt(0, idioma)), 9: con_valor(tx('o_ule', idioma), sino(1, idioma)),
+                10: con_valor(tx('o_ulr', idioma), sino(1, idioma)), 12: edf_fila(0, idioma), 13: gg_fila(0, idioma), 14: rst_fila(0, idioma), 16: SS_ETQ,
+                17: tx('o_vol', idioma), 18: tx('o_ctl', idioma), 19: tx('o_acd', idioma),
                 26: tx('o_a1', idioma), 27: tx('o_a2', idioma)}
     obtenido = {int(l[:2]): l[3:].strip() for l in pan.split('\n') if int(l[:2]) != 2}
     comprobar(obtenido == {k: x.strip() for k, x in esperado.items()} and m.rojas() == ROJO_OPC['idioma'],
@@ -2454,7 +2524,7 @@ for n, idioma in enumerate(IDIOMAS):
     m2, _ = arrancar(img3, diag=False, idioma=n)
     m2.correr(PASOS, nmi_cada=9000)
     sel_start(m2)
-    baja(m2, 9)
+    baja(m2, 10)
     toca(m2, 0x80)
     m2.correr(300_000, nmi_cada=9000)
     ctl = {FILA_TIT_OPC: tx('o_ctl', idioma), 6: tx('c_l', idioma), 7: tx('c1', idioma), 8: tx('c2', idioma), 9: tx('c3', idioma), 10: tx('c4', idioma),
@@ -2471,7 +2541,7 @@ for n, idioma in enumerate(IDIOMAS):
            19: tx('d6', idioma), 20: 'ko-fi.com/luiskaycardi', 27: tx('c_v', idioma)}
     comprobar(pagina(m2.pantalla()) == acd, f'({idioma}) página Acerca de con los textos exactos')
 
-# --- cambiar de idioma desde las opciones: se repinta, se guarda, sobrevive a un reset sin releer LANG.BIN y vuelve a inglés
+# ------------------------------------------------------------------ idiomas: cambiar desde las opciones: se repinta, se guarda, sobrevive a un reset sin releer LANG.BIN y vuelve a inglés
 imgm = imagen('muchos_idioma.img', 32, True, muchos)
 m, _ = arrancar(imgm, diag=False, idioma=0)
 m.correr(PASOS + 1_500_000, nmi_cada=9000)
@@ -2479,12 +2549,12 @@ pan0 = m.pantalla()
 comprobar(cabecera(pan0) == 'Root 1/4' and estado(m, 'idioma_cargado') == 0, 'idiomas: carpeta de 62 entradas en inglés (4 páginas)')
 v = Vigilante(m)
 sel_start(m)
-comprobar(fila_texto(m.pantalla(), VALOR_OPC['idioma']) == idi_txt(0) and m.rojas() == ROJO_OPC['idioma'], 'opciones en inglés: «◀ English ▶» y el idioma elegido en rojo')
+comprobar(val_opc(m.pantalla(), 'idioma') == idi_txt(0) and m.rojas() == ROJO_OPC['idioma'], 'opciones en inglés: «◀ English ▶» y el idioma elegido en rojo')
 leidos0 = len(m.sd.lecturas)
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(1) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit') and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol')
+comprobar(val_opc(pan, 'idioma') == idi_txt(1) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit') and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol')
           and fila_texto(pan, 26) == tx('o_a1') and m.rojas() == ROJO_OPC['idioma'] and estado(m, 'idioma_cargado') == 1 and ranura_es(m, 1) and m.ppu_mask & 0x08,
           '▶ sobre el idioma: Español (la pantalla de opciones se repinta entera, con el idioma elegido en rojo)')
 comprobar(len(m.sd.lecturas) > leidos0 and bytes(m.sd.img) == bytes(pathlib.Path(imgm).read_bytes()) and solo_lectura(m),
@@ -2492,17 +2562,27 @@ comprobar(len(m.sd.lecturas) > leidos0 and bytes(m.sd.img) == bytes(pathlib.Path
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(2) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', 'pt') and fila_texto(pan, FILA_OPC['acerca']) == tx('o_acd', 'pt')
+comprobar(val_opc(pan, 'idioma') == idi_txt(2) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', 'pt') and fila_texto(pan, FILA_OPC['acerca']) == tx('o_acd', 'pt')
           and estado(m, 'idioma_cargado') == 2 and ranura_es(m, 2), '▶ otra vez: Português (con ê, ã, ç, õ en la ranura)')
+for n in (3, 4, 5, 6):
+    toca(m, 0x01)
+    m.correr(1_500_000, nmi_cada=9000)
+    pan = m.pantalla()
+    comprobar(val_opc(pan, 'idioma') == idi_txt(n) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', IDIOMAS[n])
+              and estado(m, 'idioma_cargado') == n and ranura_es(m, n), f'▶ otra vez: {NOMBRES_IDI[n]}')
 toca(m, 0x01)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(0) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', 'en') and estado(m, 'idioma_cargado') == 0 and ranura_es(m, 0),
-          '▶ desde Português: da la vuelta a English (el bloque inglés se recarga de LANG.BIN)')
+comprobar(val_opc(pan, 'idioma') == idi_txt(0) and fila_texto(pan, FILA_TIT_OPC) == tx('o_tit', 'en') and estado(m, 'idioma_cargado') == 0 and ranura_es(m, 0),
+          '▶ desde Русский: da la vuelta a English (el bloque inglés se recarga de LANG.BIN)')
 toca(m, 0x02)
 m.correr(1_500_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(2) and estado(m, 'idioma_cargado') == 2, '◀ desde English: Português')
+comprobar(val_opc(pan, 'idioma') == idi_txt(6) and estado(m, 'idioma_cargado') == 6, '◀ desde English: Русский')
+for n in (5, 4, 3, 2):
+    toca(m, 0x02)
+    m.correr(1_500_000, nmi_cada=9000)
+comprobar(val_opc(m.pantalla(), 'idioma') == idi_txt(2) and estado(m, 'idioma_cargado') == 2, '◀ cuatro veces más: Português')
 comprobar(v.fuera == 0 and v.apaga >= 1, f'cambiar de idioma: lo que se pinta con la pantalla encendida cae en el VBlank (máximo {v.max_ppu} ciclos); el repintado entero va con la pantalla apagada')
 MAX_VB4.append(v.max_ppu)
 v.quitar()
@@ -2510,15 +2590,15 @@ m.pad = 0x01                                         # ▶ mantenido: no vuelve 
 m.correr(20 * 9000, nmi_cada=9000)
 m.pad = 0
 m.correr(1_500_000, nmi_cada=9000)
-comprobar(estado(m, 'idioma_cargado') in (0, 2) and fila_texto(m.pantalla(), VALOR_OPC['idioma']) in (idi_txt(0), idi_txt(2)), 'mantener ▶ no recarga una y otra vez (la pulsación nueva cuenta una vez)')
+comprobar(estado(m, 'idioma_cargado') in (2, 3) and val_opc(m.pantalla(), 'idioma') in (idi_txt(2), idi_txt(3)), 'mantener ▶ no recarga una y otra vez (la pulsación nueva cuenta una vez)')
 if estado(m, 'idioma_cargado') != 2:
     toca(m, 0x02)
     m.correr(1_500_000, nmi_cada=9000)
 pulsa(m, 0x40, 4_000_000)
 pan = m.pantalla()
-comprobar(opc_bits_guardados(m) == 0x20 and cabecera(pan) == 'Raiz 1/4' and fila_texto(pan, FILA_AYUDA) == tx('ayuda', 'pt') and cursor_en(pan, 'EDFC/')
+comprobar(opc_bits_guardados(m) == 0x20 and idioma_guardado(m) == 2 and cabecera(pan) == 'Raiz 1/4' and fila_texto(pan, FILA_AYUDA) == tx('ayuda', 'pt') and cursor_en(pan, 'EDFC/')
           and 'Opciones' not in pan and 'Options' not in pan,
-          'B: el idioma (Português = 2) se guarda en N8OP +6 bits 4-5 y la lista vuelve en portugués («Raiz 1/4»)')
+          'B: el idioma (Português = 2) se guarda en N8OP +6 bits 4-5 y en +23 y la lista vuelve en portugués («Raiz 1/4»)')
 pulsa(m, 0x01, 600_000)
 pan = m.pantalla()
 comprobar(cabecera(pan) == 'Raiz 2/4' and lista(pan) == [f'J{i:03d}' for i in range(18, 38)],
@@ -2554,19 +2634,29 @@ comprobar(estado(m3, 'idioma_cargado') == 1 and cabecera(m3.pantalla()) == 'Raí
 sel_start(m3)
 toca(m3, 0x02)
 m3.correr(1_500_000, nmi_cada=9000)
-comprobar(fila_texto(m3.pantalla(), VALOR_OPC['idioma']) == idi_txt(0) and estado(m3, 'idioma_cargado') == 0 and fila_texto(m3.pantalla(), FILA_TIT_OPC) == 'Options',
+comprobar(val_opc(m3.pantalla(), 'idioma') == idi_txt(0) and estado(m3, 'idioma_cargado') == 0 and fila_texto(m3.pantalla(), FILA_TIT_OPC) == 'Options',
           '◀ desde Español: English (otra vez desde LANG.BIN)')
 pulsa(m3, 0x40, 4_000_000)
-comprobar(opc_bits_guardados(m3) == 0 and cabecera(m3.pantalla()) == 'Root 1/4' and fila_texto(m3.pantalla(), FILA_AYUDA) == tx('ayuda', 'en'),
+comprobar(opc_bits_guardados(m3) == 0 and idioma_guardado(m3) == 0 and cabecera(m3.pantalla()) == 'Root 1/4' and fila_texto(m3.pantalla(), FILA_AYUDA) == tx('ayuda', 'en'),
           'B: inglés guardado (bits 4-5 = 0) y la lista en inglés')
+# un idioma que un OS de antes no conoce: +23 lo dice y los bits 4-5 quedan en inglés; sobrevive a un apagado
+sel_start(m3)
+toca(m3, 0x02)
+m3.correr(1_500_000, nmi_cada=9000)
+pulsa(m3, 0x40, 4_000_000)
+comprobar(opc_bits_guardados(m3) == 0 and idioma_guardado(m3) == 6 and cabecera(m3.pantalla()) == tx('raiz', 'ru') + ' 1/4',
+          f'Русский guardado: N8OP +23 = 6 con su suma, bits 4-5 = 0 y «{cabecera(m3.pantalla())}»')
+ram = bytearray(m3.prgram)
+m2, _ = encender(bytes(m3.sd.img), prgram=ram)
+comprobar(estado(m2, 'idioma_cargado') == 6 and cabecera(m2.pantalla()) == tx('raiz', 'ru') + ' 1/4', 'encendido en frío con Русский guardado')
 
-# --- LANG.BIN que falta, de otra versión o con la suma mal: inglés y el mensaje nuevo
+# ------------------------------------------------------------------ idiomas: LANG.BIN que falta, de otra versión o con la suma mal: inglés y el mensaje nuevo
 def n8op(bits):
     return bytes(b'N8OP') + bytes([4, 4 + 0x5A, bits, (bits + 0xA5) & 0xFF])
 roto_hash = bytearray(lang_bin); roto_hash[6] ^= 0xFF
 roto_fmt = bytearray(lang_bin); roto_fmt[4] = 9
 roto_suma = bytearray(lang_bin); roto_suma[512 + SEC_B * 512 + 100] ^= 0x55          # un byte del bloque español
-corto = lang_bin[:512 + SEC_B * 512]                                               # sin el español ni el portugués
+corto = lang_bin[:512 + SEC_B * 512]                                               # solo el inglés
 for nombre_, datos, idioma_n, que in (('falta', None, 1, 'sin EDFC/LANG.BIN'), ('hash', bytes(roto_hash), 1, 'de otra versión (huella distinta)'),
                                       ('formato', bytes(roto_fmt), 2, 'de otro formato'), ('suma', bytes(roto_suma), 1, 'con la suma del bloque mal'),
                                       ('corto', corto, 2, 'truncado')):
@@ -2576,7 +2666,7 @@ for nombre_, datos, idioma_n, que in (('falta', None, 1, 'sin EDFC/LANG.BIN'), (
     pan = m.pantalla()
     msj, ayu = err_lang('en')
     comprobar(estado(m, 'idioma_cargado') == 0 and fila_texto(pan, FILA_INFO) == msj and fila_texto(pan, FILA_AYUDA) == ayu and cabecera(pan) == 'Root 1/1'
-              and m.ram[OPC_BITS] >> 4 & 3 == 0 and ranura_es(m, 0),
+              and m.ram[OPC_IDI] == 0 and ranura_es(m, 0),
               f'LANG.BIN {que}, idioma guardado {IDIOMAS[idioma_n]}: queda en inglés y dice «{fila_texto(pan, FILA_INFO)}» / «{fila_texto(pan, FILA_AYUDA)}»')
     if nombre_ == 'falta':
         volcados_idioma.append(('sin EDFC/LANG.BIN (idioma guardado: español)', pan))
@@ -2602,12 +2692,76 @@ toca(m, 0x01)
 m.correr(600_000, nmi_cada=9000)
 pan = m.pantalla()
 volcados_idioma.append(('opciones: no se puede cargar el idioma (sin LANG.BIN)', pan))
-comprobar(fila_texto(pan, VALOR_OPC['idioma']) == idi_txt(0) and fila_texto(pan, 25) == tx('m27', 'en') and fila_texto(pan, 26) == tx('a27', 'en')
-          and estado(m, 'idioma_cargado') == 0 and m.ram[OPC_BITS] >> 4 & 3 == 0 and m.rojas() == ROJO_OPC['idioma'] and m.ppu_mask & 0x08,
+comprobar(val_opc(pan, 'idioma') == idi_txt(0) and fila_texto(pan, 25) == tx('m27', 'en') and fila_texto(pan, 26) == tx('a27', 'en')
+          and estado(m, 'idioma_cargado') == 0 and m.ram[OPC_IDI] == 0 and m.rojas() == ROJO_OPC['idioma'] and m.ppu_mask & 0x08,
           'sin LANG.BIN, ▶ sobre el idioma: se queda en English y las filas 25 y 26 dicen «Missing EDFC/LANG.BIN» / «Copy EDFC from the zip»')
 pulsa(m, 0x40, 400_000)
 comprobar(opc_bits_guardados(m) == 0 and cabecera(m.pantalla()) == 'Root 1/1' and cursor_en(m.pantalla(), 'EDFC/'),
           'B: sin cambios (inglés) y la lista como estaba')
+
+# ------------------------------------------------------------------ fuentes por idioma: la normal, la polaca y la rusa (LANG.BIN)
+def fuente_ppu(m, idioma):
+    """¿Están en la PPU las tres copias de la fuente del idioma?"""
+    gl_ = fuentemod.glifos(idioma)
+    b3 = ((m.fpga[130] + 1) & 0x7F) << 12
+    return (bytes(m.chr[m._chr_dir(x)] for x in range(0x2000)) == fuentemod.chr_completo(idioma)
+            and all(bytes(m.chr[b3 + c * 16:b3 + c * 16 + 16]) == gl_[(c - 0x20) * 8:(c - 0x20) * 8 + 8] * 2 for c in range(0x20, 0x100)))
+def tabla_ram(m, idioma):
+    return bytes(m.prgram[0x18000 | (etiquetas['cp_tabla'] & 0x7FFF):][:137]) == fuentemod.tabla_nombres(idioma)
+NOMBRES_F = ['Zorro.nes', 'Łódź.nes', 'Lima.nes', 'Mapa.nes', 'Ёлка.nes', 'Жук.nes', 'дом.nes', 'Éclair ñu.nes', 'Signo ¤†¶.nes']
+def imagen_nombres():
+    img = t / 'nombres_f.img'
+    subprocess.run(['sh', str(RAIZ / 'tools/bios/hacer_sd.sh'), str(img), '32', 'si', str(t / 'edfc')], check=True, stdout=subprocess.DEVNULL)
+    f = t / 'tmp.bin'
+    f.write_bytes(rom(2, 1, 0, semilla=5)[0])
+    for n_, d_ in (('EDFC/MAPS/100.RBF', rbf100),):
+        (t / 'tmp2.bin').write_bytes(d_)
+        subprocess.run(['mcopy', '-o', '-i', f'{img}@@{8192 * 512}', str(t / 'tmp2.bin'), f'::{n_}'], check=True)
+    for n_ in NOMBRES_F:
+        subprocess.run(['mcopy', '-i', f'{img}@@{8192 * 512}', str(f), f'::{n_}'], check=True)
+    return img
+img_f = imagen_nombres()
+def sin_ext(l):
+    return [x[:-4] if x.lower().endswith('.nes') else x for x in l if x != 'EDFC/']
+for n, idioma in enumerate(IDIOMAS):
+    m, _ = arrancar(img_f, diag=False, idioma=n)
+    m.correr(PASOS, nmi_cada=9000)
+    comprobar(fuente_ppu(m, idioma) and tabla_ram(m, idioma), f'({idioma}) al arrancar: su fuente en la PPU y su tabla de nombres')
+    l_ = sin_ext(lista(m.pantalla()))
+    if idioma == 'es':
+        comprobar({'Éclair ñu', 'Lima', 'Mapa', 'Signo ¤†¶', 'Zorro', '?ód?', '????', '???'} == set(l_), f'fuente normal: los signos se ven y lo que no tiene, «?» ({l_})')
+    if idioma == 'pl':
+        comprobar([x for x in l_ if '?' not in x] == ['Éclair ñu', 'Lima', 'Łódź', 'Mapa', 'Zorro'] and 'Signo ???' in l_,
+                  f'fuente polaca: «Łódź» se lee y va con la L; los signos que no tiene, «?» ({l_})')
+    if idioma == 'ru':
+        comprobar([x for x in l_ if '?' not in x] == ['Eclair nu', 'Lima', 'Mapa', 'Signo ¤†¶', 'Zorro', 'дом', 'Ёлка', 'Жук'] and '?od?' in l_,
+                  f'fuente rusa: el cirílico, tras la Z y en su orden, y las latinas sin acento ({l_})')
+        ir_a_nombre(m, 'Ёлка')
+        comprobar(lanzar(m), 'fuente rusa: un juego con el nombre en cirílico se lanza')
+# al cambiar de idioma en las opciones cambian la fuente y los nombres
+m, _ = arrancar(img_f, diag=False, idioma=0)
+m.correr(PASOS, nmi_cada=9000)
+sel_start(m)
+v = Vigilante(m)
+def ir_idioma(m, n, tecla=0x02):
+    for _ in range(7):
+        toca(m, tecla)
+        m.correr(1_800_000, nmi_cada=9000)
+        if estado(m, 'idioma_cargado') == n:
+            return
+for idioma, tecla in (('ru', 0x02), ('pl', 0x02), ('fr', 0x02), ('pl', 0x01), ('ru', 0x01), ('en', 0x01)):
+    ir_idioma(m, IDIOMAS.index(idioma), tecla)
+    k_ = estado(m, 'idioma_cargado')
+    comprobar(k_ == IDIOMAS.index(idioma) and fuente_ppu(m, idioma) and tabla_ram(m, idioma) and val_opc(m.pantalla(), 'idioma') == idi_txt(k_)
+              and fila_texto(m.pantalla(), FILA_OPC['reset']) == rst_fila(0, idioma) and m.ppu_mask & 0x08, f'opciones: al pasar a {NOMBRES_IDI[k_]}, su fuente, sus nombres y sus textos propios')
+comprobar(v.fuera == 0, 'cambiar de fuente: con la pantalla encendida solo se escribe en el VBlank')
+v.quitar()
+ir_idioma(m, 6)
+pulsa(m, 0x40, 4_000_000)
+comprobar('Ёлка' in sin_ext(lista(m.pantalla())) and cabecera(m.pantalla()).startswith(tx('raiz', 'ru')), 'al salir en ruso, la lista vuelve con los nombres en cirílico')
+m.cpu.reset()
+m.correr(PASOS, nmi_cada=9000)
+comprobar('Ёлка' in sin_ext(lista(m.pantalla())) and fuente_ppu(m, 'ru') and tabla_ram(m, 'ru'), 'tras un RESET, la fuente rusa sigue')
 
 # ------------------------------------------------------------------ resets en el menú: filas 26-27 y dónde queda el cursor
 VER_EXT[0] = True                                       # (nombres tal cual salen en pantalla, con la extensión)
@@ -2615,7 +2769,7 @@ def filas_26_27(pan, info, idioma='en'):
     """Las filas 26 y 27: `info` (la información del juego o nada) y la ayuda de siempre; ni un mensaje ni una ayuda de error."""
     return fila_texto(pan, FILA_INFO) == info and fila_texto(pan, FILA_AYUDA) == tx('ayuda', idioma)
 
-INFO_JUEGO = 'Mapper 0  32K+8K'
+INFO_JUEGO = ''                                          # (la información del juego se borra a los 3 s; correr_pasos espera más)
 for ultimo_reset, nombre_op in ((0, 'Yes'), (0x40, 'No')):          # «Last game after RESET»: bit 6 = 1 es No
     m = con_bits(img3, ultimo_reset)
     comprobar(filas_26_27(m.pantalla(), ''), f'RESET = {nombre_op}: al encender, las filas 26-27 sin mensaje')
@@ -2817,7 +2971,7 @@ m.correr(PASOS + 1_500_000, nmi_cada=9000)
 sel_start(m)
 toca(m, 0x01)                                              # ▶: Español; el bloque está mal
 m.correr(1_500_000, nmi_cada=9000)
-comprobar(estado(m, 'idioma_cargado') == 0 and fila_texto(m.pantalla(), VALOR_OPC['idioma']) == idi_txt(0),
+comprobar(estado(m, 'idioma_cargado') == 0 and val_opc(m.pantalla(), 'idioma') == idi_txt(0),
           'idioma con la suma mala: el valor no cambia (English)')
 pulsa(m, 0x40, 4_000_000)
 pan = m.pantalla()
@@ -3018,7 +3172,15 @@ GGT = {'en': dict(tit='Cheats: ', ok='applied', no='not found', mal='invalid', a
        'es': dict(tit='Trucos: ', ok='aplicado', no='no hallado', mal='no válido', a1='Arriba/abajo  A: sí/no', a2='Start: lanzar  B: volver',
                   av1='Trucos activos: #', av2='No válidos: #', vacio='El archivo no tiene trucos'),
        'pt': dict(tit='Truques: ', ok='aplicado', no='não achado', mal='inválido', a1='Cima/baixo  A: sim/não', a2='Start: iniciar  B: voltar',
-                  av1='Truques ativos: #', av2='Inválidos: #', vacio='O arquivo não tem truques')}
+                  av1='Truques ativos: #', av2='Inválidos: #', vacio='O arquivo não tem truques'),
+       'de': dict(tit='Cheats: ', ok='aktiv', no='fehlt', mal='ungültig', a1='Hoch/runter  A: ein/aus', a2='Start: Spiel  B: zurück',
+                  av1='Cheats aktiv: #', av2='Ungültig: #', vacio='Datei ohne Cheats'),
+       'fr': dict(tit='Codes : ', ok='appliqué', no='introuvé', mal='non valide', a1='Haut/bas  A : oui/non', a2='Start : lancer  B : retour',
+                  av1='Codes actifs : #', av2='Non valides : #', vacio='Fichier sans codes'),
+       'pl': dict(tit='Kody: ', ok='aktywny', no='brak', mal='błędny', a1='Góra/dół  A: wł./wył.', a2='Start: graj  B: wróć',
+                  av1='Aktywne kody: #', av2='Błędne: #', vacio='Brak kodów w pliku'),
+       'ru': dict(tit='Коды: ', ok='применён', no='не найден', mal='неверный', a1='Вверх/вниз  A: вкл/выкл', a2='Start: играть  B: назад',
+                  av1='Включено кодов: #', av2='Неверных: #', vacio='В файле нет кодов')}
 
 def gg_clave(nombre8):
     h = 5381
@@ -3068,7 +3230,7 @@ def espera_tecla(m, mascara):
 def lanza_hasta(m, boton):
     """Mantiene `boton` hasta que el juego corre (mapper != $FF) y lo suelta."""
     m.pad = boton
-    r = m.correr(8_000_000, lambda m: m.mapper != 0xFF, nmi_cada=9000)
+    r = m.correr(8_000_000, solo_es(lambda m: m.mapper != 0xFF), nmi_cada=9000)
     m.pad = 0
     m.correr(300_000, nmi_cada=9000)
     return r == 'parada'
@@ -3285,7 +3447,7 @@ espera_tecla(m, 0x80)
 ok_t, tabla = gt_tabla(m)
 comprobar(ok_t and tabla[0] == (KT, 1) and all(k == bytes(4) for k, _ in tabla[1:]), 'GG N8GT con la suma mal: se rehace con solo el juego de ahora')
 
-# 10. los tres idiomas: título, ayuda, resultados y aviso
+# 10. los siete idiomas: título, ayuda, resultados y aviso
 for n, idioma in enumerate(IDIOMAS):
     T = GGT[idioma]
     m, _ = arrancar(img2, idioma=n)
@@ -3333,15 +3495,30 @@ prg_ok(m, ROM_SMB[1], 'GG opción en No: A lanza el juego sin parches')
 # no llega a la CPU; el JMP de su comprobación (PRG 0x8028) pasa a BIT. Otra ROM 132 sin la misma firma no se toca.
 ROM_CR = rom_gg(4, 2, 132, 31, [(0x8026, 0xF0), (0x8027, 0x03), (0x8028, 0x4C), (0x8029, 0x53)])
 ROM_CR2 = rom_gg(4, 2, 132, 32, [(0x8026, 0xF0), (0x8027, 0x03), (0x8028, 0x4C), (0x8029, 0x54)])
+ROM_F15 = rom_gg(2, 4, 173, 35, list(zip(range(0x8BB, 0x8BF), (0xF0, 0x01, 0x40, 0x20))) + list(zip(range(0x56B8, 0x56BC), (0x94, 0xFB, 0, 3))))
+ROM_VBV = rom_gg(2, 4, 172, 36, list(zip(range(0x1DD, 0x1E1), (0xF0, 3, 0x4C, 1))) + list(zip(range(0x36B, 0x36F), (0xF0, 3, 0x4C, 2))))
+SW_ = [b * 0x8000 + o for b in range(4) for o in (0x3703, 0x43AD)]
+ROM_SW = rom_gg(8, 16, 36, 37, [(o + i, v) for o in SW_ for i, v in enumerate((0x95, 0xFF, 0xD0, 0xF4))])
 ROM_SCR = rom(16, 0, 4, semilla=34, cola=[0x08, 0, 0, 0x07, 0x08, 0, 0, 0, 0])   # NES 2.0: 16 KiB de CHR-RAM (Stunt Car Racer)
 ROM_MA = rom(16, 20, 4, semilla=33)                 # 256 KiB + 160 KiB, como Mario Adventure (CHR que no es potencia de 2)
-imgc = imagen_gg('compat.img', {'CREATOM.NES': ROM_CR[0], 'OTRO132.NES': ROM_CR2[0], 'MA160.NES': ROM_MA[0], 'SCR16.NES': ROM_SCR[0]}, {}, carpeta=False)
+mapr_c = bytearray(maprout)
+mapr_c[36] = mapr_c[172] = mapr_c[173] = 100
+(t / 'edfc/MAPROUT.BIN').write_bytes(mapr_c)
+imgc = imagen_gg('compat.img', {'CREATOM.NES': ROM_CR[0], 'OTRO132.NES': ROM_CR2[0], 'MA160.NES': ROM_MA[0], 'SCR16.NES': ROM_SCR[0],
+                              'F15.NES': ROM_F15[0], 'VBV.NES': ROM_VBV[0], 'STRIKE.NES': ROM_SW[0]}, {}, carpeta=False)
+(t / 'edfc/MAPROUT.BIN').write_bytes(maprout)
 m, ok = lanzar_gg(imgc, 'CREATOM.NES')
 comprobar(ok and m.mapper == 132, f'compat: Creatom (132) se lanza ({ok}, {m.mapper})')
 prg_ok(m, con(ROM_CR[1], (0x8028, 0x2C)), 'compat: Creatom (132) con los trucos en No: el JMP de la protección pasa a BIT y nada más')
 comprobar(bytes(m.prgram[0x10280:0x10284]) != b'N8GG' and solo_lectura(m), 'compat: sin registro N8GG y la SD solo se lee')
 m, ok = lanzar_gg(imgc, 'OTRO132.NES')
 prg_ok(m, ROM_CR2[1], 'compat: otra ROM 132 sin la firma completa no se toca')
+for nom_, rom_, cam_, txt_ in (('F15.NES', ROM_F15, [(0x8BD, 0xEA), (0x56BA, 0x4A)], 'F-15 City War (173): el RTI pasa a NOP y $0300 a $034A'),
+                              ('VBV.NES', ROM_VBV, [(0x1DF, 0x2C), (0x36D, 0x2C)], 'Venice Beach Volleyball (172): los dos JMP pasan a BIT'),
+                              ('STRIKE.NES', ROM_SW, [(o + 2, 0x24) for o in SW_], 'Strike Wolf (36): los ocho BNE pasan a BIT')):
+    m, ok = lanzar_gg(imgc, nom_)
+    comprobar(ok, f'compat: {nom_} se lanza')
+    prg_ok(m, con(rom_[1], *cam_), f'compat: {txt_} y nada más')
 m, ok = lanzar_gg(imgc, 'MA160.NES')
 comprobar(ok and (m.fpga.get(132), m.fpga.get(133)) == (15, 31) and bytes(m.chr[:len(ROM_MA[2])]) == ROM_MA[2],
           f'256K+160K: máscara PRG 15 y CHR 31 (la potencia de 2 siguiente, no 19 = %10011) ({m.fpga.get(132)}, {m.fpga.get(133)})')
@@ -3350,30 +3527,32 @@ comprobar(ok and m.fpga.get(133) == 0x81, f'NES 2.0 con 16 KiB de CHR-RAM: reg 1
 
 # 12. la opción en la pantalla de opciones: entre «Último juego tras RESET» y «Volumen»; ◀ ▶; se guarda en N8OP +6 bit 7
 m = opc_abre()
-baja(m, 5)
+baja(m, 6)
 pan = m.pantalla()
-comprobar(m.rojas() == ROJO_OPC['gg'] and fila_texto(pan, 19) == gg_fila(0) and desc_ok(pan, 'gg') and fila_texto(pan, 22) == tx('o_vol'),
-          f'opciones: Trucos Game Genie (en rojo, «No» de fábrica, con su nota) ({fila_texto(pan, 19)})')
+comprobar(m.rojas() == ROJO_OPC['gg'] and fila_texto(pan, FILA_OPC['gg']) == gg_fila(0) and desc_ok(pan, 'gg') and fila_texto(pan, FILA_OPC['volumen']) == tx('o_vol'),
+          f'opciones: Trucos Game Genie (en rojo, «No» de fábrica, con su nota) ({gg_fila(0)})')
 baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), 19) == gg_fila(1) and m.rojas() == ROJO_OPC['gg'], 'opciones: ▶ en Trucos Game Genie: Sí')
+comprobar(fila_texto(m.pantalla(), FILA_OPC['gg']) == gg_fila(1) and m.rojas() == ROJO_OPC['gg'], 'opciones: ▶ en Trucos Game Genie: Sí')
 baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), 19) == gg_fila(1), 'opciones: ▶ otra vez: se queda en Sí')
-baja(m, 4, 0x08)
-baja(m, 1, 0x01)                                      # el diagnóstico: Sí (no debe tocar el bit 7)
-baja(m, 4)
-comprobar(fila_texto(m.pantalla(), 19) == gg_fila(1), 'opciones: encender el diagnóstico no cambia los trucos')
+comprobar(fila_texto(m.pantalla(), FILA_OPC['gg']) == gg_fila(0), 'opciones: ▶ otra vez: No')
 baja(m, 1, 0x02)
-comprobar(fila_texto(m.pantalla(), 19) == gg_fila(0), 'opciones: ◀ en Trucos Game Genie: No')
+comprobar(fila_texto(m.pantalla(), FILA_OPC['gg']) == gg_fila(1), 'opciones: ◀ también cambia: Sí')
+baja(m, 5, 0x08)
+baja(m, 1, 0x01)                                      # el diagnóstico: Sí (no debe tocar el bit 7)
+baja(m, 5)
+comprobar(fila_texto(m.pantalla(), FILA_OPC['gg']) == gg_fila(1), 'opciones: encender el diagnóstico no cambia los trucos')
+baja(m, 1, 0x02)
+comprobar(fila_texto(m.pantalla(), FILA_OPC['gg']) == gg_fila(0), 'opciones: ◀ en Trucos Game Genie: No')
 baja(m, 1, 0x01)
 pulsa(m, 0x40, 400_000)
 comprobar(opc_bits_guardados(m) == 1 | 0x80 | LB and opc_guardado(m) == 4, f'opciones: B guarda el bit 7 (trucos en Sí) sin tocar los demás ({opc_bits_guardados(m)})')
 ram = bytearray(m.prgram)
 m2, ok2 = encender(bytes(m.sd.img), prgram=ram)
 sel_start(m2)
-baja(m2, 5)
-comprobar(fila_texto(m2.pantalla(), 19) == gg_fila(1), 'opciones: tras apagar y encender, Trucos Game Genie sigue en Sí')
+baja(m2, 6)
+comprobar(fila_texto(m2.pantalla(), FILA_OPC['gg']) == gg_fila(1), 'opciones: tras apagar y encender, Trucos Game Genie sigue en Sí')
 volcados_gg.append(('opciones con Trucos Game Genie elegida', m2.pantalla()))
-baja(m2, 4, 0x08)
+baja(m2, 5, 0x08)
 baja(m2, 1, 0x02)                                     # el diagnóstico a No: el bit 7 se queda
 pulsa(m2, 0x40, 400_000)
 comprobar(opc_bits_guardados(m2) == 0x80 | LB, f'opciones: apagar el diagnóstico no apaga los trucos ({opc_bits_guardados(m2)})')
@@ -3383,12 +3562,12 @@ comprobar('Trucos:' in empieza_start(m4), 'opciones: con los trucos en Sí desde
 # 13. «RESET reinicia el juego»: debajo de los trucos, No de fábrica; ◀ ▶; se guarda en N8OP +15 (+16 = suma + $A5) y el
 # lanzador lo escribe en el reg 136 (1: un RESET corto reinicia el juego; la FPGA vuelve al menú con 3 s o tres seguidos)
 m = opc_abre()
-baja(m, 6)
+baja(m, 7)
 pan = m.pantalla()
-comprobar(m.rojas() == ROJO_OPC['reset'] and fila_texto(pan, 20) == rst_fila(0) and desc_ok(pan, 'reset'),
-          f'opciones: RESET reinicia el juego (en rojo, «No» de fábrica, con su nota) ({fila_texto(pan, 20)} / {fila_texto(pan, 25)})')
+comprobar(m.rojas() == ROJO_OPC['reset'] and fila_texto(pan, FILA_OPC['reset']) == rst_fila(0) and desc_ok(pan, 'reset'),
+          f'opciones: RESET reinicia el juego (en rojo, «No» de fábrica, con su nota) ({rst_fila(0)} / {fila_texto(pan, 25)})')
 baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), 20) == rst_fila(1) and fila_texto(m.pantalla(), 19) == gg_fila(0), 'opciones: ▶ en RESET reinicia el juego: Sí (los trucos no cambian)')
+comprobar(fila_texto(m.pantalla(), FILA_OPC['reset']) == rst_fila(1) and fila_texto(m.pantalla(), FILA_OPC['gg']) == gg_fila(0), 'opciones: ▶ en RESET reinicia el juego: Sí (los trucos no cambian)')
 pulsa(m, 0x40, 400_000)
 r = m.prgram[0x1012F:0x10131]
 comprobar(r[0] == 1 and r[1] == 0xA6 and opc_bits_guardados(m) == LB, f'opciones: B guarda la opción en N8OP +15 = 1 y +16 = $A6, sin tocar las demás ({list(r)})')
@@ -3397,8 +3576,8 @@ comprobar(lanzar(m), 'RESET reinicia el juego en Sí: se lanza el juego')
 comprobar(m.fpga.get(136) == 1, f'RESET reinicia el juego en Sí: el lanzador escribe 1 en el reg 136 ({m.fpga.get(136)})')
 m2, ok2 = encender(bytes(m.sd.img), prgram=bytearray(m.prgram))
 sel_start(m2)
-baja(m2, 6)
-comprobar(fila_texto(m2.pantalla(), 20) == rst_fila(1), 'tras apagar y encender, RESET reinicia el juego sigue en Sí')
+baja(m2, 7)
+comprobar(fila_texto(m2.pantalla(), FILA_OPC['reset']) == rst_fila(1), 'tras apagar y encender, RESET reinicia el juego sigue en Sí')
 baja(m2, 1, 0x02)
 pulsa(m2, 0x40, 400_000)
 ir_a_nombre(m2, visto('JUEGO.NES'))
@@ -3407,20 +3586,74 @@ ram = bytearray(m2.prgram)
 ram[0x1012F], ram[0x10130] = 1, 0x00                   # la suma mal (un N8OP de antes de la opción): No
 m3, _ = encender(bytes(m2.sd.img), prgram=ram)
 sel_start(m3)
-baja(m3, 6)
-comprobar(fila_texto(m3.pantalla(), 20) == rst_fila(0), 'N8OP sin la opción (suma de +16 mal): RESET reinicia el juego en No')
+baja(m3, 7)
+comprobar(fila_texto(m3.pantalla(), FILA_OPC['reset']) == rst_fila(0), 'N8OP sin la opción (suma de +16 mal): RESET reinicia el juego en No')
+
+# 14. «Ocultar carpeta EDFC» (issue 39): No de fábrica; con Sí, EDFC no sale en la raíz (y sí dentro de otra carpeta); va en N8OP +15 bit 1
+# y no cambia el reg 136 ni toca la tarjeta
+img_oc = imagen4('ocultar.img')
+subprocess.run(['mmd', '-i', f'{img_oc}@@{8192 * 512}', '::Juegos/Vacía/EDFC'], check=True)
+m, _ = arrancar(img_oc, diag=False)
+m.correr(PASOS, nmi_cada=9000)
+antes_o = lista(m.pantalla())
+comprobar(antes_o[0] == 'EDFC/', f'ocultar EDFC en No: la carpeta sale en la raíz ({antes_o[:3]})')
+baja(m, len(antes_o) - 1)                              # el cursor en la última: al ocultar, la lista tiene una menos
+sel_start(m)
+baja(m, 5)
+comprobar(m.rojas() == ROJO_OPC['edfc'] and fila_texto(m.pantalla(), FILA_OPC['edfc']) == edf_fila(0) and desc_ok(m.pantalla(), 'edfc'),
+          f'opciones: Ocultar carpeta EDFC (en rojo, «No» de fábrica, con su nota) ({edf_fila(0)})')
+baja(m, 1, 0x01)
+comprobar(fila_texto(m.pantalla(), FILA_OPC['edfc']) == edf_fila(1) and fila_texto(m.pantalla(), FILA_OPC['reset']) == rst_fila(0), 'opciones: ▶: Sí (RESET reinicia el juego no cambia)')
+baja(m, 1, 0x02)
+comprobar(fila_texto(m.pantalla(), FILA_OPC['edfc']) == edf_fila(0), 'opciones: ◀ también cambia: No')
+baja(m, 1, 0x01)
+pulsa(m, 0x40, 1_500_000)
+r = m.prgram[0x1012F:0x10131]
+pan = m.pantalla()
+comprobar((r[0], r[1]) == (2, 0xA7) and lista(pan) == antes_o[1:] and cursor_en(pan, antes_o[1]),
+          f'B: N8OP +15 = 2, la raíz sin EDFC y el cursor en la primera ({list(r)}, {lista(pan)[:3]})')
+ir_a_nombre(m, 'Juegos/')
+pulsa(m, 0x80, 2_000_000)
+ir_a_nombre(m, 'Vacía/')
+pulsa(m, 0x80, 1_500_000)
+comprobar(lista(m.pantalla()) == ['EDFC/'], f'dentro de otra carpeta, una EDFC sí se lista ({lista(m.pantalla())})')
+comprobar(solo_lectura(m), 'ocultar la carpeta no escribe en la tarjeta')
+m2, _ = encender(bytes(m.sd.img), prgram=bytearray(m.prgram))
+while cabecera(m2.pantalla()).split(' ')[0] != 'Raíz':
+    pulsa(m2, 0x40, 1_500_000)
+comprobar('EDFC/' not in lista(m2.pantalla()) and lista(m2.pantalla()), 'tras apagar y encender, EDFC sigue oculta')
+ir_a_nombre(m2, visto('JUEGO.NES'))
+comprobar(lanzar(m2) and m2.fpga.get(136) == 0, f'con EDFC oculta, el juego se lanza (el RBF sale de EDFC/MAPS) y el reg 136 es 0 ({m2.fpga.get(136)})')
+m3, _ = encender(bytes(m2.sd.img), prgram=bytearray(m2.prgram))
+while cabecera(m3.pantalla()).split(' ')[0] != 'Raíz':
+    pulsa(m3, 0x40, 1_500_000)
+sel_start(m3)
+baja(m3, 5)
+comprobar(fila_texto(m3.pantalla(), FILA_OPC['edfc']) == edf_fila(1), 'las opciones enseñan Sí')
+baja(m3, 1, 0x01)
+baja(m3, 2)
+baja(m3, 1, 0x01)
+pulsa(m3, 0x40, 1_500_000)
+comprobar(lista(m3.pantalla()) == antes_o and m3.prgram[0x1012F] == 1, f'otra vez No (y RESET en Sí): la carpeta vuelve a salir, N8OP +15 = 1 ({lista(m3.pantalla())[:3]})')
 
 # 14. «Save states»: A abre la página con las combinaciones de guardar, cargar y menú (N8OP +19..+21, +22 = suma + $A5)
 SS_DIRS = {'en': ('Down', 'Up', 'Left', 'Right'), 'es': ('Abajo', 'Arriba', 'Izquierda', 'Derecha'),
            'pt': ('Baixo', 'Cima', 'Esquerda', 'Direita')}
 SS_FILAS = {'en': ('Save', 'Load', 'Menu'), 'es': ('Guardar', 'Cargar', 'Menú'), 'pt': ('Salvar', 'Carregar', 'Menu')}
+SS_FILAS.update(de=('Sichern', 'Laden', 'Menü'), fr=('Sauver', 'Charger', 'Menu'), pl=('Zapisz', 'Wczytaj', 'Menu'), ru=('Запись', 'Загрузка', 'Меню'))
 SS_NOTA = {'en': ('Menu: in-game menu', '(slots 1-4)'), 'es': ('Menú: menú en el juego', '(ranuras 1-4)'),
            'pt': ('Menu: menu no jogo', '(slots 1-4)')}
+SS_DIRS.update(de=('Runter', 'Hoch', 'Links', 'Rechts'), fr=('Bas', 'Haut', 'Gauche', 'Droite'), pl=('Dół', 'Góra', 'Lewo', 'Prawo'), ru=('Вниз', 'Вверх', 'Влево', 'Вправо'))
+SS_NOTA.update(de=('Menü: Menü im Spiel', '(Slots 1-4)'), fr=('Menu : menu en jeu', '(slots 1-4)'), pl=('Menu: menu w grze', '(sloty 1-4)'), ru=('Меню: меню в игре', '(слоты 1-4)'))
 SS_COMBOS = 10
 SS_NINGUNA = 9                                            # «Desactivada» (issue #32): solo guardar y cargar
 SS_OFF = {'en': 'Off', 'es': 'Desactivada', 'pt': 'Desativada'}
+SS_OFF.update(de='Aus', fr='Désactivé', pl='Wyłączone', ru='Выключено')
 SS_FABRICA = [0, 1, 5]
 FILA_SSP = [7, 9, 11]
+FILA_SSE = 5                                              # activado o desactivado: la primera fila de la página
+FILA_SSM = 13                                             # los mensajes: la última
+FILAS_P = [FILA_SSE] + FILA_SSP + [FILA_SSM]
 def combo_txt(i, idioma='es'):
     if i == SS_NINGUNA:
         return SS_OFF[idioma]
@@ -3429,8 +3662,10 @@ def combo_txt(i, idioma='es'):
     return SS_DIRS[idioma][i & 3] + ('+Start' if i < 4 else '+Select')
 def ssp_fila(k, i, idioma='es'):
     return SS_FILAS[idioma][k].ljust(9) + valor_opc(combo_txt(i, idioma))
-def ssp_ok(pan, sk, idioma='es'):
-    return (fila_texto(pan, FILA_TIT_OPC) == SS_ETQ and all(fila_texto(pan, FILA_SSP[k]) == ssp_fila(k, sk[k], idioma) for k in range(3))
+def ssp_ok(pan, sk, idioma='es', activo=None, msj=1):
+    est = [ss_estado_fila(v_, idioma) for v_ in ((0, 1) if activo is None else (activo,))]
+    return (fila_texto(pan, FILA_TIT_OPC) == SS_ETQ and fila_texto(pan, FILA_SSE) in est
+            and fila_texto(pan, FILA_SSM) == ss_msj_fila(msj, idioma) and fila_texto(pan, 20) == SS_MSJ[idioma][1] and all(fila_texto(pan, FILA_SSP[k]) == ssp_fila(k, sk[k], idioma) for k in range(3))
             and fila_texto(pan, 21) == SS_NOTA[idioma][0] and fila_texto(pan, 22) == SS_NOTA[idioma][1]
             and fila_texto(pan, 26) == tx('o_a1', idioma) and fila_texto(pan, 27) == tx('o_a2', idioma))
 def ss_teclas_guardadas(m):
@@ -3450,43 +3685,57 @@ def ssp_siguiente(sk, k, sentido):
             return c
 def abre_ssp(m):
     """Con las opciones abiertas: baja a Save states (7 veces) y A abre la página."""
-    baja(m, 7)
+    baja(m, 8)
     toca(m, 0x80)
     m.correr(300_000, nmi_cada=9000)
 
 for j in range(SS_COMBOS):                               # (la tabla de nombres del test no repite ninguno)
     comprobar(sum(combo_txt(j) == combo_txt(i) for i in range(SS_COMBOS)) == 1, f'combinación {j}: «{combo_txt(j)}» única')
 m = opc_abre()
-baja(m, 7)
+baja(m, 8)
 pan = m.pantalla()
-comprobar(m.rojas() == ROJO_OPC['ss'] and fila_texto(pan, 21) == ss_fila(0) and desc_ok(pan, 'ss'),
-          f'save states: elegida (en rojo, No de fábrica) con su nota «{fila_texto(pan, 25)}»')
-baja(m, 1, 0x01)
-comprobar(fila_texto(m.pantalla(), 21) == ss_fila(1), 'save states: ▶ pone Sí (◀▶ siguen siendo Sí / No)')
+comprobar(m.rojas() == ROJO_OPC['ss'] and fila_texto(pan, FILA_OPC['ss']) == SS_ETQ and desc_ok(pan, 'ss'),
+          f'save states: elegida (en rojo, sin valor en la fila) con su nota «{fila_texto(pan, 25)}»')
+baja(m, 1, 0x02)
+comprobar(m.pantalla() == pan and m.rojas() == ROJO_OPC['ss'], 'save states: ◀ en Opciones no cambia nada')
+toca(m, 0x01)
+m.correr(300_000, nmi_cada=9000)
+comprobar(ssp_ok(m.pantalla(), SS_FABRICA, activo=0) and m.rojas() == {FILA_SSE}, 'save states: ▶ también abre la página, y no los activa')
+pulsa(m, 0x40, 300_000)
 v = Vigilante(m)
 toca(m, 0x80)
 m.correr(300_000, nmi_cada=9000)
 pan = m.pantalla()
-comprobar(ssp_ok(pan, SS_FABRICA) and m.rojas() == {FILA_SSP[0]} and 'Opciones' not in pan and m.ppu_mask & 0x08,
-          f'A sobre Save states: la página con Guardar «{fila_texto(pan, 7)}», Cargar «{fila_texto(pan, 9)}» y Menú «{fila_texto(pan, 11)}» de fábrica, nota y ayudas; la primera en rojo')
+comprobar(ssp_ok(pan, SS_FABRICA, activo=0) and m.rojas() == {FILA_SSE} and 'Opciones' not in pan and m.ppu_mask & 0x08,
+          f'A sobre Save states: la página con «{fila_texto(pan, FILA_SSE)}» (de fábrica), Guardar «{fila_texto(pan, 7)}», Cargar «{fila_texto(pan, 9)}» y Menú «{fila_texto(pan, 11)}» de fábrica, nota y ayudas; la primera en rojo')
+est_ = []
+for n_, tecla in enumerate((0x02, 0x01, 0x01, 0x02, 0x01)):  # ◀ y ▶ cambian al otro valor, sin tocar las combinaciones
+    baja(m, 1, tecla)
+    est_.append(ssp_ok(m.pantalla(), SS_FABRICA, activo=(n_ + 1) % 2))
+comprobar(all(est_), f'save states: ◀ y ▶ cambian entre «{ss_estado_fila(1)}» y «{ss_estado_fila(0)}», y las combinaciones no cambian ({est_})')
+activo = msj = 1
 sk = list(SS_FABRICA)
-fila = 0
+fila = -1                                                   # -1 = la de activado; 0-2, las combinaciones; 3 = los mensajes
 # una secuencia fija (con las vueltas y los saltos) y otra al azar, comparadas con el modelo
 import random
 rnd = random.Random(14)
 secuencia = [(0x01, 0), (0x02, 0), (0x02, 0), (0x02, 0), (0x04, 0), (0x01, 1), (0x01, 1), (0x04, 0), (0x01, 2), (0x08, 0), (0x08, 0),
-             (0x08, 0), (0x02, 0)] + [(rnd.choice([0x01, 0x02, 0x04, 0x08]), 0) for _ in range(14)]
+             (0x08, 0), (0x02, 0), (0x08, 0), (0x02, 0), (0x02, 0), (0x08, 0), (0x02, 0)] + [(rnd.choice([0x01, 0x02, 0x04, 0x08]), 0) for _ in range(14)]
 paso_mal = None
 for n, (tecla, _) in enumerate(secuencia):
     baja(m, 1, tecla)
     if tecla == 0x04:
-        fila = (fila + 1) % 3
+        fila = (fila + 2) % 5 - 1
     elif tecla == 0x08:
-        fila = (fila - 1) % 3
+        fila = fila % 5 - 1
+    elif fila < 0:
+        activo ^= 1
+    elif fila == 3:
+        msj ^= 1
     else:
         sk[fila] = ssp_siguiente(sk, fila, 1 if tecla == 0x01 else -1)
     pan = m.pantalla()
-    if not (ssp_ok(pan, sk) and m.rojas() == {FILA_SSP[fila]} and len(set(k_ for k_ in sk if k_ != SS_NINGUNA)) ==
+    if not (ssp_ok(pan, sk, activo=activo, msj=msj) and m.rojas() == {FILAS_P[fila + 1]} and len(set(k_ for k_ in sk if k_ != SS_NINGUNA)) ==
             sum(1 for k_ in sk if k_ != SS_NINGUNA) and sk[2] != SS_NINGUNA and 'Opciones' not in pan):
         paso_mal = (n, hex(tecla), sk, [fila_texto(pan, r) for r in FILA_SSP])
         break
@@ -3499,26 +3748,34 @@ for _ in range(80):                                         # de ▶ en ▶ hast
     if sk == OBJETIVO:
         break
     cand = [k for k in range(3) if sk[k] != OBJETIVO[k] and OBJETIVO[k] not in [sk[j] for j in range(3) if j != k]]
-    k = cand[0] if cand else fila                           # (si el objetivo de todas está ocupado, se mueve la de ahora)
+    k = cand[0] if cand else min(max(fila, 0), 2)                           # (si el objetivo de todas está ocupado, se mueve la de ahora)
     while fila != k:
         baja(m, 1, 0x04)
-        fila = (fila + 1) % 3
+        fila = (fila + 2) % 5 - 1
     baja(m, 1, 0x01)
     sk[k] = ssp_siguiente(sk, k, 1)
+while fila != -1:                                           # y se deja activado y sin mensajes (▲ desde la primera: la última)
+    baja(m, 1, 0x04)
+    fila = (fila + 2) % 5 - 1
+if not activo:
+    baja(m, 1, 0x01)
+baja(m, 1, 0x08)
+if msj:
+    baja(m, 1, 0x02)
 comprobar(sk == OBJETIVO, f'save states: se llega a Select+B, Derecha+Start e Izquierda+Select (guardar, cargar, menú): {sk}')
 pan = m.pantalla()
-comprobar(ssp_ok(pan, sk), f'save states: combinaciones elegidas {sk}')
+comprobar(ssp_ok(pan, sk, activo=1, msj=0), f'save states: activado, sin mensajes y con las combinaciones elegidas {sk}')
 volcados_b3.append(('página de save states', pan))
-# B: vuelve a las opciones con Save states elegida (y Sí); aún sin guardar; B otra vez: guarda
+# B: vuelve a las opciones con Save states elegida; aún sin guardar; B otra vez: guarda
 elegidas = list(sk)
 pulsa(m, 0x40, 300_000)
 pan = m.pantalla()
-comprobar('Opciones' in pan and m.rojas() == ROJO_OPC['ss'] and fila_texto(pan, 21) == ss_fila(1) and desc_ok(pan, 'ss'),
-          'save states: B vuelve a las opciones con Save states elegida y en Sí (sin guardar todavía)')
+comprobar('Opciones' in pan and m.rojas() == ROJO_OPC['ss'] and fila_texto(pan, FILA_OPC['ss']) == SS_ETQ and desc_ok(pan, 'ss'),
+          'save states: B vuelve a las opciones con Save states elegida (sin guardar todavía)')
 comprobar(ss_teclas_guardadas(m) != elegidas, 'y aún no se ha guardado nada en N8OP +19..+22')
 toca(m, 0x80)                                               # A otra vez: la página con lo que se dejó
 m.correr(300_000, nmi_cada=9000)
-comprobar(ssp_ok(m.pantalla(), elegidas), 'save states: entrar otra vez en la página enseña lo elegido')
+comprobar(ssp_ok(m.pantalla(), elegidas, activo=1, msj=0), 'save states: entrar otra vez en la página enseña lo elegido')
 pulsa(m, 0x10, 300_000)                                     # Start también vuelve a las opciones
 comprobar('Opciones' in m.pantalla() and m.rojas() == ROJO_OPC['ss'], 'save states: Start también vuelve a las opciones')
 pulsa(m, 0x40, 400_000)
@@ -3526,12 +3783,13 @@ r = m.prgram[0x10133:0x10137]
 comprobar(list(r[:3]) == elegidas and r[3] == (sum(elegidas) + 0xA5) & 0xFF and ss_teclas_guardadas(m) == elegidas,
           f'save states: B guarda en N8OP +19..+21 los índices {elegidas} y en +22 su suma + $A5 ({list(r)})')
 comprobar(m.prgram[0x10131] == 1 and m.prgram[0x10132] == 0xA6 and opc_bits_guardados(m) == LB,
-          'save states: el Sí en N8OP +17 (+18 = $A6) y las opciones de +6 no cambian')
+          'save states: el activado en N8OP +17 (+18 = $A6) y las opciones de +6 no cambian')
+comprobar(bytes(m.prgram[0x10139:0x1013B]) == b'\x01\xA6', 'save states: sin mensajes, N8OP +25 = 1 y +26 = $A6')
 # al encender con la RAM de antes: la página enseña lo guardado
 m2, _ = encender(bytes(m.sd.img), prgram=bytearray(m.prgram))
 sel_start(m2)
 abre_ssp(m2)
-comprobar(ssp_ok(m2.pantalla(), elegidas), 'save states: tras apagar y encender, la página enseña las tres combinaciones guardadas')
+comprobar(ssp_ok(m2.pantalla(), elegidas, activo=1, msj=0), 'save states: tras apagar y encender, la página enseña «Activado», los mensajes desactivados y las tres combinaciones guardadas')
 # N8OP sin las combinaciones, con la suma mal, con un índice >= 9 o con dos iguales: de fábrica
 def ssp_con(teclas, suma=None):
     ram = bytearray(m.prgram)
@@ -3540,13 +3798,14 @@ def ssp_con(teclas, suma=None):
     mm, _ = encender(bytes(m.sd.img), prgram=ram)
     sel_start(mm)
     abre_ssp(mm)
-    return ssp_ok(mm.pantalla(), SS_FABRICA), ssp_ok(mm.pantalla(), teclas)
+    return ssp_ok(mm.pantalla(), SS_FABRICA, msj=0), ssp_ok(mm.pantalla(), teclas, msj=0)
 ram = bytearray(m.prgram)
 ram[0x10133:0x10137] = bytes(4)
+ram[0x1013A] = 0                                            # (y la suma de los mensajes, mal: activados)
 mm, _ = encender(bytes(m.sd.img), prgram=ram)
 sel_start(mm)
 abre_ssp(mm)
-comprobar(ssp_ok(mm.pantalla(), SS_FABRICA), 'save states: N8OP sin las combinaciones (+19..+22 a cero): las de fábrica (Abajo+Start, Arriba+Start, Arriba+Select)')
+comprobar(ssp_ok(mm.pantalla(), SS_FABRICA), 'save states: N8OP sin las combinaciones (+19..+22 a cero) y con +26 mal: los mensajes activados y las de fábrica (Abajo+Start, Arriba+Start, Arriba+Select)')
 comprobar(ssp_con([4, 2, 7], suma=0)[0], 'save states: suma de +22 mal: las de fábrica')
 comprobar(ssp_con([4, 10, 7])[0], 'save states: un índice igual a 10 (no existe): las de fábrica')
 comprobar(ssp_con([4, 2, 200])[0], 'save states: un índice mayor que 10: las de fábrica')
@@ -3561,20 +3820,28 @@ comprobar(ssp_con([7, 2, 6])[1], 'save states: tres índices válidos distintos 
 m = opc_abre()
 pulsa(m, 0x40, 400_000)
 comprobar(ss_teclas_guardadas(m) == SS_FABRICA, f'save states: salir de las opciones sin tocar nada deja las de fábrica en N8OP +19..+22 ({list(m.prgram[0x10133:0x10137])})')
-# los tres idiomas
+# los siete idiomas
 for n, idioma in enumerate(IDIOMAS):
     mi, _ = arrancar(img3, diag=False, idioma=n)
     mi.correr(PASOS, nmi_cada=9000)
     sel_start(mi)
-    baja(mi, 7)
-    comprobar(fila_texto(mi.pantalla(), 21) == ss_fila(0, idioma) and desc_ok(mi.pantalla(), 'ss', idioma),
+    baja(mi, 8)
+    comprobar(fila_texto(mi.pantalla(), FILA_OPC['ss']) == SS_ETQ and desc_ok(mi.pantalla(), 'ss', idioma),
               f'({idioma}) la opción Save states con su nota «{fila_texto(mi.pantalla(), 25)}»')
     vi = Vigilante(mi)
     toca(mi, 0x80)
     mi.correr(300_000, nmi_cada=9000)
     volcados_idioma.append((f'página de save states, {idioma}', mi.pantalla()))
-    comprobar(ssp_ok(mi.pantalla(), SS_FABRICA, idioma) and mi.rojas() == {FILA_SSP[0]},
-              f'({idioma}) página de save states con los textos exactos (filas, combinaciones, nota y ayudas)')
+    ok0 = ssp_ok(mi.pantalla(), SS_FABRICA, idioma, activo=0) and mi.rojas() == {FILA_SSE}
+    baja(mi, 1, 0x01)
+    ok1 = ssp_ok(mi.pantalla(), SS_FABRICA, idioma, activo=1)
+    baja(mi, 1, 0x08)
+    baja(mi, 1, 0x02)
+    ok1 = ok1 and mi.rojas() == {FILA_SSM} and ssp_ok(mi.pantalla(), SS_FABRICA, idioma, activo=1, msj=0)
+    baja(mi, 1, 0x01)
+    baja(mi, 2, 0x04)
+    comprobar(ok0 and ok1 and ssp_ok(mi.pantalla(), SS_FABRICA, idioma, activo=1) and mi.rojas() == {FILA_SSP[0]},
+              f'({idioma}) página de save states con los textos exactos (activado y desactivado, mensajes, filas, combinaciones, nota y ayudas)')
     skl = list(SS_FABRICA)
     todos = []
     for _ in range(SS_COMBOS):                              # la fila Guardar da la vuelta por todas menos las otras dos
@@ -3592,6 +3859,35 @@ for titulo, pan in volcados_gg:
     print(pan)
 
 GG_ON[0] = False
+
+# ------------------------------------------------------------------ reproductor NSF: el banco del idioma del menú
+NSF_1 = b'NESM\x1a\x01\x01\x01' + bytes([0x00, 0x80, 0x00, 0x80, 0x03, 0x80]) + b'PRUEBA'.ljust(96, b'\0') + bytes([0x1A, 0x41]) \
+    + bytes(8) + bytes([0x20, 0x4E]) + bytes(6) + bytes([0x4C, 0x00, 0x80, 0x60]) + bytes(range(200))
+nsfplay = (pathlib.Path(RUTA_OS).parent / 'NSFPLAY.BIN').read_bytes()
+def imagen_nsf():
+    img = t / 'nsf.img'
+    subprocess.run(['sh', str(RAIZ / 'tools/bios/hacer_sd.sh'), str(img), '32', 'si', str(t / 'edfc')], check=True, stdout=subprocess.DEVNULL)
+    dest = f'{img}@@{8192 * 512}'
+    mapr = bytearray(maprout)
+    mapr[31] = 107                                        # (el NSF se lanza como mapper 31)
+    for n, datos in (('EDFC/NSFPLAY.BIN', nsfplay), ('EDFC/MAPROUT.BIN', bytes(mapr)), ('EDFC/MAPS/107.RBF', rbf100), ('MUSICA.NSF', NSF_1)):
+        f = t / 'tmp.bin'
+        f.write_bytes(datos)
+        subprocess.run(['mcopy', '-o', '-i', dest, str(f), f'::{n}'], check=True)
+    return img
+img_nsf = imagen_nsf()
+comprobar(len(nsfplay) == 1024 + 7 * 8192 and len({nsfplay[1024 + 8192 * i:][:8192] for i in range(7)}) == 7,
+          f'NSFPLAY.BIN: el lanzador y siete bancos distintos ({len(nsfplay)} bytes)')
+for n, idioma in enumerate(IDIOMAS):
+    m, _ = arrancar(img_nsf, diag=False, idioma=n)
+    m.correr(PASOS, nmi_cada=9000)
+    ir_a_nombre(m, visto('MUSICA.NSF'))
+    ok = lanzar(m)
+    b_ = bytes(m.prgrom[0x7E000:0x80000])
+    e_ = nsfplay[1024 + 8192 * n:][:8192]
+    dif = [k for k in range(8192) if b_[k] != e_[k]]
+    # (la cabecera del NSF va a $FE80 y los datos del lanzador detrás: 0x1E80 en adelante)
+    comprobar(ok and len(b_) == 8192 and all(k >= 0x1E80 for k in dif), f'NSF ({idioma}): los bancos 126 y 127 son los de su idioma ({ok}, {len(dif)} bytes de otro sitio, {[hex(k) for k in dif[:3]]})')
 
 # ------------------------------------------------------------------ NES 2.0: mappers 256-767 y submapper (reg 141)
 # MAPROUT.BIN de 1 KiB: el sector 1 tiene los RBF de los mappers 256-767 (índice = mapper - 256). El de 512 bytes (el de
@@ -3667,10 +3963,10 @@ print('--- volcados de m.pantalla() de la pantalla principal y de las opciones e
 for titulo, pan in volcados_idioma:
     print(f'[{titulo}]')
     print(pan)
-print(f'máximos del VBlank en las opciones (ciclos tras la NMI, límite 2270): {max(MAX_VB3 + MAX_VB_VOL)}')
-print(f'máximos del VBlank con los idiomas (ciclos tras la NMI, límite 2270): {max(MAX_VB4)}')
-print(f'máximos del VBlank en estas pruebas (ciclos tras la NMI, límite 2270): {max(MAX_VB)}')
-print(f'máximos del VBlank con el nombre que se desplaza (ciclos tras la NMI, límite 2270): {max(MAX_VB_ESC)}')
+print(f'máximos del VBlank en las opciones (ciclos tras la NMI, límite 2270): {max(MAX_VB3 + MAX_VB_VOL, default=0)}')
+print(f'máximos del VBlank con los idiomas (ciclos tras la NMI, límite 2270): {max(MAX_VB4, default=0)}')
+print(f'máximos del VBlank en estas pruebas (ciclos tras la NMI, límite 2270): {max(MAX_VB, default=0)}')
+print(f'máximos del VBlank con el nombre que se desplaza (ciclos tras la NMI, límite 2270): {max(MAX_VB_ESC, default=0)}')
 
 print('pantalla del caso FAT32:')
 m, ok = arrancar(img32)

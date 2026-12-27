@@ -29,12 +29,16 @@ S_NAPU    = $5F06
 S_EST     = $5F07
 S_A5      = $5F08
 S_WP      = $5F09               ; posición de escritura del registro de M2
+S_MODOS   = $5F0A               ; modos del CPLD pedidos (bit 2 = 00 en $4016, bit 3 = 00 en las escrituras de la APU)
+S_A4003   = $5F0D               ; último $4003 espiado
+S_NAPU2   = $5F0E               ; escrituras de la APU espiadas
 S_LOG     = $5E00               ; registro de M2: 128 entradas de 16 bits
 S_MODO    = $5F10               ; escrituras
 S_VLO     = $5F11
 S_VHI     = $5F12
 S_COMBO   = $5F13
 S_PIDE11  = $5F20
+S_SIEMPRE11 = $5F21
 CPLD_EST  = $4403
 
         .import sd_iniciar, sd_leer_sector, sd_error, sd_r1
@@ -55,6 +59,9 @@ ult:    .res 1
 ent:    .res 1
 sel_ant: .res 1                 ; Select en el fotograma anterior (prueba del modo 00)
 c00:    .res 1
+m11:    .res 1                  ; modos pedidos en $5F20: bit 2 = 00 en las lecturas de $4016 (Select), bit 3 = 00 en las
+                                ; escrituras de la APU (B)
+b_ant:  .res 1                  ; B en el fotograma anterior
 todo:   .res 1                  ; 1 = el NMI repinta también los valores fijos (filas 14-19)                  ; lo que lee la CPU en la prueba del modo 00                  ; tramos: la entrada del registro de M2
 
 ; Valores en pantalla (índice = fila de la tabla `pos`)
@@ -85,7 +92,10 @@ V_8000_DESP = 23
 V_00F = 24
 V_00C = 25
 V_00R = 26
-NV = 27
+V_APU_CPU = 27                  ; 23-12-2026: lo que la CPU escribe en $4003 en cada fotograma
+V_APU_FPGA = 28                 ; lo que la FPGA espió en $4003 ($5F0D)
+V_APU_N = 29                    ; escrituras de la APU que vio la FPGA ($5F0E)
+NV = 30
 
         .segment "BSS"
 vis:    .res NV
@@ -170,9 +180,23 @@ reset:  sei
 @tras_sd:
         lda     $8000                   ; de vuelta en el modo 01
         sta     vis+V_8000_DESP
-        ; ---- NMI encendido
+        ; ---- todos los valores, con la PPU apagada (23-12-2026): repintar los 27 en un NMI tarda ~2800 ciclos y el VBlank
+        ; dura ~2270; los últimos (filas 17-20) se escribían con la PPU dibujando y salían caracteres sueltos.
+        lda     #0
+        sta     PPUMASK
         lda     #1
         sta     todo
+        jsr     valores
+        lda     #0
+        sta     PPUSCROLL
+        sta     PPUSCROLL
+        bit     PPUSTATUS
+:       bit     PPUSTATUS               ; encender la imagen al empezar un VBlank
+        bpl     :-
+        lda     #$0A
+        sta     PPUMASK
+        ; ---- NMI encendido (sin el bit de VBlank puesto: no salta un NMI a mitad del VBlank)
+        bit     PPUSTATUS
         lda     #$80
         sta     PPUCTRL
         ; ---- 2a. gancho «conducir»
@@ -226,17 +250,40 @@ reset:  sei
         sta     vis+V_ALT3
         lda     nmi_n
         sta     vis+V_NMI
-        lda     cpu_joy                 ; Select recién pulsado: prueba del modo 00
+        lda     S_MODOS
+        sta     vis+V_00F
+        lda     S_A4003                 ; lo espiado en $4003 (escrito en el fotograma anterior)
+        sta     vis+V_APU_FPGA
+        lda     S_NAPU2
+        sta     vis+V_APU_N
+        lda     nmi_n                   ; $4003 cambia en cada fotograma (los canales están apagados: no suena)
+        eor     #$A5
+        sta     $4003
+        sta     vis+V_APU_CPU
+        lda     cpu_joy                 ; B recién pulsado: modo 00 en las escrituras de la APU sí/no
+        and     #$40
+        tax
+        lda     b_ant
+        stx     b_ant
+        cmp     #0
+        bne     :+
+        cpx     #0
+        beq     :+
+        lda     m11
+        eor     #8
+        sta     m11
+        sta     S_PIDE11
+:       lda     cpu_joy                 ; Select recién pulsado: modo 00 en $4016 sí/no
         and     #$20
         tax                             ; X = Select ahora
         lda     sel_ant                 ; A = Select antes
         stx     sel_ant
         cmp     #0
-        bne     @bucle                  ; ya estaba pulsado
+        bne     @otra                   ; ya estaba pulsado
         cpx     #0
-        beq     @bucle                  ; no está pulsado
+        beq     @otra                   ; no está pulsado
         jsr     prueba00
-        jmp     @bucle
+@otra:  jmp     @bucle
 
 ; Espera 3 fotogramas.
 esperar3:
@@ -251,6 +298,15 @@ esperar3:
 ; mando (strobe y 8 lecturas) y la ROM ($8000), y vuelve al 01. Luego: lo que espió la FPGA ($5F00), lo que leyó la CPU y
 ; la ROM. Se ve en la fila 18.
 prueba00:
+        ; (21-12-2026) Select alterna el modo 00 solo en las lecturas de $4016 ($5F20 bit 2), como el 252.RBF del clon:
+        ; si así la FPGA ve el mando en la NES, «MANDO FPGA» = «CPU». La fila 18 enseña los modos pedidos ($5F0A: bit 2 =
+        ; este, bit 1 = 00 fijo, bit 0 = 11) y se repinta en cada fotograma. «Modo 11 siempre» ($5F21) ya se midió: no.
+        lda     m11
+        eor     #4
+        sta     m11
+        sta     S_PIDE11
+        rts
+prueba00_vieja:
         lda     #0
         sta     PPUCTRL
         ldx     #r00_fin - r00_ini - 1
@@ -325,25 +381,7 @@ nmi:    pha
         pha
         tya
         pha
-        ; valores en pantalla
-        ldx     #0                      ; cada fotograma, los que cambian (0-11 y el NMI); los fijos, solo con `todo`
-@v:     cpx     #V_8000_11
-        bcc     @pon
-        cpx     #V_NMI
-        beq     @pon
-        lda     todo
-        beq     @sig
-@pon:   lda     pos_hi,x
-        sta     PPUADDR
-        lda     pos_lo,x
-        sta     PPUADDR
-        lda     vis,x
-        jsr     hex
-@sig:   inx
-        cpx     #NV
-        bne     @v
-        lda     #0
-        sta     todo
+        jsr     valores
         lda     #0
         sta     PPUSCROLL
         sta     PPUSCROLL
@@ -367,6 +405,33 @@ nmi:    pha
         tax
         pla
         rti
+
+; Valores en pantalla: cada fotograma los que cambian (0-11, el NMI y la fila 18); los fijos, solo con `todo` (y eso
+; solo con la PPU apagada: no cabe en un VBlank).
+valores:
+        ldx     #0
+@v:     cpx     #V_8000_11
+        bcc     @pon
+        cpx     #V_NMI
+        beq     @pon
+        cpx     #V_00F
+        beq     @pon
+        cpx     #V_APU_CPU
+        bcs     @pon
+        lda     todo
+        beq     @sig
+@pon:   lda     pos_hi,x
+        sta     PPUADDR
+        lda     pos_lo,x
+        sta     PPUADDR
+        lda     vis,x
+        jsr     hex
+@sig:   inx
+        cpx     #NV
+        bne     @v
+        lda     #0
+        sta     todo
+        rts
 
 irq:    rti
 
@@ -443,8 +508,7 @@ pantalla:
         beq     @t
         sta     PPUDATA
         jmp     @c
-@fin:   jsr     tramos
-        lda     #0
+@fin:   lda     #0
         sta     PPUSCROLL
         sta     PPUSCROLL
         lda     #$0A
@@ -529,15 +593,15 @@ cursor: lda     #0
 
         .segment "RODATA"
 textos:
-        .byte   2, 3, "PRUEBA S0 - SAVE STATES", 0
+        .byte   2, 3, "PRUEBA S1 - SAVE STATES", 0
         .byte   4, 2, "MANDO FPGA", 0
         .byte   4, 18, "CPU", 0
         .byte   5, 2, "CRUDO 4016", 0
-        .byte   5, 18, "LECT", 0
-        .byte   6, 2, "ESPIA 2000", 0
-        .byte   6, 18, "4003", 0
-        .byte   7, 2, "APU ESCR", 0
-        .byte   7, 18, "EST", 0
+        .byte   5, 18, "M2 ALT", 0
+        .byte   6, 2, "4016 80NS", 0
+        .byte   6, 18, "160", 0
+        .byte   7, 2, "4016 240", 0
+        .byte   7, 18, "OR", 0
         .byte   9, 2, "GANCHO CONDUCIR", 0
         .byte   10, 2, "GANCHO PAGINA", 0
         .byte   11, 2, "GANCHO MANDO", 0
@@ -553,12 +617,15 @@ textos:
         .byte   17, 2, "SD ERR", 0
         .byte   17, 11, "R1", 0
         .byte   17, 17, "FIRMA", 0
-        .byte   18, 2, "MODO 00: JOY", 0
+        .byte   18, 2, "00 EN 4016 ", 0
         .byte   18, 17, "/", 0
         .byte   18, 21, "8000", 0
         .byte   19, 2, "MODO 01 8000", 0
         .byte   20, 2, "NMI", 0
-        .byte   21, 2, "M2: P=PARADO C=CORRE X0,164MS", 0
+        .byte   22, 2, "B: 00 EN ESCRITURAS APU", 0
+        .byte   23, 2, "4003 CPU", 0
+        .byte   23, 17, "FPGA", 0
+        .byte   24, 2, "ESCRITURAS APU", 0
         .byte   $FF
 
 ; posición de cada valor (índice V_*)
@@ -568,10 +635,12 @@ pos_lo: .lobytes POS(4,13), POS(4,23), POS(5,13), POS(5,23), POS(6,13), POS(6,23
         .lobytes POS(9,19), POS(10,19), POS(11,19), POS(12,19)
         .lobytes POS(14,18), POS(14,22), POS(15,18), POS(15,22), POS(16,7), POS(16,16), POS(17,9), POS(17,14)
         .lobytes POS(17,23), POS(17,25), POS(20,7), POS(19,16), POS(18,15), POS(18,18), POS(18,26)
+        .lobytes POS(23,11), POS(23,22), POS(24,17)
 pos_hi: .hibytes POS(4,13), POS(4,23), POS(5,13), POS(5,23), POS(6,13), POS(6,23), POS(7,13), POS(7,23)
         .hibytes POS(9,19), POS(10,19), POS(11,19), POS(12,19)
         .hibytes POS(14,18), POS(14,22), POS(15,18), POS(15,22), POS(16,7), POS(16,16), POS(17,9), POS(17,14)
         .hibytes POS(17,23), POS(17,25), POS(20,7), POS(19,16), POS(18,15), POS(18,18), POS(18,26)
+        .hibytes POS(23,11), POS(23,22), POS(24,17)
 
         .segment "VECTORS"
         .word   nmi, reset, irq

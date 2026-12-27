@@ -27,7 +27,7 @@
         .export u_es, u_pd, u_ps, u_cd, u_cs, tz
         .exportzp lz_dst := dst, lz_bloques := bloques
         .import mj_inicial, mj_validar, unif_leer
-        .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cfg, abrir_edfc
+        .export lanzar, l_error, l_rbf, nombre_rbf, leer_cabecera, l_prg16, l_chr8, l_cram, l_cfg, abrir_edfc, buscar_edfc, n_edfc
         .exportzp l_mapper, l_n20, l_vista
         .import dir_abrir_raiz, dir_abrir, dir_buscar
         .import fds_reconocer, banco_marca, dir_lba, dir_idx
@@ -223,7 +223,6 @@ lanzar:
         lda     #0                      ; (escribe en la PPU: sin el aviso de los trucos)
         sta     l_vista
         sta     PPUMASK
-        jsr     banco_marca
         jsr     eep_aviso
 @sin_pila:
         ; ---- 2. EDFC/MAPROUT.BIN
@@ -511,9 +510,18 @@ lanzar:
 @copiado:
         lda     l_fds                   ; trucos Game Genie (EDFC/GG/<nombre>.txt) sobre la PRG ya copiada; un fallo no impide lanzar
         ora     l_nsf                   ; (ni FDS ni NSF)
-        bne     :+
-        jsr     gg_aplicar
-:       lda     #0                      ; el juego empieza con la pantalla apagada
+        bne     @sin_gg
+        lda     l_sin_partida
+        bne     @gg
+        lda     pt_eep_tam
+        ora     pt_eep_tam+1
+        beq     @gg
+        jsr     eep_cargar              ; EEPROM: la partida del banco 8 a la memoria de la FPGA. Antes de los save states, que
+        bcc     @gg                     ; dejan su overlay en el banco 8 para todo el juego (este lo pisaría)
+        jmp     falla                   ; A = L_EEPROM
+@gg:    jsr     gg_aplicar
+@sin_gg:
+        lda     #0                      ; el juego empieza con la pantalla apagada
         sta     PPUMASK
         sta     l_vista
         ldx     #REG_PRG_TAM
@@ -535,8 +543,9 @@ lanzar:
         lda     l_n20
         jsr     fpga_reg
         ldx     #REG_CART_CFG               ; bit 0: 0 = cualquier RESET vuelve al OS; 1 = un RESET corto reinicia el juego y se
-        lda     opc_rst                     ; vuelve con RESET mantenido 3 s o tres seguidos (opción; con NSF, siempre 0: su
-        ldy     l_nsf                       ; pantalla dice «RESET: al menú»)
+        lda     opc_rst                     ; (bit 0) vuelve con RESET mantenido 3 s o tres seguidos (opción; con NSF, siempre 0: su
+        and     #1                          ; pantalla dice «RESET: al menú»)
+        ldy     l_nsf
         beq     :+
         lda     #0
 :       jsr     fpga_reg
@@ -563,14 +572,7 @@ lanzar:
         bne     @salto
         jsr     con_pila
         beq     @salto
-        lda     pt_eep_tam
-        ora     pt_eep_tam+1
-        beq     @marca
-        jsr     banco_marca             ; EEPROM: la partida del banco 8 a la memoria de la FPGA
-        jsr     eep_cargar
-        bcc     @marca
-        jmp     falla                   ; A = L_EEPROM
-@marca: jsr     partida_marcar          ; al volver (o al encender, si la RAM tiene pila) se guarda
+        jsr     partida_marcar          ; al volver (o al encender, si la RAM tiene pila) se guarda
 @salto: lda     #1
         sta     en_juego
         lda     #<nada                  ; (1.3.0.64) si el cartucho vuelve al OS en una parada, una NMI del juego que entre antes
@@ -645,9 +647,11 @@ lc_cab0:
         inc     l_grande
 @n20:   lda     sector+8
         sta     l_n20
-        and     #$0F                    ; mappers 256 en adelante (COOLBOY 268: hasta 256 KiB de CHR-RAM aunque la
-        bne     @alto                   ; cabecera diga 8 KiB): CHR-RAM sin máscara ($FF), como antes de la v1.3.0
-        ldx     sector+11               ; CHR-RAM de 64 << n bytes: máscara de bancos de 8 KiB = 2^(n-7) - 1 (n <= 7: 0;
+        and     #$0F                    ; un multijuego de los mappers 256 en adelante (COOLBOY 268: hasta 256 KiB de CHR-RAM
+        beq     @cram                   ; aunque la cabecera diga 8 KiB): CHR-RAM sin máscara ($FF), como antes de la v1.3.0
+        lda     l_grande
+        bne     @alto
+@cram:  ldx     sector+11               ; CHR-RAM de 64 << n bytes: máscara de bancos de 8 KiB = 2^(n-7) - 1 (n <= 7: 0;
         lda     #0                      ; el nibble alto, CHR-NVRAM, casi nunca está)
 :       cpx     #8
         bcc     @cr
@@ -689,16 +693,19 @@ lc_cab0:
 
 ; Abre EDFC desde la raíz. Acarreo = 1 si no está.
 abrir_edfc:
+        jsr     buscar_edfc
+        bcs     @no
+        jsr     dir_abrir
+        clc
+@no:    rts
+; La entrada de EDFC en la raíz (dir_ent). Acarreo = 1 si no está.
+buscar_edfc:
         jsr     dir_abrir_raiz
         lda     #<n_edfc
         sta     nombre
         lda     #>n_edfc
         sta     nombre+1
-        jsr     dir_buscar
-        bcs     @no
-        jsr     dir_abrir
-        clc
-@no:    rts
+        jmp     dir_buscar
 
 ; Un bloque de 512 bytes de la lectura múltiple en curso (ráfaga: cada lectura de $4401 saca un byte). Se reparte
 ; en tres trozos: tz (16, 256 y 240 bytes con un .nes; con UNIF, partido donde empiezan los datos: mj_ovl.s). La cabecera iNES mide 16 bytes (y el «trainer», 512), así que los cambios de

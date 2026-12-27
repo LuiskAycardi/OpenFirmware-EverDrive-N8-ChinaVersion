@@ -13,11 +13,12 @@
 ; emuladores (Mesen2 los llama .eeprom256 y .eeprom128; el de 384, en dos archivos).
 ;
 ; La ranura 2 lleva además, en sus últimos 1024 bytes (OVL_FUENTE = $7C00, segmento FUENTEOVL), los glifos de $80-$FF de la
-; fuente (los de $20-$7F van en la ROM): principal.s (fuente_alta) carga la ranura tras montar la tarjeta y los sube a la PPU.
+; fuente (los de $20-$7F van en la ROM): principal.s carga la ranura tras montar la tarjeta y
+; tras cargar el idioma, y fuente_alta los sube a la PPU, o, con el polaco y el ruso, los de su fuente de LANG.BIN.
 ;
 ; Es el overlay 2 (segmento EEPOVL: overlay.s lo lee de la tarjeta al banco 8, $7000, justo antes de cada llamada; ahí
 ; eep_cargar, eep_volcar y eep_aviso de overlay.s son los trampolines): se llama con el banco 8 en la ventana. Entradas
-; desde $7010: eep_cargar, eep_volcar, eep_aviso, ult_guardar, ult_cargar.
+; desde $7013: eep_cargar, eep_volcar, eep_aviso (la primera, $7010, es ss_preparar de ss.s: va en esta misma ranura).
 ;   eep_cargar  (con el RBF del juego ya en el FPGA, antes de saltar) $6E00 -> ventana, y la relee. Acarreo = 1
 ;               (A = L_EEPROM) si no coincide o no está la firma $A5: no se lanza.
 ;   eep_volcar  (al guardar, con la marca de partida pendiente de EEPROM) ventana -> $6E00. Acarreo = 1 (A = 0) si no está
@@ -31,117 +32,27 @@
         .include "os.inc"
         .include "textos_ids.inc"
 
-        .import unif_ovl
-        .importzp l_n20, l_mapper
-        .import l_cfg, sector, pt_eep_tam, pt_sect_nueva
         .import ppu_dir, cadena, espacio, sin_scroll, txt_ptr
-        .import ruta_n, abrir_actual, dir_siguiente
-        .importzp ptr, dir_ent, cur_k, cur_k_ok, sel_k, tmp
+        .importzp tmp2
+        .importzp ptr
+        .import ss_preparar
+        .import lang_sector, arch_avanzar, arch_leer, sector, cp_tabla, idioma_cargado, sf_tiles, reg_chr, fat_error, pt_err
 
 EEP     = $5400
 EEP_X   = $5500
 EEP_ID  = $5580
 FIRMA   = $A5
+CP_N    = 27                    ; entradas de la tabla de nombres de la fuente normal (fuente.py)
 BUF_E   = $6E00
 FILA_MSJ = $2000 + 26 * 32 + 1    ; la fila de información del menú (principal.s)
 
         .segment "EEPOVL"
         ovl_cabecera OVL_EEP
-        jmp     eep_cargar              ; $7010
-        jmp     eep_volcar              ; $7013
-        jmp     eep_aviso               ; $7016
-        jmp     ult_guardar             ; $7019
-        jmp     ult_cargar              ; $701C
-        jmp     unif_ovl                ; $701F (unif.s)
-        jmp     eep_tam_partida         ; $7022
-
-; ------------------------------------------------------------------------------------------------ último juego
-; En el banco 8 (PRG-RAM con pila, detrás de la marca de partida): "N8UL", la ruta (RUTA_TAM bytes), la k del juego en su
-; carpeta (2) y la suma ($5A + todo). El overlay ya corre con el banco 8 en la ventana.
-ULT = $6040
-ult_guardar:
-        ldx     #3
-@f:     lda     firma_ult,x
-        sta     ULT,x
-        dex
-        bpl     @f
-        lda     #$5A
-        sta     tmp
-        ldx     #0
-@r:     lda     ruta_n,x
-        sta     ULT+4,x
-        clc
-        adc     tmp
-        sta     tmp
-        inx
-        cpx     #RUTA_TAM
-        bne     @r
-        lda     sel_k                   ; el juego: su k en la carpeta
-        sta     ULT+4+RUTA_TAM
-        clc
-        adc     tmp
-        sta     tmp
-        lda     sel_k+1
-        sta     ULT+5+RUTA_TAM
-        clc
-        adc     tmp
-        sta     ULT+6+RUTA_TAM
-        rts
-
-ult_cargar:
-        ldx     #3
-@f:     lda     ULT,x
-        cmp     firma_ult,x
-        bne     @no
-        dex
-        bpl     @f
-        lda     #$5A
-        ldx     #0
-@s:     clc
-        adc     ULT+4,x
-        inx
-        cpx     #RUTA_TAM + 2
-        bne     @s
-        cmp     ULT+6+RUTA_TAM
-        bne     @no
-        lda     ULT+4                   ; profundidad
-        cmp     #PROF + 1
-        bcs     @no
-        ldx     #0
-@c:     lda     ULT+4,x
-        sta     ruta_n,x
-        inx
-        cpx     #RUTA_TAM
-        bne     @c
-        lda     ULT+4+RUTA_TAM
-        sta     cur_k
-        lda     ULT+5+RUTA_TAM
-        sta     cur_k+1
-        lda     #1
-        sta     cur_k_ok
-        lda     ruta_n                  ; la carpeta tiene que seguir siendo una carpeta: su primera entrada es «.»
-        beq     @si
-        jsr     abrir_actual
-        jsr     dir_siguiente
-        bcs     @raiz
-        ldy     #10
-@p:     lda     (dir_ent),y
-        cmp     n_punto,y
-        bne     @raiz
-        dey
-        bpl     @p
-        ldy     #11
-        lda     (dir_ent),y
-        and     #$10
-        beq     @raiz
-@si:    rts
-@raiz:  lda     #0
-        sta     ruta_n
-        sta     cur_k_ok
-@no:    rts
-
-firma_ult:  .byte "N8UL"
-n_punto:    .byte ".          "
+        jmp     ss_preparar             ; $7010 (ss.s: la entrada 0, la que encadena ovl_entrada0)
+        jmp     eep_cargar              ; $7013
+        jmp     eep_volcar              ; $7016
+        jmp     eep_aviso               ; $7019
+        jmp     fuente_alta             ; $701C
 
 eep_cargar:
         ldx     #0
@@ -220,81 +131,45 @@ eep_aviso:
         sta     PPUMASK
         rts
 
+; La mitad alta de la fuente, al arrancar: la normal (de esta ranura) y, si el idioma del menú lleva la suya, encima la de LANG.BIN
+; (si no se puede leer, queda la normal). Pantalla apagada.
+fuente_alta:
+        ldx     #CP_N                   ; su tabla de nombres (aquí sin el relleno)
+        stx     cp_tabla
+@c:     lda     cp_normal - 1,x
+        sta     cp_tabla + 2 - 1,x
+        lda     cp_normal + CP_N - 1,x
+        sta     cp_tabla + 2 + CP_MAX - 1,x
+        lda     cp_normal + 2 * CP_N - 1,x
+        sta     cp_tabla + 2 + 2 * CP_MAX - 1,x
+        dex
+        bne     @c
+        stx     cp_tabla + 1            ; (X = 0: no es la rusa)
+        lda     #<OVL_FUENTE
+        sta     ptr
+        lda     #>OVL_FUENTE
+        sta     ptr+1
+        ldx     #128
+        lda     #$08
+        jsr     fuente_tres
+        lda     idioma_cargado
+        cmp     #IDI_POLACO
+        bcc     @r
+        cmp     #IDIOMAS
+        bcs     @r
+        jsr     fuente_idi
+        bcc     @r
+        lda     #0                      ; (que no quede como un error de la tarjeta)
+        sta     fat_error
+        sta     pt_err
+@r:     rts
+cp_normal:
+        .incbin "nombres.bin", 2, CP_N
+        .incbin "nombres.bin", 2 + CP_MAX, CP_N
+        .incbin "nombres.bin", 2 + 2 * CP_MAX, CP_N
+
+        .include "fuente_idi.inc"
+
         .segment "FUENTEOVL"
         .incbin "fuente_alta.glf"       ; 128 glifos de 8 bytes: los códigos $80-$FF (fuente.py)
 
-        .segment "EEPOVL"
-; ------------------------------------------------------------------------------------------------ tam_partida
-; (desde lanzar.s, por el trampolín tam_partida de overlay.s; aquí desde la 1.3.0.41 para hacer sitio en la ROM)
-; EEPROM serie del Bandai (eeprom.s): 159 = 24C01 (128 bytes), 16 con pila = 24C02 (256), 157 (Datach) = 24C02 de la
-; base (256) y, con pila, la 24C01 del cartucho detrás (384). La partida es un sector. Sin EEPROM, pt_eep_tam = 0.
-eep_tam_partida:
-        lda     #0
-        sta     pt_eep_tam
-        sta     pt_eep_tam+1
-        lda     l_n20                   ; los mappers 256 en adelante (NES 2.0) no son los de 8 bits con el mismo nombre
-        and     #$0F
-        bne     @tam
-        lda     l_mapper
-        cmp     #159
-        bne     @n16
-        lda     #$80
-        sta     pt_eep_tam
-        bne     @eep
-@n16:   cmp     #16
-        bne     @n157
-        lda     l_cfg
-        and     #$02
-        beq     @tam
-@e256:  inc     pt_eep_tam+1
-@eep:   lda     #1
-        sta     pt_sect_nueva
-        clc
-        rts
-@n157:  cmp     #157
-        bne     @tam
-        lda     l_cfg
-        and     #$02
-        beq     @e256
-        lda     #$80
-        sta     pt_eep_tam
-        bne     @e256
-@tam:   lda     #16
-        sta     pt_sect_nueva
-        lda     sector+7
-        and     #$0C
-        cmp     #$08
-        bne     @ines
-        lda     sector+10
-        lsr
-        lsr
-        lsr
-        lsr
-        beq     @ines
-        sec
-        sbc     #7                      ; 64 << 7 = 8 KiB
-        bcc     @ya
-        cmp     #3
-        bcc     :+
-        lda     #3                      ; 64 KiB como mucho
-:       tax
-        lda     #16
-@d:     cpx     #0
-        beq     @fin
-        asl
-        dex
-        jmp     @d
-@ines:  lda     l_n20
-        and     #$0F
-        bne     @ya
-        lda     l_mapper
-        cmp     #5
-        bne     @ya
-        lda     #64
-@fin:   sta     pt_sect_nueva
-@ya:    clc
-        rts
-
-; Cabecera iNES / NES 2.0 que hay en `sector`: l_prg16, l_chr8, l_cfg (byte 6 & $1B), l_trainer, l_mapper (bits 7-0) y
-; l_n20 (byte 8 de NES 2.0).
-; Acarreo = 1 si no se puede lanzar (A = L_NOINES, L_TAM o L_SINMAPPER). La usa también el menú (información).

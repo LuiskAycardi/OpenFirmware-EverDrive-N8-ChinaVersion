@@ -30,7 +30,10 @@ module mapper_bs5 (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    input  wire        repon,       // save states: escribe un programa de la M4K (ss_motor.v)
+    input  wire        gancho,
+    output wire [63:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     reg [5:0] pb [0:3];
@@ -43,8 +46,9 @@ module mapper_bs5 (
         if (rst) begin
             for (i = 0; i < 4; i = i + 1) begin pb[i] <= 6'h3F; cb[i] <= 8'hFF; end
         end else if (rom_wr) begin
-            if (cpu_a[14:12] == 3'b000)                      cb[cpu_a[11:10]] <= {3'd0, cpu_a[4:0]};
-            if (cpu_a[14:12] == 3'b010 && cpu_a[4])          pb[cpu_a[11:10]] <= {2'd0, cpu_a[3:0]};
+            // (repon: la página es el dato entero, para poder dejar también las del arranque)
+            if (cpu_a[14:12] == 3'b000)                      cb[cpu_a[11:10]] <= repon ? cpu_d : {3'd0, cpu_a[4:0]};
+            if (cpu_a[14:12] == 3'b010 && (cpu_a[4] || repon)) pb[cpu_a[11:10]] <= repon ? cpu_d[5:0] : {2'd0, cpu_a[3:0]};
         end
     end
 
@@ -59,5 +63,7 @@ module mapper_bs5 (
     assign ciram_en   = ppu_a[13];
     assign ciram_a10  = cfg[0] ? ppu_a[10] : ppu_a[11];
     assign irq        = 1'b0;
+
+    assign sst = {cb[3], cb[2], cb[1], cb[0], 2'd0, pb[3], 2'd0, pb[2], 2'd0, pb[1], 2'd0, pb[0]};
 
 endmodule

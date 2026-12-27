@@ -57,6 +57,11 @@ module mapper_coolboy #(parameter MJ = 0) (
     output wire        ciram_en,
     output wire        ciram_a10,
     output wire        irq,
+    // Save states (fase 6b). sst: 0-7 R0-R7; 8 {inversión CHR, modo PRG, $A001 D7-D6, IRQ activa, registro elegido}; 9 latch de IRQ;
+    // 10 espejo; 12-15 X0-X3. Con `repon`, $5000-$500F reponen cada byte ($5009 recarga el contador), también con X3 bloqueado.
+    input  wire        pausa,
+    input  wire        repon,
+    output wire [127:0] sst,
     input  wire        congelar,    // MJ: modo OS (ni escrituras ni IRQ)
     output wire [5:0]  prg_hi,      // MJ: trozo de 512 KiB de la lectura
     output wire [5:0]  prg_hi8000   // MJ: trozo de $8000
@@ -79,7 +84,7 @@ module mapper_coolboy #(parameter MJ = 0) (
 
     wire rom_wr = !romsel_n && !cpu_rw;
     wire sub1   = (submapper == 4'd1) || (MJ == 2);                                  // MINDKIDS: registros en $5000-$5FFF
-    wire w6000  = romsel_n && !cpu_rw && (sub1 ? (cpu_a[14:12] == 3'b101 && !(MJ != 0 && cpu_a[11:4] == 8'hFF))
+    wire w6000  = romsel_n && !cpu_rw && (sub1 ? (cpu_a[14:12] == 3'b101 && !repon && !(MJ != 0 && cpu_a[11:4] == 8'hFF))
                                                : (cpu_a[14:13] == 2'b11));   // los registros exteriores
     wire [2:0] rs = {cpu_a[14:13], cpu_a[0]};
 
@@ -92,6 +97,15 @@ module mapper_coolboy #(parameter MJ = 0) (
             a001 <= 0; irq_latch <= 0; irq_en <= 0;
             x0 <= 0; x1 <= 0; x2 <= 0; x3 <= 0;
         end else if (!quieto) begin
+            if (repon && romsel_n && !cpu_rw && cpu_a[14:12] == 3'b101) case (cpu_a[3:0])
+                4'd0: r0 <= cpu_d; 4'd1: r1 <= cpu_d; 4'd2: r2 <= cpu_d; 4'd3: r3 <= cpu_d;
+                4'd4: r4 <= cpu_d; 4'd5: r5 <= cpu_d; 4'd6: r6 <= cpu_d; 4'd7: r7 <= cpu_d;
+                4'd8: {chr_inv, prg_mode, a001, irq_en, sel} <= cpu_d;
+                4'd9: begin irq_latch <= cpu_d; reload_tgl <= ~reload_tgl; end
+                4'd10: mir_h <= cpu_d[0];
+                4'd12: x0 <= cpu_d; 4'd13: x1 <= cpu_d; 4'd14: x2 <= cpu_d; 4'd15: x3 <= cpu_d;
+                default: ;
+            endcase
             if (w6000 && (x3[7] == 1'b0 || x3[4] == 1'b1)) begin        // sin bloquear
                 case (cpu_a[1:0])
                     2'd0: x0 <= cpu_d;
@@ -214,7 +228,7 @@ module mapper_coolboy #(parameter MJ = 0) (
     // ---------------------------------------------------------------- IRQ (dominio clk), como mapper_mmc3.v
     wire a12_clk, m2_fall;
     a12_filter #(.LOW_M2(4), .W(3)) flt (
-        .clk(clk), .m2(m2), .a12(ppu_a[12]), .a12_clk(a12_clk), .m2_fall(m2_fall));
+        .clk(clk), .m2(m2), .a12(ppu_a[12] && !pausa), .a12_clk(a12_clk), .m2_fall(m2_fall));
 
     reg [2:0] rel_s  = 3'd0;
     reg [1:0] en_s   = 2'd0;
@@ -240,5 +254,7 @@ module mapper_coolboy #(parameter MJ = 0) (
         end
     end
     assign irq = pending;
+
+    assign sst = {x3, x2, x1, x0, 8'd0, 7'd0, mir_h, irq_latch, chr_inv, prg_mode, a001, irq_en, sel, r7, r6, r5, r4, r3, r2, r1, r0};
 
 endmodule

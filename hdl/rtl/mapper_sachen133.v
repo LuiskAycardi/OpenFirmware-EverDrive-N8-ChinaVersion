@@ -29,7 +29,8 @@ module mapper_sachen133 (
     output wire        chr_wr,
     output wire        ciram_en,
     output wire        ciram_a10,
-    output wire        irq
+    output wire        irq,
+    output wire [7:0] sst         // save states (tools/bios/ss_mapas.py)
 );
 
     reg prg;
@@ -55,5 +56,7 @@ module mapper_sachen133 (
     assign ciram_en  = ppu_a[13];
     assign irq = 1'b0;
     assign ciram_a10 = cfg[0] ? ppu_a[10] : ppu_a[11];
+
+    assign sst = {5'd0, prg, chr};
 
 endmodule

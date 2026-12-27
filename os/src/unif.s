@@ -1,6 +1,6 @@
 ; unif.s — ROMs en formato UNIF (.unf/.unif): su cabecera iNES equivalente. GPL-3.0-or-later, código propio.
 ;
-; Va en la ranura de overlay 2 (EEPOVL, con eeprom.s; entrada 5, $701F): leer_cabecera (lanzar.s) la llama por el
+; Va en la ranura $83 (EXOVL, con extra_ovl.s; entrada 2, $7016): leer_cabecera (lanzar.s) la llama por el
 ; trampolín unif_leer de overlay.s cuando el archivo empieza por «UN». Formato UNIF: 32 bytes de cabecera («UNIF», la
 ; versión y ceros) y bloques: nombre de 4 letras, tamaño de 32 bits (little endian) y los datos. Se usan MAPR (el nombre
 ; de la placa), PRG0, CHR0, MIRR y BATR; los demás (NAME, READ, DINF, PCK0, TVCI, CTRL...) se saltan.
@@ -54,7 +54,7 @@ u_c8:   .res 1
 u_i:    .res 1
 u_nom:  .res NOM_MAX + 1
 
-        .segment "EEPOVL"
+        .segment "EXOVL"
 unif_ovl:
         ldx     #3
 @f:     lda     sector,x

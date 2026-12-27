@@ -19,7 +19,7 @@ tampoco (RAM sin pila, primera vez), todos son el calibrado.
 
 Las demás opciones de la pantalla comparten el mismo `N8OP`, en `+6` (con `+7` = `+6` + `$A5`): **bit 0** =
 diagnóstico a la vista; **bit 1** = 1 si **no** se abre el último juego al encender (un `+6` a 0 da «Sí»); **bits 2-3**
-= tema de colores (0 clásico, 1 azul, 2 verde, 3 ámbar); **bits 4-5** = idioma; **bit 6** = 1 si **no** se vuelve al
+= tema de colores (0 clásico, 1 azul, 2 verde, 3 ámbar); **bits 4-5** = idioma (los tres primeros; el que vale va en `+23`, ver `os/LEEME.md`, «Idiomas»); **bit 6** = 1 si **no** se vuelve al
 juego tras RESET (la raíz con el cursor arriba). Si la suma de `+6`/`+7` no cuadra (un `N8OP` de antes de las
 opciones), todo queda de fábrica (diagnóstico no, último juego sí, clásico) y el volumen sigue valiendo.
 
@@ -126,3 +126,31 @@ pulso. Los hilos del foro de NESdev no traen medidas. Se mide con la consola com
 - El banco compara con el Mesen2 local, que registra en `Mmc5Audio.h` la misma escala (parche en
   `tools/mesen2-n8.patch`): `CAL PCM` sale idéntico ciclo a ciclo. El modo lectura y la IRQ del PCM, que Mesen2 no
   implementa, siguen cubiertos solo por `tb_snd_mmc5`.
+
+## Issue 42: VRC6 flojo en una Twin Famicom (26-12-2026)
+
+Queja: en Akumajou Densetsu «las notas del VRC6 no suenan a la vez que las del APU». Medido en los tres videos del issue (misma Twin Famicom,
+introducción del juego), comparándolos con la consola y el VRC6 sintetizados por separado a partir de las escrituras del juego en Mesen2:
+
+| Cartucho | Retraso del VRC6 | VRC6 / APU |
+|---|---|---|
+| Original | 0 ms | 0,77 |
+| N8 Pro | 0 ms | 0,39 |
+| N8 China con la v1.2.1 | 0 ms | 0,20 |
+
+La misma introducción grabada el mismo día en nuestra Famicom AV (OS 1.3.0.7, capturadora), medida igual:
+
+| Volumen del VRC6 en Opciones | Retraso | VRC6 / APU |
+|---|---|---|
+| −4 | 0 ms | 0,45 |
+| 0 (calibrado) | 0 ms | 1,67-1,76 |
+| +4 | 0 ms | 6,74 |
+
+- **No hay retraso** (pasos de 10 ms). En esa música el pulso 1 del APU es el eco del VRC6, 22 fotogramas después: con el VRC6 unos 12 dB más
+  flojo que en el cartucho original, se oye el eco más que la nota.
+- La ganancia del VRC6 no ha cambiado desde la v1.2.1. En nuestra Famicom AV el VRC6 en −4 suena más del doble de fuerte que en su Twin Famicom, así que un
+  volumen bajado en las opciones no lo explica por sí solo: queda la mezcla analógica (la consola o la placa de su cartucho). Sin confirmar.
+- La polaridad del VRC6 es la misma que la del APU (en −4 y +4 encaja mejor la suma que la resta): las notas iguales no se anulan.
+- El paso +4 da los 12 dB que faltan. En la introducción no recorta; en los pasajes fuertes puede (con +1 el máximo ya llega al 89 % del fondo de escala).
+- Método: comprobado con mezclas sintéticas (recupera proporciones de 0,15, 0,5 y 1,5 y un retraso de 40 ms). Las cifras de los videos son aproximadas:
+  están grabados con un teléfono.

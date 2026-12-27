@@ -13,6 +13,7 @@
 // que es la referencia del banco de pruebas. Todas las salidas son activo-alto.
 
 module mapper_sunsoft4 (
+    output wire [63:0] sst,        // save states (ss_motor.v): los registros tal como el OS los repone (tools/bios/ss_mapas.py)
     input  wire [14:0] cpu_a,
     input  wire [7:0]  cpu_d,
     input  wire        romsel_n,
@@ -88,5 +89,7 @@ module mapper_sunsoft4 (
     assign ciram_en  = ppu_a[13] && !nt_chr;
     assign ciram_a10 = nt_sel;
     assign irq = 1'b0;
+
+    assign sst = {3'd0, ram_on, 1'b0, prg, 3'd0, nt_chr, 2'd0, mir, 1'b1, nt1[6:0], 1'b1, nt0[6:0], c3, c2, c1, c0};
 
 endmodule
