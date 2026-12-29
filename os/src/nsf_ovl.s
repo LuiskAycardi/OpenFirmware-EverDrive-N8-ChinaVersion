@@ -991,7 +991,7 @@ bl_nom: bloque_ "INFO", b_info
         .byte   0
 bl_dir = bl_nom
 
-; Variables: en la zona de trabajo, detrás del sitio de este trozo ($D600 + NSFOVL_SEC sectores)
+; Variables: en la zona de trabajo, detrás del sitio de este trozo ($D580 + NSFOVL_SEC sectores)
 cab     = $E000                 ; 128 bytes: la cabecera
 d_sec   = $E080                 ; sector del archivo donde empiezan los datos (2 bytes)
 d_ofs   = $E082                 ; y byte en él (2)
